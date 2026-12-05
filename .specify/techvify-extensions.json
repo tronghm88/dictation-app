@@ -1,0 +1,10 @@
+{
+  "$comment": "Which extension catalog and engine this project uses — commit it so the team shares one version. `speckit-ext.sh update --ref latest` moves the catalog to the newest release tag.",
+  "catalog": {
+    "repo": "https://gitlab.techvify.dev/tc/solutions/agentic-development-life-cycle-solution/techvify-specify/speckit-extensions.git",
+    "ref": "v0.3.0"
+  },
+  "engine": {
+    "from": "git+https://gitlab.techvify.dev/tc/solutions/agentic-development-life-cycle-solution/techvify-specify/techvify-specify.git@v0.5.1"
+  }
+}

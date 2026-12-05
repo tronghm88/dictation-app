@@ -1,0 +1,39 @@
+# SpecKit extension hooks
+# ---------------------------------------------------------------------------
+# Consumed by the /speckit:* skills during their "Pre-Execution Checks".
+# /speckit-specify reads `hooks.before_specify` and, for any mandatory hook
+# (optional: false), auto-executes it and waits before writing the spec.
+#
+# Hook command names use the dotted form `speckit.<name>`; the materialised skill is
+# `/speckit-<name>` (dots become hyphens).
+#
+# Installing an extension (/speckit-ext add) registers its hooks here too. The engine
+# rewrites this file when it does, and drops these comments — the field reference below
+# is also in the plugin README.
+#
+# Field reference:
+#   extension    friendly label shown in the flow output
+#   command      dotted skill name to run  (speckit.<name> -> /speckit:<name>)
+#   optional     false = auto-execute (mandatory) | true = suggest only
+#   enabled      set false to disable without deleting
+#   description  one-line summary shown before execution
+#   prompt       guidance passed to the model when the hook runs
+#
+# Fast-flow hook points (/speckit-fast reads this file): before_fast at the start,
+# before_fast_apply / after_fast_apply around the red → build → verify → writeback tasks,
+# and after_fast once the merge request is open.
+# ---------------------------------------------------------------------------
+
+hooks:
+  # Runs automatically between /speckit-preplan and the spec being authored.
+  before_specify:
+    - extension: spectask
+      command: speckit.spectask
+      optional: false
+      enabled: true
+      description: "Turn the work item into a specify + plan prompt before the spec is authored."
+      prompt: >
+        Run /speckit-spectask for the current feature. Resolve the work item from the
+        pasted arguments, the current git branch, or the feature's preplan.md (in that
+        order). Then use the generated specification prompt as the feature description
+        for this /speckit-specify run, and keep the plan prompt aside for /speckit-plan.

@@ -1,0 +1,156 @@
+/* Desktop first: header on top, side nav on the left, content on the right. */
+.shell {
+  display: grid;
+  grid-template-columns: 220px 1fr;
+  grid-template-rows: auto 1fr;
+  grid-template-areas:
+    'header header'
+    'nav main';
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
+.skipLink {
+  position: absolute;
+  left: 8px;
+  top: -48px;
+  z-index: 10;
+  padding: 8px 12px;
+  background: var(--color-primary);
+  color: #fff;
+  border-radius: var(--radius);
+}
+
+.skipLink:focus {
+  top: 8px;
+}
+
+.header {
+  grid-area: header;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--color-line);
+  background: var(--color-panel);
+}
+
+.brand {
+  font-weight: 700;
+  font-size: 1.125rem;
+  color: var(--color-primary);
+}
+
+.nav {
+  grid-area: nav;
+  border-right: 1px solid var(--color-line);
+  background: var(--color-panel);
+  padding: 12px 8px;
+}
+
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  color: var(--color-text);
+  text-decoration: none;
+}
+
+.link:hover {
+  background: var(--color-hover);
+}
+
+.active {
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+  font-weight: 600;
+}
+
+.icon {
+  width: 1.25em;
+  text-align: center;
+}
+
+.labelShort {
+  display: none;
+}
+
+.main {
+  grid-area: main;
+  padding: 24px 32px;
+  min-width: 0;
+}
+
+.main:focus {
+  outline: none;
+}
+
+/* Mobile: the nav becomes a fixed bottom bar. */
+@media (max-width: 767px) {
+  .shell {
+    grid-template-columns: 1fr;
+    grid-template-areas:
+      'header'
+      'main';
+  }
+
+  .nav {
+    position: fixed;
+    inset: auto 0 0 0;
+    z-index: 5;
+    border-right: none;
+    border-top: 1px solid var(--color-line);
+    padding: 4px 4px calc(4px + env(safe-area-inset-bottom));
+  }
+
+  .list {
+    flex-direction: row;
+    overflow-x: auto;
+    gap: 0;
+  }
+
+  .list > li {
+    flex: 1 0 64px;
+  }
+
+  .link {
+    flex-direction: column;
+    gap: 2px;
+    padding: 6px 4px;
+    font-size: 0.75rem;
+    text-align: center;
+  }
+
+  .icon {
+    font-size: 1.125rem;
+  }
+
+  /* Keep the full label for screen readers; show the short one on screen. */
+  .labelFull {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .labelShort {
+    display: inline;
+  }
+
+  .main {
+    padding: 16px 16px 88px;
+  }
+}

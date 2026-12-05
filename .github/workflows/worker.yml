@@ -1,0 +1,19 @@
+name: worker
+on:
+  push:
+    paths: ['apps/worker/**', 'packages/contracts/schemas/**', '.github/workflows/worker.yml']
+  pull_request:
+    paths: ['apps/worker/**', 'packages/contracts/schemas/**', '.github/workflows/worker.yml']
+jobs:
+  test:
+    runs-on: ubuntu-latest # unit tests use fakes; the real pipeline runs only on the Mac mini
+    defaults:
+      run:
+        working-directory: apps/worker
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync
+      - run: uv run python scripts/gen_models.py --check
+      - run: uv run ruff check .
+      - run: uv run pytest

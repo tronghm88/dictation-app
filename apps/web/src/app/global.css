@@ -1,0 +1,129 @@
+/* Light theme. Accent colours follow the UI prototype (green / red / amber / blue). */
+:root {
+  --color-primary: #1f4e79;
+  --color-primary-soft: #e3edf7;
+  --color-text: #1b1b1b;
+  --color-muted: #5b6b7f;
+  --color-bg: #f6f8fa;
+  --color-panel: #ffffff;
+  --color-line: #d8dee6;
+  --color-hover: #eef2f6;
+  --color-green: #15803d;
+  --color-red: #b91c1c;
+  --color-red-soft: #fdecec;
+  --color-amber: #b45309;
+  --color-focus: #2563eb;
+  --radius: 8px;
+
+  font-family: Inter, system-ui, sans-serif;
+  color: var(--color-text);
+  background: var(--color-bg);
+  line-height: 1.5;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+}
+
+h1 {
+  font-size: 1.5rem;
+  margin: 0 0 16px;
+}
+
+h2 {
+  font-size: 1.125rem;
+  margin: 24px 0 12px;
+}
+
+/* Visible keyboard focus everywhere. */
+:focus-visible {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+input,
+button {
+  font: inherit;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 16px;
+  border-radius: var(--radius);
+  border: 1px solid var(--color-primary);
+  background: var(--color-primary);
+  color: #fff;
+  cursor: pointer;
+}
+
+.btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.btn-secondary {
+  background: var(--color-panel);
+  color: var(--color-primary);
+}
+
+.btn-danger {
+  border-color: var(--color-red);
+  background: var(--color-red);
+  color: #fff;
+}
+
+.input {
+  width: 100%;
+  padding: 8px 12px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius);
+  background: #fff;
+  color: var(--color-text);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 12px;
+}
+
+.field-label {
+  font-weight: 600;
+}
+
+.hint {
+  color: var(--color-muted);
+  font-size: 0.875rem;
+  margin: 0;
+}
+
+.alert-error {
+  padding: 8px 12px;
+  border-radius: var(--radius);
+  background: var(--color-red-soft);
+  color: var(--color-red);
+  margin: 0 0 12px;
+}
+
+.alert-success {
+  padding: 8px 12px;
+  border-radius: var(--radius);
+  background: #e7f6ec;
+  color: var(--color-green);
+  margin: 0 0 12px;
+}
+
+.page-status {
+  padding: 24px;
+  color: var(--color-muted);
+}

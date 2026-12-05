@@ -1,0 +1,175 @@
+import { toApiError } from './errors';
+import type { AccessToken, HttpMethod, Operation, PathsWith, RequestOptions, SuccessBody } from './types';
+
+type FetchLike = (input: string, init: RequestInit) => Promise<Response>;
+
+/** Options are optional only when the operation needs nothing (no required body or params). */
+type Args<O> =
+  object extends RequestOptions<O> ? [options?: RequestOptions<O>] : [options: RequestOptions<O>];
+
+export interface ApiClientConfig {
+  /** Base URL of the public API (default `/api`). */
+  baseUrl?: string;
+  /** Fetch implementation (default: global fetch). Injected in tests. */
+  fetch?: FetchLike;
+}
+
+export interface ApiClient {
+  request<M extends HttpMethod, P extends PathsWith<M>>(
+    method: M,
+    path: P,
+    ...args: Args<Operation<P, M>>
+  ): Promise<SuccessBody<Operation<P, M>>>;
+  get<P extends PathsWith<'get'>>(
+    path: P,
+    ...args: Args<Operation<P, 'get'>>
+  ): Promise<SuccessBody<Operation<P, 'get'>>>;
+  post<P extends PathsWith<'post'>>(
+    path: P,
+    ...args: Args<Operation<P, 'post'>>
+  ): Promise<SuccessBody<Operation<P, 'post'>>>;
+  put<P extends PathsWith<'put'>>(
+    path: P,
+    ...args: Args<Operation<P, 'put'>>
+  ): Promise<SuccessBody<Operation<P, 'put'>>>;
+  patch<P extends PathsWith<'patch'>>(
+    path: P,
+    ...args: Args<Operation<P, 'patch'>>
+  ): Promise<SuccessBody<Operation<P, 'patch'>>>;
+  /** Current access token (memory only, never persisted). */
+  getAccessToken(): string | null;
+  setAccessToken(token: string | null): void;
+  /**
+   * Gets a new access token with the refresh cookie. Concurrent calls share one request, so the
+   * rotating refresh token is used only once. Resolves `null` when the session is gone.
+   */
+  refresh(): Promise<string | null>;
+  /** Called when a request stays 401 after a refresh, or the refresh fails. */
+  onSessionLost(listener: () => void): () => void;
+}
+
+/** Endpoints that must never trigger refresh-and-retry. */
+const NO_RETRY_PATHS = new Set<string>(['/auth/login', '/auth/refresh', '/auth/logout']);
+
+interface RawOptions {
+  body?: unknown;
+  params?: Record<string, string | number>;
+  query?: Record<string, string | number | boolean | undefined | null>;
+  signal?: AbortSignal;
+}
+
+function buildUrl(baseUrl: string, path: string, opts: RawOptions): string {
+  const filled = path.replace(/\{(\w+)\}/g, (_m, name: string) => {
+    const value = opts.params?.[name];
+    if (value === undefined) throw new Error(`Missing path parameter "${name}" for ${path}`);
+    return encodeURIComponent(String(value));
+  });
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(opts.query ?? {})) {
+    if (value !== undefined && value !== null) search.set(key, String(value));
+  }
+  const qs = search.toString();
+  return `${baseUrl}${filled}${qs ? `?${qs}` : ''}`;
+}
+
+async function readBody(res: Response): Promise<unknown> {
+  if (res.status === 204 || res.status === 205) return undefined;
+  const text = await res.text();
+  if (!text) return undefined;
+  const contentType = res.headers.get('content-type') ?? '';
+  return contentType.includes('json') ? (JSON.parse(text) as unknown) : text;
+}
+
+export function createApiClient(config: ApiClientConfig = {}): ApiClient {
+  const baseUrl = config.baseUrl ?? '/api';
+  const doFetch: FetchLike = config.fetch ?? ((input, init) => globalThis.fetch(input, init));
+  let accessToken: string | null = null;
+  let refreshing: Promise<string | null> | null = null;
+  const sessionListeners = new Set<() => void>();
+
+  const notifySessionLost = () => {
+    for (const listener of sessionListeners) listener();
+  };
+
+  async function send(method: HttpMethod, path: string, opts: RawOptions): Promise<Response> {
+    const headers = new Headers({ Accept: 'application/json, application/problem+json' });
+    if (opts.body !== undefined) headers.set('Content-Type', 'application/json');
+    if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`);
+    return doFetch(buildUrl(baseUrl, path, opts), {
+      method: method.toUpperCase(),
+      headers,
+      credentials: 'include',
+      body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
+      signal: opts.signal,
+    });
+  }
+
+  async function refresh(): Promise<string | null> {
+    refreshing ??= (async () => {
+      try {
+        const res = await doFetch(`${baseUrl}/auth/refresh`, {
+          method: 'POST',
+          headers: { Accept: 'application/json' },
+          credentials: 'include',
+        });
+        if (!res.ok) {
+          accessToken = null;
+          return null;
+        }
+        const body = (await readBody(res)) as AccessToken | undefined;
+        accessToken = body?.accessToken ?? null;
+        return accessToken;
+      } catch {
+        // Network error: keep the user anonymous for now.
+        accessToken = null;
+        return null;
+      } finally {
+        refreshing = null;
+      }
+    })();
+    return refreshing;
+  }
+
+  async function request(method: HttpMethod, path: string, options?: RawOptions): Promise<unknown> {
+    const opts = options ?? {};
+    let res = await send(method, path, opts);
+    if (res.status === 401 && !NO_RETRY_PATHS.has(path)) {
+      const token = await refresh();
+      if (token) {
+        res = await send(method, path, opts);
+      }
+      if (res.status === 401) {
+        accessToken = null;
+        notifySessionLost();
+      }
+    }
+    if (!res.ok) throw await toApiError(res);
+    return readBody(res);
+  }
+
+  // The typed surface is checked by the `ApiClient` interface; the runtime works on raw options.
+  const call =
+    (method: HttpMethod) =>
+    (path: string, options?: RawOptions): Promise<unknown> =>
+      request(method, path, options);
+
+  const client = {
+    request: (method: HttpMethod, path: string, options?: RawOptions) => request(method, path, options),
+    get: call('get'),
+    post: call('post'),
+    put: call('put'),
+    patch: call('patch'),
+    getAccessToken: () => accessToken,
+    setAccessToken: (token: string | null) => {
+      accessToken = token;
+    },
+    refresh,
+    onSessionLost: (listener: () => void) => {
+      sessionListeners.add(listener);
+      return () => {
+        sessionListeners.delete(listener);
+      };
+    },
+  };
+  return client as unknown as ApiClient;
+}

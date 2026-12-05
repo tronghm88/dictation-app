@@ -1,0 +1,57 @@
+import type { components, paths } from '@dictation/contracts';
+
+/** HTTP methods used by the public API. */
+export type HttpMethod = 'get' | 'post' | 'put' | 'patch' | 'delete';
+
+/** Paths of `paths` that define the given method. */
+export type PathsWith<M extends HttpMethod> = {
+  [P in keyof paths]: paths[P] extends Record<M, object> ? P : never;
+}[keyof paths];
+
+/** The OpenAPI operation object for a path + method. */
+export type Operation<P extends keyof paths, M extends HttpMethod> =
+  paths[P] extends Record<M, infer O> ? O : never;
+
+type JsonContent<T> = T extends { content: { 'application/json': infer B } } ? B : undefined;
+
+/** JSON request body of an operation (`never` when the operation takes no body). */
+export type RequestBody<O> = O extends { requestBody: infer R }
+  ? JsonContent<R>
+  : O extends { requestBody?: infer R }
+    ? [R] extends [undefined]
+      ? never
+      : JsonContent<NonNullable<R>> | undefined
+    : never;
+
+/** Path parameters of an operation (`never` when there are none). */
+export type PathParams<O> = O extends { parameters: { path: infer PP } } ? PP : never;
+
+/** Query parameters of an operation (`never` when there are none). */
+export type QueryParams<O> = O extends { parameters: { query?: infer Q } }
+  ? [Q] extends [undefined]
+    ? never
+    : NonNullable<Q>
+  : never;
+
+type SuccessStatus = 200 | 201 | 202 | 204;
+type Responses<O> = O extends { responses: infer R } ? R : never;
+
+/** Parsed body of a successful (2xx) response; `undefined` for 204. */
+export type SuccessBody<O> = {
+  [K in keyof Responses<O>]: K extends SuccessStatus ? JsonContent<Responses<O>[K]> : never;
+}[keyof Responses<O>];
+
+/** Options of a request; keys only appear when the operation uses them. */
+export type RequestOptions<O> = ([RequestBody<O>] extends [never]
+  ? { body?: never }
+  : undefined extends RequestBody<O>
+    ? { body?: RequestBody<O> }
+    : { body: RequestBody<O> }) &
+  ([PathParams<O>] extends [never] ? { params?: never } : { params: PathParams<O> }) &
+  ([QueryParams<O>] extends [never] ? { query?: never } : { query?: QueryParams<O> }) & {
+    signal?: AbortSignal;
+  };
+
+export type Problem = components['schemas']['Problem'];
+export type Device = components['schemas']['Device'];
+export type AccessToken = components['schemas']['AccessToken'];

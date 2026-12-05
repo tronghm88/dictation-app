@@ -1,0 +1,15 @@
+{
+  "$comment": "Framework paths (relative to .specify/) this plugin no longer ships. /speckit:init deletes the project's framework copy of each so it stops being re-materialised; copies the project owns under .claude/ are never touched here (an extension's `prune` offers that, with confirmation). Only templates/, scripts/, workflows/ and integrations/ paths are honoured.",
+  "paths": [
+    "templates/skills/k6-test-planner",
+    "templates/skills/k6-smoke-test",
+    "templates/skills/k6-load-test",
+    "templates/skills/k6-browser-test",
+    "templates/skills/k6-playwright-converter",
+    "scripts/bash/create-mini.sh",
+    "templates/mini-spec-template.md",
+    "workflows/mini",
+    "scripts/bash/setup-openspec.sh",
+    "templates/fast-spec-template.md"
+  ]
+}

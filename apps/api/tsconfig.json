@@ -1,0 +1,15 @@
+{
+  "extends": "@dictation/tsconfig/tsconfig.base.json",
+  "compilerOptions": {
+    "module": "commonjs",
+    "moduleResolution": "node",
+    "outDir": "dist",
+    "rootDir": ".",
+    "experimentalDecorators": true,
+    "emitDecoratorMetadata": true,
+    "isolatedModules": false,
+    "declaration": false,
+    "types": ["node", "jest"]
+  },
+  "include": ["src", "test", "prisma/*.ts"]
+}

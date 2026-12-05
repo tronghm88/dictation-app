@@ -1,0 +1,31 @@
+{
+  "name": "@dictation/contracts",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Public OpenAPI document, ingest JSON Schemas and generated TypeScript types. Ingest contract major = 1.",
+  "type": "commonjs",
+  "main": "dist/src/index.js",
+  "types": "dist/src/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/src/index.d.ts",
+      "default": "./dist/src/index.js"
+    },
+    "./openapi.yaml": "./openapi.yaml",
+    "./schemas/ingest.schema.json": "./schemas/ingest.schema.json"
+  },
+  "files": ["dist", "openapi.yaml", "schemas"],
+  "scripts": {
+    "generate": "node scripts/generate.mjs",
+    "build": "npm run generate && tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint ."
+  },
+  "devDependencies": {
+    "@dictation/tsconfig": "*",
+    "eslint": "^9.39.0",
+    "json-schema-to-typescript": "^15.0.0",
+    "openapi-typescript": "^7.13.0",
+    "typescript": "^5.9.3"
+  }
+}

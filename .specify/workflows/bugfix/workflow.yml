@@ -1,0 +1,95 @@
+schema_version: "1.0"
+workflow:
+  id: "bugfix"
+  name: "Techvify Fast Flow — bug path"
+  version: "1.0.0"
+  author: "Techvify"
+  description: "triage → reproduce (red test) → implement → verify → regression → spec writeback → evidence, with review gates. The lean counterpart to the feature cycle — a bug cites the AC it violates instead of authoring a new spec."
+
+requires:
+  speckit_version: ">=0.5.0"   # this plugin's scheme, not upstream spec-kit's
+  integrations:
+    any: ["claude", "copilot"]
+
+inputs:
+  bug:
+    type: string
+    required: true
+    prompt: "Bug work-item ID, URL, or pasted bug report"
+  oracle:
+    type: string
+    default: ""
+    prompt: "Work-item ID of the story whose acceptance criteria the bug violates (blank = resolve from the parent link)"
+  integration:
+    type: string
+    default: "claude"
+    prompt: "Integration to use (claude or copilot)"
+
+# `/speckit-fix <bug>` runs this same sequence as a single command, including the
+# writeback stage. Use this workflow when you want the gates surfaced explicitly.
+steps:
+  - id: triage
+    command: speckit.triage
+    integration: "{{ inputs.integration }}"
+    input:
+      args: "{{ inputs.bug }}"
+
+  # Three of five verdicts (by-design, spec-gap, cannot-reproduce/duplicate) write no
+  # code at all — rejecting here is a normal, valuable outcome, not a failure.
+  - id: review-verdict
+    type: gate
+    message: "Triage complete. Verdict + quoted acceptance criterion + root cause + blast radius — all correct? Reject if the verdict is by-design / spec-gap / cannot-reproduce / duplicate, or if the root cause looks wrong. T1 (single file, no schema, low risk) may be approved without ceremony."
+    options: [approve, reject]
+    on_reject: abort
+
+  - id: reproduce
+    command: speckit.reproduce
+    integration: "{{ inputs.integration }}"
+    input:
+      args: ""
+
+  - id: review-red-test
+    type: gate
+    message: "A failing test now exists. Does it fail for the reason triage identified (not a fixture/selector error)? Reject to return to triage — a test that refuses to fail means the diagnosis is wrong."
+    options: [approve, reject]
+    on_reject: abort
+
+  # NOT speckit.implement: that skill requires plan.md + tasks.md, which a bug fix
+  # deliberately has none of, so it aborts with "Run /speckit-plan first".
+  # speckit.fix resumes from the state already in bugfix.md — §1–§4 filled by triage
+  # and §5 by reproduce — and carries on at the implementation step.
+  - id: implement
+    command: speckit.fix
+    integration: "{{ inputs.integration }}"
+    input:
+      args: "{{ inputs.bug }} --resume implement"
+
+  - id: review-diff-scope
+    type: gate
+    message: "Red test green and suite green? Is the changed file set a SUBSET of the blast radius predicted in bugfix.md §4? A wider diff means the impact analysis was wrong or the fix wandered — both need explaining before proceeding."
+    options: [approve, reject]
+    on_reject: abort
+
+  - id: regression
+    command: speckit.testing
+    integration: "{{ inputs.integration }}"
+    input:
+      args: "{{ inputs.bug }}"
+
+  - id: writeback
+    type: gate
+    message: "Spec & docs writeback (bugfix.md §9). Did the fix change observable behaviour beyond the AC's literal words? If yes, either amend the oracle spec (dated, citing this bug) or split the extra scope into its own work item — do not leave an invented requirement inside bugfix.md with the oracle untouched. Also add the regression case to the oracle's test-cases.md. Approve once §9 is filled and the contradiction check passes."
+    options: [approve, reject]
+    on_reject: abort
+
+  - id: review-acceptance
+    type: gate
+    message: "Run formal acceptance now — re-run the originating test case against the app and post evidence to the tracker? Reject to finish without tracker writes."
+    options: [approve, reject]
+    on_reject: abort
+
+  - id: execute-tests
+    command: speckit.execute-tests
+    integration: "{{ inputs.integration }}"
+    input:
+      args: "--story {{ inputs.oracle }}"

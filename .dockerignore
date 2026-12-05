@@ -1,0 +1,17 @@
+node_modules/
+**/node_modules/
+.git/
+**/dist/
+coverage/
+**/coverage/
+*.log*
+.env*
+!**/.env.example
+apps/worker/
+specs/
+.specify/
+.claude/
+Dockerfile*
+.dockerignore
+**/test-results/
+**/playwright-report/

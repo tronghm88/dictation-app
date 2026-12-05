@@ -1,0 +1,87 @@
+// Prisma schema for the api (data-model.md). Postgres 16 is the only store.
+// IDs are UUID v7, generated in the application (uuidv7 package).
+// Feature 001, phase 2: accounts and devices (data-model.md §1).
+
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  extensions = [citext]
+}
+
+enum DeviceAuthStatus {
+  pending
+  confirmed
+  consumed
+  expired
+
+  @@map("device_auth_status")
+}
+
+model User {
+  id           String   @id @db.Uuid
+  email        String   @unique @db.Citext
+  passwordHash String   @map("password_hash")
+  /// IANA time zone name (F-39)
+  timezone     String   @default("Asia/Ho_Chi_Minh")
+  /// Overrides of config defaults (data-model.md §7) and `locale`
+  settings     Json     @default("{}")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  refreshTokens      RefreshToken[]
+  devices            Device[]
+  deviceAuthRequests DeviceAuthRequest[]
+
+  @@map("users")
+}
+
+/// Rotating refresh tokens (research R5). Only the SHA-256 hash is stored.
+model RefreshToken {
+  id        String    @id @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  tokenHash String    @unique @map("token_hash")
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(6)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(6)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("refresh_tokens")
+}
+
+/// Registered workers. Token scope is `ingest` only; only the SHA-256 hash is stored.
+model Device {
+  id         String    @id @db.Uuid
+  userId     String    @map("user_id") @db.Uuid
+  name       String
+  tokenHash  String    @unique @map("token_hash")
+  lastSeenAt DateTime? @map("last_seen_at") @db.Timestamptz(6)
+  revokedAt  DateTime? @map("revoked_at") @db.Timestamptz(6)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("devices")
+}
+
+/// Device authorization flow (research R5): pending -> confirmed -> consumed, or pending -> expired.
+model DeviceAuthRequest {
+  id             String           @id @db.Uuid
+  deviceCodeHash String           @unique @map("device_code_hash")
+  userCode       String           @unique @map("user_code")
+  deviceName     String           @map("device_name")
+  userId         String?          @map("user_id") @db.Uuid
+  status         DeviceAuthStatus @default(pending)
+  expiresAt      DateTime         @map("expires_at") @db.Timestamptz(6)
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("device_auth_requests")
+}

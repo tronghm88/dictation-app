@@ -1,0 +1,37 @@
+{
+  "schema_version": "1.0",
+  "workflows": {
+    "speckit": {
+      "name": "Full SDD Cycle",
+      "version": "1.0.0",
+      "description": "Runs specify \u2192 plan \u2192 tasks \u2192 implement with review gates",
+      "source": "bundled",
+      "installed_at": "2026-06-23T08:43:30.590093+00:00",
+      "updated_at": "2026-06-23T08:43:30.590107+00:00"
+    },
+    "techvify": {
+      "name": "Techvify SDD Cycle",
+      "version": "1.1.0",
+      "description": "preplan \u2192 specify \u2192 clarify \u2192 plan \u2192 tasks \u2192 implement \u2192 test-cases \u2192 testing \u2192 (optional) execute-tests with review gates",
+      "source": "bundled",
+      "installed_at": "2026-06-23T08:43:30.594910+00:00",
+      "updated_at": "2026-06-23T08:43:30.594922+00:00"
+    },
+    "bugfix": {
+      "name": "Techvify Fast Flow — bug path",
+      "version": "1.0.0",
+      "description": "triage → reproduce (red test) → implement → verify → regression → spec writeback → evidence with review gates",
+      "source": "bundled",
+      "installed_at": "2026-08-04T00:00:00+00:00",
+      "updated_at": "2026-08-04T00:00:00+00:00"
+    },
+    "fast": {
+      "name": "Techvify Fast Flow",
+      "version": "1.0.0",
+      "description": "contract → impact → red tests → implement → verify → writeback → evidence in specs/fast/<id>-<slug>/ (proposal, specs, design, tasks), one merge request to approve, for a small feature or small business change",
+      "source": "bundled",
+      "installed_at": "2026-10-16T00:00:00+00:00",
+      "updated_at": "2026-10-16T00:00:00+00:00"
+    }
+  }
+}

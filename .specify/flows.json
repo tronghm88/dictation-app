@@ -1,0 +1,23 @@
+{
+  "$comment": "Which command belongs to which flow. Read by materialize-commands.sh (--flow) and reported by /speckit:init. A command missing here still materialises; it is grouped under 'other'. The user picks the flow: feature for new or big work, fast for bugs and small changes. The fast flow was the 'mini' flow before 0.14.0 and the 'bugfix' flow before 0.8.0; --flow mini and --flow bugfix still select it, and /speckit-mini is kept as a pointer to /speckit-fast. Since 0.15.0 /speckit-fast writes small features and small changes to specs/fast/<id>-<slug>/ (proposal, specs/<capability>/spec.md, design, tasks) itself (0.12–0.14 handed them to OpenSpec); bugs go through /speckit-fix to specs/fix/. The user picks the command.",
+  "flows": {
+    "feature": {
+      "name": "Feature cycle (SDD)",
+      "author": "github-spec-kit",
+      "workspace": "specs",
+      "sequence": ["constitution", "specify", "clarify", "plan", "tasks", "analyze", "implement", "test-cases", "testing"],
+      "supporting": ["preplan", "checklist", "execute-tests", "spectask", "taskstoissues"]
+    },
+    "fast": {
+      "name": "Fast flow",
+      "author": "Techvify",
+      "workspace": ["specs/fast", "specs/fix"],
+      "entries": {
+        "start": "fast",
+        "bug": "fix"
+      },
+      "sequence": ["fast", "triage", "reproduce", "fix"],
+      "supporting": ["mini"]
+    }
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "$comment": [
+    "Example rules for the catalogue-lookup-gate hook. Copy to",
+    ".specify/catalogue-rules.json to activate; without that file the gate is",
+    "inert. Each project's catalogue is its own — these values are the Vue +",
+    "Vuetify set that used to be hard-coded into the hook, kept here as a",
+    "worked example rather than a default imposed on every project.",
+    "",
+    "paths            glob(s) matched against the edited file path. Shell case",
+    "                 patterns, not regex.",
+    "rules[].pattern  POSIX ERE. Alternation is fine — pattern and replacement",
+    "                 are separate keys, so a `|` inside the regex is safe.",
+    "rules[].replacement  what to use instead; shown in the block message.",
+    "source_of_truth  optional doc path, printed with the block message.",
+    "",
+    "A change is blocked only when it INCREASES the count of a pattern, so",
+    "refactoring existing usages is never blocked. Bypass inline with",
+    "`shared-fallback: <reason>` on the preceding line, per-file with",
+    "`shared-fallback-skip: <reason>`, or wholesale with CLAUDE_CATALOGUE_GATE=off."
+  ],
+  "paths": [
+    "*/frontend/src/domains/*.vue"
+  ],
+  "source_of_truth": ".github/skills/shared-component-reuse/SKILL.md",
+  "rules": [
+    { "pattern": "<router-link\\b", "replacement": "BaseLink" },
+    { "pattern": "<a[[:space:]]+[^>]*\\b(href|:href|:to)=", "replacement": "BaseLink" },
+    { "pattern": "<v-btn\\b", "replacement": "BaseBtn" },
+    { "pattern": "<v-checkbox\\b", "replacement": "BaseCheckbox" },
+    { "pattern": "<v-switch\\b", "replacement": "BaseToggle" },
+    { "pattern": "<v-dialog\\b", "replacement": "BaseDialog or dialog/PromiseDialog" },
+    { "pattern": "<v-alert\\b", "replacement": "InfoAlert" },
+    { "pattern": "<v-snackbar\\b", "replacement": "useToast() composable (ToastQueue mounted in layout)" },
+    { "pattern": "<v-pagination\\b", "replacement": "BasePagination" },
+    { "pattern": "[[:space:]]v-html=", "replacement": "RichTextDisplay (sanitises via DOMPurify)" }
+  ]
+}

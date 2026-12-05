@@ -1,0 +1,42 @@
+# Dependencies and builds
+node_modules/
+dist/
+build/
+coverage/
+*.tsbuildinfo
+.venv/
+venv/
+__pycache__/
+*.pyc
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# Secrets — never commit
+.env
+.env.*
+!.env.example
+
+# Audio files (worker temp)
+*.wav
+*.m4a
+*.mp3
+*.webm
+
+# Logs and OS / editor files
+*.log
+logs/
+.DS_Store
+Thumbs.db
+*.tmp
+*.swp
+.vscode/
+.idea/
+
+# Test artefacts
+apps/web/test-results/
+apps/web/playwright-report/
+
+# Local Claude Code state
+.claude/settings.local.json
+.claude/.context-loads.json

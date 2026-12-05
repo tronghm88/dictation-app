@@ -1,0 +1,76 @@
+import type { INestApplication } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import { PrismaClient } from '@prisma/client';
+import { uuidv7 } from 'uuidv7';
+import { AppModule } from '../../src/app.module';
+import { configureApp } from '../../src/app.setup';
+import { hashPassword } from '../../src/auth/password';
+
+/**
+ * Integration test helpers. The Postgres container and migrations are handled once per run by
+ * global-setup.ts; DATABASE_URL comes from there. Secrets below are test-only values.
+ */
+
+export const TEST_JWT_SECRET = 'test-only-jwt-secret-0123456789-abcdefghijklmnop';
+
+/** Sets the environment the api needs. Call before building the app. */
+export function setTestEnv(overrides: Record<string, string> = {}): void {
+  if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is not set: run with the integration jest project');
+  process.env.JWT_ACCESS_SECRET = TEST_JWT_SECRET;
+  process.env.COOKIE_SECURE = 'true';
+  process.env.WEB_PUBLIC_URL = 'http://localhost:5173';
+  delete process.env.LOGIN_RATE_LIMIT_MAX;
+  delete process.env.LOGIN_RATE_LIMIT_WINDOW_S;
+  delete process.env.AI_REPORTS_ENABLED;
+  Object.assign(process.env, overrides);
+}
+
+/** Builds and initialises the Nest app with the same setup as main.ts. */
+export async function createTestApp(envOverrides: Record<string, string> = {}): Promise<INestApplication> {
+  setTestEnv(envOverrides);
+  const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+  const app = moduleRef.createNestApplication({ bodyParser: false, logger: ['error', 'warn'] });
+  configureApp(app);
+  await app.init();
+  return app;
+}
+
+let prisma: PrismaClient | undefined;
+
+/** A Prisma client for test arrangement and assertions (separate from the app's client). */
+export function testPrisma(): PrismaClient {
+  prisma ??= new PrismaClient({ datasources: { db: { url: process.env.DATABASE_URL } } });
+  return prisma;
+}
+
+export async function disconnectTestPrisma(): Promise<void> {
+  await prisma?.$disconnect();
+  prisma = undefined;
+}
+
+/** Empties every table except Prisma's migration history. Call in beforeEach. */
+export async function truncateAll(client: PrismaClient = testPrisma()): Promise<void> {
+  const rows = await client.$queryRaw<Array<{ tablename: string }>>`
+    SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename <> '_prisma_migrations'`;
+  if (rows.length === 0) return;
+  const list = rows.map((r) => `"public"."${r.tablename.replace(/"/g, '""')}"`).join(', ');
+  await client.$executeRawUnsafe(`TRUNCATE TABLE ${list} RESTART IDENTITY CASCADE`);
+}
+
+export async function createUser(email = 'owner@example.com', password = 'correct horse battery'): Promise<{
+  id: string;
+  email: string;
+  password: string;
+}> {
+  const user = await testPrisma().user.create({
+    data: { id: uuidv7(), email, passwordHash: await hashPassword(password) },
+  });
+  return { id: user.id, email: user.email, password };
+}
+
+/** Extracts `name=value` of a Set-Cookie header, for sending the cookie back. */
+export function cookieFrom(setCookie: string[] | string | undefined, name: string): string | undefined {
+  const list = Array.isArray(setCookie) ? setCookie : setCookie ? [setCookie] : [];
+  const found = list.find((c) => c.startsWith(`${name}=`));
+  return found?.split(';')[0];
+}

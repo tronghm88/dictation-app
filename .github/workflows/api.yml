@@ -1,0 +1,28 @@
+name: api
+on:
+  push:
+    paths: ['apps/api/**', 'packages/grading/**', 'packages/contracts/**', 'package-lock.json', '.github/workflows/api.yml']
+  pull_request:
+    paths: ['apps/api/**', 'packages/grading/**', 'packages/contracts/**', 'package-lock.json', '.github/workflows/api.yml']
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .nvmrc, cache: npm }
+      - run: npm ci
+      - run: npm run build -w packages/grading -w packages/contracts
+      - run: npx prisma generate
+        working-directory: apps/api
+      - run: npm run lint -w apps/api
+      - run: npm run typecheck -w apps/api
+      - run: npm test -w apps/api
+      - run: npm run test:integration -w apps/api # Testcontainers uses the runner's Docker
+      - run: npm run build -w apps/api
+  image:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -f apps/api/Dockerfile -t dictation-api:${{ github.sha }} .

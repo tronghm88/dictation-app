@@ -1,0 +1,418 @@
+openapi: 3.1.0
+info:
+  title: Dictation App — Public API (web/PWA)
+  version: 0.1.0
+  description: >
+    Learner-facing API used by apps/web. All routes except /auth/login and /auth/refresh need a
+    learner JWT (bearer). Every resource is scoped to the signed-in user; a resource of another
+    user returns 404. Design contract for feature 001; the source of truth moves to
+    packages/contracts/openapi.yaml when implementation starts.
+servers:
+  - url: /api
+security:
+  - learnerJwt: []
+
+paths:
+  /auth/login:
+    post:
+      security: []
+      summary: Sign in with email and password
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LoginRequest' }
+      responses:
+        '200': { description: Access token; refresh token set as httpOnly cookie, content: { application/json: { schema: { $ref: '#/components/schemas/AccessToken' } } } }
+        '401': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/Problem' }
+  /auth/refresh:
+    post:
+      security: []
+      summary: Rotate refresh token (cookie) and get a new access token
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/AccessToken' } } } }
+        '401': { $ref: '#/components/responses/Problem' }
+  /auth/logout:
+    post:
+      summary: Revoke the current refresh token
+      responses: { '204': { description: Logged out } }
+
+  /auth/device/confirm:
+    post:
+      summary: Learner confirms a worker's user_code (device flow, R5)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [userCode]
+              properties: { userCode: { type: string, pattern: '^[A-Z0-9]{8}$' } }
+      responses:
+        '204': { description: Confirmed }
+        '404': { $ref: '#/components/responses/Problem' }
+        '410': { description: Code expired }
+  /devices:
+    get:
+      summary: List registered workers
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Device' } } } } }
+  /devices/{id}/revoke:
+    post:
+      summary: Revoke a worker token (FR-002)
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      responses: { '204': { description: Revoked }, '404': { $ref: '#/components/responses/Problem' } }
+
+  /videos:
+    post:
+      summary: Add a YouTube video by URL (F-01, F-02)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [url]
+              properties: { url: { type: string, maxLength: 2048 } }
+      responses:
+        '201': { description: New video queued, content: { application/json: { schema: { $ref: '#/components/schemas/Video' } } } }
+        '200': { description: Video already exists for this user; no new job (F-02), content: { application/json: { schema: { $ref: '#/components/schemas/Video' } } } }
+        '422': { description: Not a valid YouTube video URL, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+    get:
+      summary: List videos with status and latest error (F-03)
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Video' } } } } }
+  /videos/{id}/lesson:
+    get:
+      summary: Everything needed to practise a ready video, in one response (R15)
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Lesson' } } } }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { description: Video not ready }
+
+  /segments/{id}:
+    patch:
+      summary: Correct the expected answer (F-16, FR-030); own copy of the video only
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [editedText]
+              properties: { editedText: { type: [string, 'null'], maxLength: 1000, description: 'null removes the correction' } }
+      responses:
+        '200': { description: Updated segment with recomputed visible vocabulary, content: { application/json: { schema: { $ref: '#/components/schemas/LessonSegment' } } } }
+  /segments/{id}/report:
+    post:
+      summary: Report a wrong answer or wrong proper-noun hint (F-15, H-09)
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kind]
+              properties:
+                kind: { type: string, enum: [wrong_answer, wrong_proper_noun] }
+                note: { type: string, maxLength: 500 }
+      responses: { '204': { description: Recorded } }
+
+  /sessions:
+    post:
+      summary: Start a practice session on a video
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [videoId], properties: { videoId: { type: string, format: uuid } } } } }
+      responses:
+        '201': { description: OK, content: { application/json: { schema: { type: object, properties: { id: { type: string, format: uuid } } } } } }
+  /sessions/{id}/end:
+    post:
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      responses: { '204': { description: Ended } }
+
+  /attempts:
+    post:
+      summary: Start a new attempt on a sentence (also used for redo, clarification Q2)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sessionId, segmentId]
+              properties:
+                sessionId: { type: string, format: uuid }
+                segmentId: { type: string, format: uuid }
+      responses:
+        '201': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/AttemptProgress' } } } }
+        '200': { description: An in-progress attempt already exists; it is returned for resume (FR-032b), content: { application/json: { schema: { $ref: '#/components/schemas/AttemptProgress' } } } }
+  /attempts/{id}:
+    patch:
+      summary: Save progress (debounced). Never contains typed text (clarification Q3).
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/AttemptProgressUpdate' } } }
+      responses:
+        '204': { description: Saved }
+        '409': { description: Attempt already finished }
+  /attempts/{id}/finish:
+    post:
+      summary: Finish an attempt. The api recomputes score and word errors with packages/grading.
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/AttemptFinish' } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/AttemptResult' } } } }
+
+  /progress/{videoId}:
+    put:
+      summary: Save current sentence position (F-18)
+      parameters: [ { name: videoId, in: path, required: true, schema: { type: string, format: uuid } } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [currentSegmentIdx], properties: { currentSegmentIdx: { type: integer, minimum: 0 } } } } }
+      responses: { '204': { description: Saved } }
+
+  /activity:
+    post:
+      summary: Add active seconds (R11). Server assigns the user's local date at receipt.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [activeSeconds, kind]
+              properties:
+                activeSeconds: { type: integer, minimum: 1, maximum: 120 }
+                kind: { type: string, enum: [dictation, flashcards] }
+      responses: { '204': { description: Recorded } }
+
+  /notebook:
+    post:
+      summary: Save a vocabulary item or a manual phrase (F-24, F-25); creates a card in box 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - type: object
+                  required: [vocabItemId]
+                  properties: { vocabItemId: { type: string, format: uuid }, note: { type: string, maxLength: 500 } }
+                - type: object
+                  required: [segmentId, text]
+                  properties: { segmentId: { type: string, format: uuid }, text: { type: string, minLength: 1, maxLength: 200 }, note: { type: string, maxLength: 500 } }
+      responses:
+        '201': { description: Created }
+        '200': { description: Already saved }
+    get:
+      summary: List notebook entries
+      responses: { '200': { description: OK } }
+  /cards/due:
+    get:
+      summary: Cards due now (F-26)
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Card' } } } } }
+  /reviews:
+    post:
+      summary: Answer a card with Remember or Forget (F-26)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [cardId, remembered], properties: { cardId: { type: string, format: uuid }, remembered: { type: boolean } } } } }
+      responses:
+        '200': { description: Updated card, content: { application/json: { schema: { $ref: '#/components/schemas/Card' } } } }
+
+  /stats:
+    get:
+      summary: Error type shares, hardest sentences, weekly trend (F-33)
+      parameters:
+        - { name: from, in: query, schema: { type: string, format: date } }
+        - { name: to, in: query, schema: { type: string, format: date } }
+      responses: { '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Stats' } } } } }
+  /streak:
+    get:
+      summary: Current streak, longest streak, heatmap (F-40)
+      responses: { '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Streak' } } } } }
+  /reports:
+    get:
+      summary: List reports (F-34)
+      parameters: [ { name: scope, in: query, schema: { type: string, enum: [lesson, week, month] } } ]
+      responses: { '200': { description: OK, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Report' } } } } } }
+
+components:
+  securitySchemes:
+    learnerJwt: { type: http, scheme: bearer, bearerFormat: JWT }
+  parameters:
+    Id: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+  responses:
+    Problem:
+      description: Error (RFC 9457 problem details)
+      content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } }
+  schemas:
+    Problem:
+      type: object
+      properties: { type: { type: string }, title: { type: string }, status: { type: integer }, detail: { type: string } }
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties: { email: { type: string, format: email }, password: { type: string, minLength: 8, maxLength: 256 } }
+    AccessToken:
+      type: object
+      properties: { accessToken: { type: string }, expiresIn: { type: integer } }
+    Device:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        lastSeenAt: { type: [string, 'null'], format: date-time }
+        revokedAt: { type: [string, 'null'], format: date-time }
+    Video:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        youtubeId: { type: string }
+        title: { type: [string, 'null'] }
+        durationS: { type: [number, 'null'] }
+        status: { type: string, enum: [queued, processing, ready, failed] }
+        lastError: { type: [string, 'null'] }
+        createdAt: { type: string, format: date-time }
+    Lesson:
+      type: object
+      properties:
+        video: { $ref: '#/components/schemas/Video' }
+        segments: { type: array, items: { $ref: '#/components/schemas/LessonSegment' } }
+        progress:
+          type: object
+          properties:
+            currentSegmentIdx: { type: integer }
+            openAttempt: { oneOf: [ { $ref: '#/components/schemas/AttemptProgress' }, { type: 'null' } ] }
+        segmentStatus:
+          type: array
+          description: Latest status per segment for the lesson outline
+          items: { type: object, properties: { segmentId: { type: string, format: uuid }, status: { type: string, enum: [none, in_progress, completed, skipped, revealed] } } }
+        config: { $ref: '#/components/schemas/LearnerConfig' }
+    LessonSegment:
+      type: object
+      description: No word timings are included (clarification Q4).
+      properties:
+        id: { type: string, format: uuid }
+        idx: { type: integer }
+        start: { type: number }
+        end: { type: number }
+        text: { type: string }
+        editedText: { type: [string, 'null'] }
+        translationVi: { type: [string, 'null'] }
+        lowConfidenceWordIdx: { type: array, items: { type: integer } }
+        properNouns: { type: array, items: { type: string } }
+        vocab:
+          type: array
+          description: Only items still matching editedText (FR-030a). The client shows them after completion or skip (FR-052).
+          items: { $ref: '#/components/schemas/VocabItem' }
+    VocabItem:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        type: { type: string, enum: [word, collocation, phrasal_verb, idiom] }
+        text: { type: string }
+        lemma: { type: string }
+        wordFrom: { type: integer }
+        wordTo: { type: integer }
+        pos: { type: string }
+        meaningEn: { type: string }
+        meaningVi: { type: string }
+        cefr: { type: [string, 'null'], enum: [A1, A2, B1, B2, C1, C2, null] }
+    TimeRange:
+      type: object
+      required: [fromS, toS]
+      properties: { fromS: { type: number, minimum: 0 }, toS: { type: number, minimum: 0 } }
+    AttemptProgress:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        segmentId: { type: string, format: uuid }
+        status: { type: string, enum: [in_progress, completed, skipped, revealed] }
+        replaysFull: { type: integer }
+        replaysPartial: { type: integer }
+        submits: { type: integer }
+        hintLevel: { type: integer, minimum: 0, maximum: 4 }
+        revealedWordIdx: { type: array, items: { type: integer } }
+    AttemptProgressUpdate:
+      type: object
+      additionalProperties: false
+      properties:
+        replaysFull: { type: integer, minimum: 0 }
+        replaysPartial: { type: integer, minimum: 0 }
+        partialRanges: { type: array, items: { $ref: '#/components/schemas/TimeRange' } }
+        submits: { type: integer, minimum: 0 }
+        hintLevel: { type: integer, minimum: 0, maximum: 4 }
+        revealedWordIdx: { type: array, items: { type: integer, minimum: 0 } }
+        hintsUsed: { type: array, items: { type: object } }
+        timeSpentMs: { type: integer, minimum: 0 }
+    AttemptFinish:
+      type: object
+      required: [outcome]
+      properties:
+        outcome: { type: string, enum: [completed, skipped, revealed] }
+        firstSubmitText: { type: [string, 'null'], maxLength: 1000, description: 'Typed text of the first check, used once to compute word errors; not stored as text' }
+        finalProgress: { $ref: '#/components/schemas/AttemptProgressUpdate' }
+    AttemptResult:
+      type: object
+      properties:
+        score: { type: integer }
+        firstSubmitAccuracy: { type: [number, 'null'] }
+        lessonCompleted: { type: boolean }
+    LearnerConfig:
+      type: object
+      description: Effective config (defaults + user settings), see data-model.md §7
+      additionalProperties: true
+    Card:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        box: { type: integer, minimum: 1, maximum: 5 }
+        dueAt: { type: string, format: date-time }
+        front: { type: string }
+        meaningEn: { type: [string, 'null'] }
+        meaningVi: { type: [string, 'null'] }
+        sentenceText: { type: string }
+    Stats:
+      type: object
+      properties:
+        errorTypeShares: { type: array, items: { type: object, properties: { errorType: { type: string }, count: { type: integer }, share: { type: number } } } }
+        hardestSentences: { type: array, items: { type: object, properties: { segmentId: { type: string }, text: { type: string }, avgScore: { type: number }, speechRate: { type: number } } } }
+        weeklyTrend: { type: array, items: { type: object, properties: { weekStart: { type: string, format: date }, sentences: { type: integer }, avgFirstSubmitAccuracy: { type: number } } } }
+    Streak:
+      type: object
+      properties:
+        current: { type: integer }
+        longest: { type: integer }
+        heatmap: { type: array, items: { type: object, properties: { date: { type: string, format: date }, activeMinutes: { type: integer }, lessonsCompleted: { type: integer }, qualified: { type: boolean } } } }
+    Report:
+      type: object
+      description: Text is rendered by the api from insight codes in the learner's locale (FR-066c).
+      properties:
+        id: { type: string, format: uuid }
+        scope: { type: string, enum: [lesson, week, month] }
+        locale: { type: string, enum: [vi, en] }
+        aiStatus: { type: string, enum: [pending, ready, unavailable, disabled] }
+        insights:
+          type: array
+          items:
+            type: object
+            properties:
+              code: { type: string, description: 'Catalogue code, e.g. CONFUSES_SOUND_ALIKE' }
+              source: { type: string, enum: [rule, ai] }
+              section: { type: string, enum: [strengths, mistakes, comparison, recommendations] }
+              text: { type: string, description: 'Rendered sentence, numbers filled from input' }
+        input: { type: object, description: 'Aggregates and selected error pairs computed by the api (F-35, FR-065a)' }
+        provider: { type: [string, 'null'], description: 'anthropic | openai | gemini (FR-068)' }
+        model: { type: [string, 'null'] }
+        promptVersion: { type: [string, 'null'] }
+        createdAt: { type: string, format: date-time }

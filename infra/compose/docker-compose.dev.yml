@@ -1,0 +1,19 @@
+# Local development: Postgres 16 only. Bound to localhost; never use these values in production.
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: dictation
+      POSTGRES_PASSWORD: dictation_dev_only
+      POSTGRES_DB: dictation
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata-dev:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dictation"]
+      interval: 5s
+      retries: 10
+
+volumes:
+  pgdata-dev:

@@ -1,0 +1,291 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://dictation.local/contracts/ingest/v1",
+  "title": "Ingest API v1 payloads",
+  "$defs": {
+    "Word": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "w",
+        "start",
+        "end",
+        "score"
+      ],
+      "properties": {
+        "w": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "start": {
+          "type": "number",
+          "minimum": 0
+        },
+        "end": {
+          "type": "number",
+          "minimum": 0
+        },
+        "score": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "interpolated": {
+          "type": "boolean",
+          "default": false
+        }
+      }
+    },
+    "Segment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "idx",
+        "start",
+        "end",
+        "text",
+        "wordFrom",
+        "wordTo",
+        "speechRate"
+      ],
+      "properties": {
+        "idx": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "start": {
+          "type": "number",
+          "minimum": 0
+        },
+        "end": {
+          "type": "number",
+          "minimum": 0
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "translationVi": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 2000
+        },
+        "wordFrom": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "wordTo": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "speechRate": {
+          "type": "number",
+          "minimum": 0
+        },
+        "lowConfidenceWordIdx": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "maxItems": 100
+        },
+        "properNouns": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "maxItems": 20
+        }
+      }
+    },
+    "VocabItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "segmentIdx",
+        "type",
+        "text",
+        "lemma",
+        "wordFrom",
+        "wordTo",
+        "pos",
+        "meaningEn",
+        "meaningVi"
+      ],
+      "properties": {
+        "segmentIdx": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "type": {
+          "enum": [
+            "word",
+            "collocation",
+            "phrasal_verb",
+            "idiom"
+          ]
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "lemma": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "wordFrom": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "wordTo": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "pos": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "meaningEn": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "meaningVi": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "cefr": {
+          "enum": [
+            "A1",
+            "A2",
+            "B1",
+            "B2",
+            "C1",
+            "C2",
+            null
+          ]
+        }
+      }
+    },
+    "JobsNextRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "types"
+      ],
+      "properties": {
+        "types": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "transcribe"
+            ]
+          }
+        }
+      }
+    },
+    "JobEnvelope": {
+      "type": "object",
+      "required": [
+        "jobId",
+        "type",
+        "attempt",
+        "payload"
+      ],
+      "properties": {
+        "jobId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "type": {
+          "enum": [
+            "transcribe"
+          ]
+        },
+        "attempt": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "payload": {
+          "type": "object"
+        }
+      }
+    },
+    "TranscribeResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "pipelineVersion",
+        "durationS",
+        "words",
+        "segments",
+        "vocabItems"
+      ],
+      "properties": {
+        "pipelineVersion": {
+          "type": "string",
+          "maxLength": 50
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 300
+        },
+        "durationS": {
+          "type": "number",
+          "minimum": 0
+        },
+        "words": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Word"
+          },
+          "maxItems": 50000
+        },
+        "segments": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Segment"
+          },
+          "minItems": 1,
+          "maxItems": 5000
+        },
+        "vocabItems": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/VocabItem"
+          },
+          "maxItems": 20000
+        }
+      }
+    },
+    "JobFail": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "error",
+        "retryable"
+      ],
+      "properties": {
+        "error": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "retryable": {
+          "type": "boolean"
+        }
+      }
+    }
+  }
+}
