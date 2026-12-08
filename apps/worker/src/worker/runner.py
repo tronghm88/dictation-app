@@ -194,8 +194,11 @@ class Runner:
             self._sleep(wait)
 
         started = time.monotonic()
+        log.info("job %s: download", job_id)
         audio = self.steps.downloader.download(youtube_id, work_dir)
+        log.info("job %s: transcribe (%.0f s audio)", job_id, audio.duration_s or 0.0)
         asr = self.steps.transcriber.transcribe(audio.path)
+        log.info("job %s: align", job_id)
         aligned = self.steps.aligner.align(asr, audio.path)
         words = finalize_words(aligned)
         if not words:
@@ -203,6 +206,7 @@ class Runner:
 
         spans = split_sentences(words, seg_settings.to_config())
         texts = [s.text for s in spans]
+        log.info("job %s: proper nouns and translation (%d sentences)", job_id, len(texts))
         proper_nouns = extract_all(self.steps.ner, texts)
         translations = translate_sentences(texts, self.steps.llm, self.config.translationBatchSize)
 

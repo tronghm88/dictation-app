@@ -76,8 +76,10 @@ def register(
     with ApiClient(api_url, token_store, sleep=sleep) as client:
         try:
             start = client.device_start(name)
-            print(f"Open {start.verificationUrl} and enter this code: {start.userCode}")
-            print(f"Waiting for confirmation (the code expires in {start.expiresIn // 60} min)...")
+            print(f"Open {start.verificationUrl} and enter this code: {start.userCode}", flush=True)
+            print(
+                f"Waiting for confirmation (the code expires in {start.expiresIn // 60} min)...", flush=True
+            )
             token = client.device_poll_token(start.deviceCode, start.interval, start.expiresIn)
         except DeviceCodeExpired:
             print("The code expired before it was confirmed. Run `worker register` again.", file=sys.stderr)

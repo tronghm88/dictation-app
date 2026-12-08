@@ -69,7 +69,11 @@ class FakeLlm:
         start = prompt.index("[{")
         items = json.loads(prompt[start : prompt.rindex("}]") + 2])
         return json.dumps(
-            [{"idx": it["idx"], "vi": f"VI {it['en']}"} for it in items if it["idx"] not in self.drop_idx]
+            [
+                {"idx": it["idx"], "en": it["en"], "vi": f"VI {it['en']}"}
+                for it in items
+                if it["idx"] not in self.drop_idx
+            ]
         )
 
 
@@ -81,12 +85,17 @@ def test_sentences_are_sent_in_batches():
     assert out == [f"VI Sentence {i}." for i in range(25)]
 
 
-def test_failed_batch_gives_null_and_other_batches_still_work():
+def test_failed_batch_is_retried_sentence_by_sentence_and_other_batches_still_work():
     llm = FakeLlm(fail_on_call={1})
     out = translate_sentences([f"S{i}" for i in range(25)], llm, batch_size=10)
-    assert out[:10] == [f"VI S{i}" for i in range(10)]
-    assert out[10:20] == [None] * 10
-    assert out[20:] == [f"VI S{i}" for i in range(20, 25)]
+    assert out == [f"VI S{i}" for i in range(25)]
+    assert len(llm.prompts) == 3 + 10  # 3 batches, then 10 single-sentence retries
+
+
+def test_sentence_stays_null_when_its_single_retry_also_fails():
+    llm = FakeLlm(fail_on_call={0, 1})
+    out = translate_sentences(["a", "b"], llm, batch_size=10)
+    assert out == [None, "VI b"]
 
 
 def test_missing_translations_are_never_invented():
@@ -107,3 +116,82 @@ def test_prompt_contains_each_sentence_with_its_idx_as_json():
     items = json.loads(prompt[start : prompt.rindex("}]") + 2])
     assert items == [{"idx": 7, "en": 'He said "hi".'}, {"idx": 8, "en": "Bye."}]
     assert "vi" in prompt
+
+
+# -- echo check: the model copies each English sentence, code compares it (prompt v2) --
+
+
+def test_echo_that_matches_the_source_is_accepted_ignoring_case_and_punctuation():
+    raw = json.dumps([{"idx": 0, "en": "hi, it's doug", "vi": "Chào, tôi là Doug."}])
+    assert parse_translations(raw, [0], sources={0: "Hi, it's Doug."}) == {0: "Chào, tôi là Doug."}
+
+
+def test_missing_or_different_echo_gives_null():
+    raw = json.dumps([{"idx": 0, "vi": "a"}, {"idx": 1, "en": "Something else.", "vi": "b"}])
+    assert parse_translations(raw, [0, 1], sources={0: "One.", 1: "Two."}) == {0: None, 1: None}
+
+
+def test_echo_that_merges_the_next_sentence_gives_null():
+    # seen on a real video: the model joined a split sentence and shifted the rest by one
+    sources = {62: "there was an easy way", 63: "to tell whether it is poisonous."}
+    raw = json.dumps(
+        [
+            {"idx": 62, "en": "there was an easy way to tell whether it is poisonous.", "vi": "gộp"},
+            {"idx": 63, "en": "Like,", "vi": "Như,"},
+        ]
+    )
+    assert parse_translations(raw, [62, 63], sources=sources) == {62: None, 63: None}
+
+
+class ShiftingLlm:
+    """Batch answers are shifted by one sentence (merge + shift); single-sentence answers are right."""
+
+    def __init__(self) -> None:
+        self.prompts: list[str] = []
+
+    def complete(self, prompt: str) -> str:
+        self.prompts.append(prompt)
+        start = prompt.index("[{")
+        items = json.loads(prompt[start : prompt.rindex("}]") + 2])
+        if len(items) == 1:
+            it = items[0]
+            return json.dumps([{"idx": it["idx"], "en": it["en"], "vi": f"VI {it['en']}"}])
+        out = [{"idx": items[0]["idx"], "en": items[0]["en"] + " " + items[1]["en"], "vi": "merged"}]
+        for cur, nxt in zip(items[1:], items[2:], strict=False):
+            out.append({"idx": cur["idx"], "en": nxt["en"], "vi": f"VI {nxt['en']}"})
+        out.append({"idx": items[-1]["idx"], "en": "", "vi": ""})
+        return json.dumps(out)
+
+
+def test_shifted_batch_is_never_stored_on_the_wrong_sentence():
+    llm = ShiftingLlm()
+    sentences = ["One.", "Two.", "Three.", "Four."]
+    out = translate_sentences(sentences, llm, batch_size=10)
+    assert out == ["VI One.", "VI Two.", "VI Three.", "VI Four."]
+    assert len(llm.prompts) == 1 + 4
+
+
+def test_prompt_asks_the_model_to_copy_each_sentence_and_not_merge():
+    prompt = build_prompt([(0, "a"), (1, "b")])
+    assert '"en"' in prompt
+    assert "merge" in prompt.lower()
+
+
+# -- seen on a real video with Qwen2.5-7B (spike T013) --
+
+
+def test_objects_are_recovered_when_the_model_breaks_the_array_in_two():
+    raw = '[{"idx": 0, "en": "A.", "vi": "Một."}], [{"idx": 1, "en": "B.", "vi": "Hai."}]'
+    assert parse_translations(raw, [0, 1], sources={0: "A.", 1: "B."}) == {0: "Một.", 1: "Hai."}
+
+
+def test_translation_with_chinese_japanese_or_korean_characters_becomes_null():
+    raw = json.dumps(
+        [
+            {"idx": 0, "vi": "Bạn biết cách分辨如何判断蘑菇是否有毒吗？"},
+            {"idx": 1, "vi": "こんにちは"},
+            {"idx": 2, "vi": "안녕"},
+            {"idx": 3, "vi": "Xin chào, Doug."},
+        ]
+    )
+    assert parse_translations(raw, [0, 1, 2, 3]) == {0: None, 1: None, 2: None, 3: "Xin chào, Doug."}
