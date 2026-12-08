@@ -19,6 +19,8 @@ start-up when missing (`src/common/config`). Secrets are never logged.
 | `TRUST_PROXY` | no | off | reverse proxy allowed to set `X-Forwarded-For`: `loopback` (nginx on the same VPS), IPs/CIDRs, or a hop count. Off locally. `true` is refused (clients could fake their IP) |
 | `LOGIN_RATE_LIMIT_MAX` | no | `5` | failed logins allowed per email + IP in one window, then `429` |
 | `LOGIN_RATE_LIMIT_WINDOW_S` | no | `900` | rate-limit window (15 minutes) |
+| `INGEST_RATE_LIMIT_MAX` | no | `60` | ingest requests (`/api/ingest/jobs/*`) allowed per worker device in one window, then `429` |
+| `INGEST_RATE_LIMIT_WINDOW_S` | no | `60` | ingest rate-limit window |
 | `AI_REPORTS_ENABLED` | no | `false` | research R16 |
 | `AI_PROVIDER` | when AI on | — | `anthropic` \| `openai` \| `gemini` |
 | `AI_MODEL` | when AI on | — | free text model id |
@@ -26,8 +28,8 @@ start-up when missing (`src/common/config`). Secrets are never logged.
 | `AI_TIMEOUT_MS` | no | `60000` | |
 | `AI_MAX_OUTPUT_TOKENS` | no | `4000` | |
 
-Server-side defaults that are not environment variables (job retry limits, daily video limit,
-segmentation, device-flow expiry) live in `SERVER_DEFAULTS` in `src/common/config/config.ts`
+Server-side defaults that are not environment variables (job retry limits, stuck-job reaper
+interval, daily video limit, segmentation, device-flow expiry) live in `SERVER_DEFAULTS` in `src/common/config/config.ts`
 (data-model.md §7).
 
 Local Postgres values from the dev compose file:

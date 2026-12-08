@@ -1,6 +1,8 @@
+import { createHash, randomBytes } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { PrismaClient } from '@prisma/client';
+import request from 'supertest';
 import { uuidv7 } from 'uuidv7';
 import { AppModule } from '../../src/app.module';
 import { configureApp } from '../../src/app.setup';
@@ -21,6 +23,8 @@ export function setTestEnv(overrides: Record<string, string> = {}): void {
   process.env.WEB_PUBLIC_URL = 'http://localhost:5173';
   delete process.env.LOGIN_RATE_LIMIT_MAX;
   delete process.env.LOGIN_RATE_LIMIT_WINDOW_S;
+  delete process.env.INGEST_RATE_LIMIT_MAX;
+  delete process.env.INGEST_RATE_LIMIT_WINDOW_S;
   delete process.env.AI_REPORTS_ENABLED;
   delete process.env.TRUST_PROXY;
   Object.assign(process.env, overrides);
@@ -74,4 +78,24 @@ export function cookieFrom(setCookie: string[] | string | undefined, name: strin
   const list = Array.isArray(setCookie) ? setCookie : setCookie ? [setCookie] : [];
   const found = list.find((c) => c.startsWith(`${name}=`));
   return found?.split(';')[0];
+}
+
+/** Creates a user and signs in through the api; returns the learner access token. */
+export async function loginAs(
+  app: INestApplication,
+  email = 'owner@example.com',
+): Promise<{ userId: string; accessToken: string }> {
+  const user = await createUser(email);
+  const res = await request(app.getHttpServer()).post('/api/auth/login').send({ email: user.email, password: user.password });
+  if (res.status !== 200) throw new Error(`login failed with ${res.status}`);
+  return { userId: user.id, accessToken: res.body.accessToken as string };
+}
+
+/** Inserts a worker device for `userId` and returns its (test-only) plain device token. */
+export async function createDeviceToken(userId: string, name = 'Mac mini'): Promise<{ deviceId: string; token: string }> {
+  const token = randomBytes(32).toString('base64url');
+  const device = await testPrisma().device.create({
+    data: { id: uuidv7(), userId, name, tokenHash: createHash('sha256').update(token).digest('hex') },
+  });
+  return { deviceId: device.id, token };
 }

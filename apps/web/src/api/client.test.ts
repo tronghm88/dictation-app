@@ -40,6 +40,21 @@ describe('createApiClient', () => {
     expect(new Headers(init.headers).get('Content-Type')).toBe('application/json');
   });
 
+  it('returns the HTTP status with the body when asked (201 vs 200 on POST /videos)', async () => {
+    const created = { id: 'v1', status: 'queued' };
+    const fetch = vi.fn().mockResolvedValueOnce(json(201, created)).mockResolvedValueOnce(json(200, created));
+    const api = createApiClient({ fetch });
+
+    await expect(api.postWithStatus('/videos', { body: { url: 'https://youtu.be/x' } })).resolves.toEqual({
+      status: 201,
+      body: created,
+    });
+    await expect(api.postWithStatus('/videos', { body: { url: 'https://youtu.be/x' } })).resolves.toEqual({
+      status: 200,
+      body: created,
+    });
+  });
+
   it('parses RFC 9457 problem+json into an ApiError', async () => {
     const fetch = vi
       .fn()

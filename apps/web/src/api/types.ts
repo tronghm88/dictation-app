@@ -54,4 +54,5 @@ export type RequestOptions<O> = ([RequestBody<O>] extends [never]
 
 export type Problem = components['schemas']['Problem'];
 export type Device = components['schemas']['Device'];
+export type Video = components['schemas']['Video'];
 export type AccessToken = components['schemas']['AccessToken'];

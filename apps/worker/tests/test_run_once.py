@@ -1,0 +1,398 @@
+"""T040: run-once orchestration — audio cleanup on every path (FR-017), daily limit N and
+no parallel jobs (FR-016), result/fail mapping to the ingest contract."""
+
+from __future__ import annotations
+
+import json
+import uuid
+from datetime import date
+from pathlib import Path
+
+import pytest
+
+from worker.api_client import ApiUnavailable, Conflict, ValidationRejected
+from worker.config import WorkerConfig
+from worker.models.ingest import JobEnvelope, TranscribeResult
+from worker.pipeline.align import AlignedSegment, RawWord
+from worker.pipeline.download import DownloadedAudio
+from worker.pipeline.errors import PipelineError
+from worker.pipeline.transcribe import AsrSegment
+from worker.runner import PipelineSteps, Runner, hold_run_lock
+
+TODAY = date(2026, 12, 8)
+
+
+# ---- fakes -------------------------------------------------------------------------------
+
+
+class FakeClient:
+    def __init__(self, jobs: list[dict] | None = None, result_error: Exception | None = None) -> None:
+        self.jobs = list(jobs or [])
+        self.result_error = result_error
+        self.next_calls = 0
+        self.results: list[tuple[str, TranscribeResult]] = []
+        self.fails: list[tuple[str, str, bool]] = []
+
+    def next_job(self, types):
+        assert list(types) == ["transcribe"]
+        self.next_calls += 1
+        if not self.jobs:
+            return None
+        return JobEnvelope.model_validate(self.jobs.pop(0))
+
+    def post_result(self, job_id, result):
+        if self.result_error:
+            raise self.result_error
+        self.results.append((job_id, result))
+
+    def post_fail(self, job_id, error, retryable):
+        self.fails.append((job_id, error, retryable))
+
+
+class Tracker:
+    """Shared state so fakes can check that only one job is active at a time."""
+
+    def __init__(self) -> None:
+        self.active = 0
+        self.max_active = 0
+        self.audio_paths: list[Path] = []
+
+
+class FakeDownloader:
+    def __init__(self, tracker: Tracker, error: Exception | None = None) -> None:
+        self.tracker = tracker
+        self.error = error
+
+    def download(self, youtube_id: str, dest_dir: Path) -> DownloadedAudio:
+        self.tracker.active += 1
+        self.tracker.max_active = max(self.tracker.max_active, self.tracker.active)
+        path = dest_dir / "audio.wav"
+        path.write_bytes(b"RIFF fake audio")
+        self.tracker.audio_paths.append(path)
+        if self.error:
+            raise self.error
+        return DownloadedAudio(path=path, title=f"Title {youtube_id}", duration_s=10.0)
+
+
+class FakeTranscriber:
+    def __init__(self, error: Exception | None = None) -> None:
+        self.error = error
+
+    def transcribe(self, audio_path: Path) -> list[AsrSegment]:
+        assert audio_path.exists()
+        if self.error:
+            raise self.error
+        return [AsrSegment(start=0.0, end=4.0, text="Hello there. I am 20 years old.")]
+
+
+class FakeAligner:
+    def __init__(self, tracker: Tracker, error: Exception | None = None, words: list[RawWord] | None = None):
+        self.tracker = tracker
+        self.error = error
+        self.words = words
+
+    def align(self, segments, audio_path: Path) -> list[AlignedSegment]:
+        if self.error:
+            self.tracker.active -= 1
+            raise self.error
+        words = self.words
+        if words is None:
+            words = [
+                RawWord("Hello", 0.0, 0.4, 0.9),
+                RawWord("there.", 0.5, 0.9, 0.3),
+                RawWord("I", 1.0, 1.1, 0.9),
+                RawWord("am", 1.2, 1.4, 0.9),
+                RawWord("20", None, None, None),
+                RawWord("years", 2.0, 2.4, 0.9),
+                RawWord("old.", 2.5, 3.0, 0.9),
+            ]
+        self.tracker.active -= 1
+        return [AlignedSegment(start=0.0, end=4.0, words=words)]
+
+
+class FakeNer:
+    def extract(self, texts: list[str]) -> list[list[str]]:
+        return [["Hello"] if "Hello" in t else [] for t in texts]
+
+
+class FakeLlm:
+    def __init__(self, error: Exception | None = None) -> None:
+        self.error = error
+
+    def complete(self, prompt: str) -> str:
+        if self.error:
+            raise self.error
+        items = json.loads(prompt[prompt.index("[{") : prompt.rindex("}]") + 2])
+        return json.dumps([{"idx": it["idx"], "vi": "dịch"} for it in items])
+
+
+def job(youtube_id: str = "dQw4w9WgXcQ", config: dict | None = None) -> dict:
+    payload: dict = {"youtubeId": youtube_id}
+    if config is not None:
+        payload["config"] = config
+    return {"jobId": str(uuid.uuid4()), "type": "transcribe", "attempt": 1, "payload": payload}
+
+
+class Harness:
+    def __init__(
+        self, tmp_path: Path, *, jobs=None, limit: int = 1, delay_max: float = 0.0, **errors
+    ) -> None:
+        self.tmp_path = tmp_path
+        self.tracker = Tracker()
+        self.client = FakeClient(jobs if jobs is not None else [job()], errors.get("result_error"))
+        self.steps = PipelineSteps(
+            downloader=FakeDownloader(self.tracker, errors.get("download_error")),
+            transcriber=FakeTranscriber(errors.get("transcribe_error")),
+            aligner=FakeAligner(self.tracker, errors.get("align_error"), errors.get("words")),
+            ner=FakeNer(),
+            llm=FakeLlm(errors.get("llm_error")),
+        )
+        self.config = WorkerConfig.model_validate({"dailyVideoLimit": limit, "randomDelayMaxS": delay_max})
+        self.sleeps: list[float] = []
+        self.today = TODAY
+
+    def runner(self, delay: bool = True) -> Runner:
+        return Runner(
+            self.client,
+            self.steps,
+            self.config,
+            state_dir=self.tmp_path / "state",
+            audio_root=self.tmp_path / "audio",
+            sleep=self.sleeps.append,
+            today=lambda: self.today,
+            delay=delay,
+        )
+
+    def audio_left(self) -> list[Path]:
+        root = self.tmp_path / "audio"
+        return [p for p in root.rglob("*")] if root.exists() else []
+
+
+# ---- audio cleanup (FR-017) --------------------------------------------------------------
+
+
+def test_success_posts_result_and_deletes_audio(tmp_path):
+    h = Harness(tmp_path)
+    summary = h.runner().run_once()
+    assert summary.processed == 1
+    assert len(h.client.results) == 1 and h.client.fails == []
+    assert h.tracker.audio_paths and not any(p.exists() for p in h.tracker.audio_paths)
+    assert h.audio_left() == []
+
+
+@pytest.mark.parametrize(
+    "errors, retryable",
+    [
+        ({"download_error": PipelineError("video is private", retryable=False)}, False),
+        ({"download_error": PipelineError("network down", retryable=True)}, True),
+        ({"transcribe_error": RuntimeError("metal out of memory")}, True),
+        ({"align_error": RuntimeError("align failed")}, True),
+    ],
+)
+def test_pipeline_failure_posts_fail_and_deletes_audio(tmp_path, errors, retryable):
+    h = Harness(tmp_path, **errors)
+    h.runner().run_once()
+    assert h.client.results == []
+    assert len(h.client.fails) == 1
+    _, message, was_retryable = h.client.fails[0]
+    assert message
+    assert was_retryable is retryable
+    assert not any(p.exists() for p in h.tracker.audio_paths)
+    assert h.audio_left() == []
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        ApiUnavailable("down"),
+        Conflict("not held", 409),
+        ValidationRejected("bad body", 422),
+    ],
+)
+def test_result_post_error_still_deletes_audio(tmp_path, error):
+    h = Harness(tmp_path, result_error=error)
+    h.runner().run_once()
+    assert not any(p.exists() for p in h.tracker.audio_paths)
+    assert h.audio_left() == []
+    # the api owns the job state after a result call; the worker does not also call /fail
+    assert h.client.fails == []
+
+
+def test_unexpected_interrupt_still_deletes_audio(tmp_path):
+    h = Harness(tmp_path, transcribe_error=KeyboardInterrupt())
+    with pytest.raises(KeyboardInterrupt):
+        h.runner().run_once()
+    assert not any(p.exists() for p in h.tracker.audio_paths)
+    assert h.audio_left() == []
+
+
+def test_translation_failure_does_not_fail_the_job(tmp_path):
+    h = Harness(tmp_path, llm_error=RuntimeError("llm crashed"))
+    h.runner().run_once()
+    assert h.client.fails == []
+    (_, result) = h.client.results[0]
+    assert all(s.translationVi is None for s in result.segments)
+    body = result.model_dump(mode="json", exclude_unset=True)
+    assert all("translationVi" in s and s["translationVi"] is None for s in body["segments"])
+
+
+def test_no_words_is_a_non_retryable_failure(tmp_path):
+    h = Harness(tmp_path, words=[])
+    h.runner().run_once()
+    assert h.client.results == []
+    assert h.client.fails[0][2] is False
+    assert h.audio_left() == []
+
+
+def test_invalid_youtube_id_in_payload_is_non_retryable(tmp_path):
+    h = Harness(tmp_path, jobs=[{**job(), "payload": {"youtubeId": "../../etc"}}])
+    h.runner().run_once()
+    assert h.client.fails and h.client.fails[0][2] is False
+    assert h.tracker.audio_paths == []
+
+
+# ---- result content ----------------------------------------------------------------------
+
+
+def test_result_has_words_segments_translations_and_low_confidence(tmp_path):
+    h = Harness(tmp_path)
+    h.runner().run_once()
+    (_, result) = h.client.results[0]
+    assert result.title == "Title dQw4w9WgXcQ"
+    assert result.durationS == 10.0
+    assert result.vocabItems == []
+    assert [w.w for w in result.words][4] == "20" and result.words[4].interpolated
+    texts = [s.text for s in result.segments]
+    assert texts == ["Hello there.", "I am 20 years old."]
+    first = result.segments[0]
+    assert (first.idx, first.wordFrom, first.wordTo) == (0, 0, 1)
+    assert [i.root for i in first.lowConfidenceWordIdx] == [1]  # "there." score 0.3 < 0.5
+    assert [p.root for p in first.properNouns] == ["Hello"]
+    assert first.translationVi == "dịch"
+    assert result.pipelineVersion
+
+
+def test_segmentation_config_from_job_payload_wins_over_worker_config(tmp_path):
+    h = Harness(tmp_path, jobs=[job(config={"segmentation": {"maxWords": 2, "minWords": 1}})])
+    h.runner().run_once()
+    (_, result) = h.client.results[0]
+    assert all(s.wordTo - s.wordFrom + 1 <= 2 for s in result.segments)
+
+
+def test_low_confidence_threshold_from_job_payload(tmp_path):
+    h = Harness(tmp_path, jobs=[job(config={"asr": {"lowConfidenceScore": 0.1}})])
+    h.runner().run_once()
+    (_, result) = h.client.results[0]
+    assert all(not s.lowConfidenceWordIdx for s in result.segments)
+
+
+def test_invalid_payload_config_falls_back_to_worker_config(tmp_path):
+    h = Harness(tmp_path, jobs=[job(config={"segmentation": {"maxWords": "many"}})])
+    h.runner().run_once()
+    assert len(h.client.results) == 1
+
+
+# ---- daily limit, random delay, one job at a time (FR-016) -----------------------------
+
+
+def test_daily_limit_stops_after_n_jobs(tmp_path):
+    h = Harness(tmp_path, jobs=[job(), job(), job()], limit=2)
+    summary = h.runner().run_once()
+    assert summary.processed == 2
+    assert len(h.client.results) == 2
+    assert len(h.client.jobs) == 1  # third job never claimed
+
+
+def test_daily_limit_is_kept_across_runs_on_the_same_day(tmp_path):
+    h = Harness(tmp_path, jobs=[job(), job()], limit=1)
+    h.runner().run_once()
+    calls = h.client.next_calls
+    second = h.runner().run_once()
+    assert second.processed == 0
+    assert h.client.next_calls == calls  # did not even ask for a job
+
+
+def test_daily_limit_resets_on_a_new_local_day(tmp_path):
+    h = Harness(tmp_path, jobs=[job(), job()], limit=1)
+    h.runner().run_once()
+    h.today = date(2026, 12, 9)
+    assert h.runner().run_once().processed == 1
+
+
+def test_failed_job_counts_towards_the_daily_limit(tmp_path):
+    h = Harness(tmp_path, jobs=[job(), job()], limit=1, transcribe_error=RuntimeError("x"))
+    h.runner().run_once()
+    assert h.runner().run_once().processed == 0
+
+
+def test_zero_limit_claims_nothing(tmp_path):
+    h = Harness(tmp_path, limit=0)
+    h.runner().run_once()
+    assert h.client.next_calls == 0
+
+
+def test_empty_queue_does_not_count(tmp_path):
+    h = Harness(tmp_path, jobs=[], limit=1)
+    assert h.runner().run_once().processed == 0
+    h.client.jobs = [job()]
+    assert h.runner().run_once().processed == 1
+
+
+def test_jobs_run_one_at_a_time(tmp_path):
+    h = Harness(tmp_path, jobs=[job(), job(), job()], limit=3)
+    h.runner().run_once()
+    assert len(h.client.results) == 3
+    assert h.tracker.max_active == 1
+
+
+def test_second_run_while_one_is_active_does_nothing(tmp_path):
+    h = Harness(tmp_path)
+    with hold_run_lock(tmp_path / "state") as acquired:
+        assert acquired
+        summary = h.runner().run_once()
+    assert summary.processed == 0
+    assert summary.skipped == "another run is active"
+    assert h.client.next_calls == 0
+
+
+def test_random_delay_before_download(tmp_path):
+    h = Harness(tmp_path, delay_max=600.0)
+    h.runner().run_once()
+    assert len(h.sleeps) == 1
+    assert 0.0 <= h.sleeps[0] <= 600.0
+
+
+def test_no_delay_option_skips_the_delay(tmp_path):
+    h = Harness(tmp_path, delay_max=600.0)
+    h.runner(delay=False).run_once()
+    assert h.sleeps == []
+
+
+def test_no_delay_when_queue_is_empty(tmp_path):
+    h = Harness(tmp_path, jobs=[], delay_max=600.0)
+    h.runner().run_once()
+    assert h.sleeps == []
+
+
+# ---- proper nouns and payload config helpers --------------------------------------------
+
+
+def test_proper_nouns_are_trimmed_deduplicated_and_capped():
+    from worker.pipeline.proper_nouns import clean_proper_nouns
+
+    names = ["London.", "london", " Mr Smith ", "", "x" * 101] + [f"N{i}" for i in range(30)]
+    cleaned = clean_proper_nouns(names)
+    assert cleaned[:2] == ["London", "Mr Smith"]
+    assert len(cleaned) == 20
+
+
+def test_job_settings_merge_payload_over_worker_config():
+    from worker.config import job_settings
+
+    base = WorkerConfig.model_validate({"segmentation": {"pauseS": 0.8}})
+    payload_config = {"segmentation": {"maxWords": 12}, "asr": {"lowConfidenceScore": 0.3}}
+    seg, asr, fallback = job_settings(base, payload_config)
+    assert (seg.pauseS, seg.maxWords, seg.maxSeconds, asr.lowConfidenceScore) == (0.8, 12, 8.0, 0.3)
+    assert fallback is False
+    assert job_settings(base, None)[2] is False
+    assert job_settings(base, "nonsense")[2] is True

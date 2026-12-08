@@ -36,6 +36,11 @@ export interface ApiClient {
     path: P,
     ...args: Args<Operation<P, 'patch'>>
   ): Promise<SuccessBody<Operation<P, 'patch'>>>;
+  /** Like `post`, but also returns the HTTP status (for example 201 new vs 200 existing). */
+  postWithStatus<P extends PathsWith<'post'>>(
+    path: P,
+    ...args: Args<Operation<P, 'post'>>
+  ): Promise<{ status: number; body: SuccessBody<Operation<P, 'post'>> }>;
   /** Current access token (memory only, never persisted). */
   getAccessToken(): string | null;
   setAccessToken(token: string | null): void;
@@ -130,7 +135,11 @@ export function createApiClient(config: ApiClientConfig = {}): ApiClient {
     return refreshing;
   }
 
-  async function request(method: HttpMethod, path: string, options?: RawOptions): Promise<unknown> {
+  async function requestWithStatus(
+    method: HttpMethod,
+    path: string,
+    options?: RawOptions,
+  ): Promise<{ status: number; body: unknown }> {
     const opts = options ?? {};
     let res = await send(method, path, opts);
     if (res.status === 401 && !NO_RETRY_PATHS.has(path)) {
@@ -144,7 +153,11 @@ export function createApiClient(config: ApiClientConfig = {}): ApiClient {
       }
     }
     if (!res.ok) throw await toApiError(res);
-    return readBody(res);
+    return { status: res.status, body: await readBody(res) };
+  }
+
+  async function request(method: HttpMethod, path: string, options?: RawOptions): Promise<unknown> {
+    return (await requestWithStatus(method, path, options)).body;
   }
 
   // The typed surface is checked by the `ApiClient` interface; the runtime works on raw options.
@@ -159,6 +172,7 @@ export function createApiClient(config: ApiClientConfig = {}): ApiClient {
     post: call('post'),
     put: call('put'),
     patch: call('patch'),
+    postWithStatus: (path: string, options?: RawOptions) => requestWithStatus('post', path, options),
     getAccessToken: () => accessToken,
     setAccessToken: (token: string | null) => {
       accessToken = token;

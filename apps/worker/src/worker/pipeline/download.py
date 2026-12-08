@@ -1,0 +1,180 @@
+"""Audio download (PRD §7 step 2): `yt-dlp` then `ffmpeg` to mono 16 kHz WAV.
+
+Steps:
+1. `yt-dlp --dump-single-json --skip-download` reads metadata (title, duration, availability,
+   `playable_in_embed`). Private or non-embeddable videos fail with `retryable=False`, before
+   any audio is downloaded (the app can only play videos through the YouTube IFrame player).
+2. `yt-dlp -f bestaudio -x --audio-format wav` downloads the audio into the job folder.
+3. `ffmpeg` converts it to mono 16 kHz.
+
+The audio stays inside `dest_dir`; the runner deletes that folder in a `finally` block (FR-017).
+yt-dlp and ffmpeg are external tools (Homebrew), called as subprocesses without a shell.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Protocol
+
+from worker.pipeline.errors import PipelineError
+
+YOUTUBE_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
+
+# yt-dlp `availability` values that will not change by retrying
+NON_RETRYABLE_AVAILABILITY = frozenset({"private", "premium_only", "subscriber_only", "needs_auth"})
+
+# yt-dlp error messages for videos that will not become available by retrying.
+# Note: "Sign in to confirm you're not a bot" is NOT here: it is a temporary block (retryable).
+NON_RETRYABLE_MESSAGES = (
+    re.compile(r"private video", re.I),
+    re.compile(r"video unavailable", re.I),
+    re.compile(r"has been removed", re.I),
+    re.compile(r"members[- ]only", re.I),
+    re.compile(r"confirm your age", re.I),
+    re.compile(r"embedding .*disabled|playback on other websites has been disabled", re.I),
+    re.compile(r"not available in your country", re.I),
+)
+
+MAX_ERROR_DETAIL = 500
+
+
+@dataclass(frozen=True)
+class DownloadedAudio:
+    path: Path
+    title: str | None
+    duration_s: float | None
+
+
+class Downloader(Protocol):
+    def download(self, youtube_id: str, dest_dir: Path) -> DownloadedAudio: ...
+
+
+CommandRunner = Callable[[Sequence[str], float], subprocess.CompletedProcess[str]]
+
+
+def run_command(args: Sequence[str], timeout: float) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(list(args), capture_output=True, text=True, timeout=timeout, check=False)
+
+
+def validate_youtube_id(youtube_id: object) -> str:
+    if not isinstance(youtube_id, str) or not YOUTUBE_ID.fullmatch(youtube_id):
+        raise PipelineError("invalid YouTube video ID in the job payload", retryable=False)
+    return youtube_id
+
+
+class YtDlpDownloader:
+    def __init__(
+        self,
+        yt_dlp: str = "yt-dlp",
+        ffmpeg: str = "ffmpeg",
+        timeout_s: float = 1800.0,
+        runner: CommandRunner = run_command,
+    ) -> None:
+        self.yt_dlp = yt_dlp
+        self.ffmpeg = ffmpeg
+        self.timeout_s = timeout_s
+        self._run = runner
+
+    def download(self, youtube_id: str, dest_dir: Path) -> DownloadedAudio:
+        url = f"https://www.youtube.com/watch?v={validate_youtube_id(youtube_id)}"
+        title, duration = self._check_metadata(url)
+
+        self._call(
+            [
+                self.yt_dlp,
+                "-f",
+                "bestaudio",
+                "-x",
+                "--audio-format",
+                "wav",
+                "--no-playlist",
+                "--no-progress",
+                "-o",
+                str(dest_dir / "source.%(ext)s"),
+                "--",
+                url,
+            ],
+            "yt-dlp download",
+        )
+        source = dest_dir / "source.wav"
+        if not source.exists():
+            raise PipelineError("yt-dlp finished but no audio file was written", retryable=True)
+
+        audio = dest_dir / "audio.wav"
+        self._call(
+            [
+                self.ffmpeg,
+                "-nostdin",
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-y",
+                "-i",
+                str(source),
+                "-ac",
+                "1",
+                "-ar",
+                "16000",
+                str(audio),
+            ],
+            "ffmpeg",
+        )
+        source.unlink(missing_ok=True)
+        if not audio.exists():
+            raise PipelineError("ffmpeg finished but no audio file was written", retryable=True)
+        return DownloadedAudio(path=audio, title=title, duration_s=duration)
+
+    def _check_metadata(self, url: str) -> tuple[str | None, float | None]:
+        out = self._call(
+            [
+                self.yt_dlp,
+                "--dump-single-json",
+                "--skip-download",
+                "--no-playlist",
+                "--no-warnings",
+                "--",
+                url,
+            ],
+            "yt-dlp metadata",
+        )
+        try:
+            info = json.loads(out.stdout)
+        except ValueError as exc:
+            raise PipelineError("yt-dlp returned metadata that is not JSON", retryable=True) from exc
+        if not isinstance(info, dict):
+            raise PipelineError("yt-dlp returned unexpected metadata", retryable=True)
+        if info.get("availability") in NON_RETRYABLE_AVAILABILITY:
+            raise PipelineError(f"video is not public ({info['availability']})", retryable=False)
+        if info.get("playable_in_embed") is False:
+            raise PipelineError("video cannot be embedded on other websites", retryable=False)
+        title = info.get("title")
+        duration = info.get("duration")
+        return (
+            title[:300] if isinstance(title, str) and title else None,
+            float(duration) if isinstance(duration, int | float) and duration >= 0 else None,
+        )
+
+    def _call(self, args: list[str], step: str) -> subprocess.CompletedProcess[str]:
+        try:
+            result = self._run(args, self.timeout_s)
+        except FileNotFoundError as exc:
+            raise PipelineError(f"{step}: program not found ({args[0]})", retryable=True) from exc
+        except subprocess.TimeoutExpired as exc:
+            raise PipelineError(f"{step}: timed out after {self.timeout_s:.0f} s", retryable=True) from exc
+        if result.returncode != 0:
+            detail = _last_error_line(result.stderr)
+            retryable = not any(p.search(result.stderr or "") for p in NON_RETRYABLE_MESSAGES)
+            raise PipelineError(f"{step} failed: {detail}", retryable=retryable)
+        return result
+
+
+def _last_error_line(stderr: str | None) -> str:
+    lines = [line.strip() for line in (stderr or "").splitlines() if line.strip()]
+    errors = [line for line in lines if line.startswith("ERROR")]
+    line = (errors or lines or ["no error message"])[-1]
+    return line[:MAX_ERROR_DETAIL]

@@ -15,7 +15,8 @@ describe('loadConfig', () => {
     });
     expect(c.webPublicUrl).toBe('http://localhost:5173');
     expect(c.ai).toMatchObject({ enabled: false, timeoutMs: 60000, maxOutputTokens: 4000 });
-    expect(c.defaults.jobs).toEqual({ stuckAfterH: 2, maxAttempts: 3 });
+    expect(c.defaults.jobs).toEqual({ stuckAfterH: 2, maxAttempts: 3, reaperIntervalMin: 10 });
+    expect(c.ingestRateLimit).toEqual({ max: 60, windowS: 60 });
     expect(c.defaults.worker.dailyVideoLimit).toBe(1);
     expect(c.defaults).toEqual(SERVER_DEFAULTS);
   });
@@ -48,6 +49,12 @@ describe('loadConfig', () => {
   it('requires AI settings only when AI reports are enabled', () => {
     const c = loadConfig({ ...base, AI_REPORTS_ENABLED: 'true', AI_PROVIDER: 'anthropic', AI_MODEL: 'm', AI_API_KEY: 'k' });
     expect(c.ai).toMatchObject({ enabled: true, provider: 'anthropic', model: 'm' });
+  });
+
+  it('reads the ingest rate limit per device from the environment', () => {
+    const c = loadConfig({ ...base, INGEST_RATE_LIMIT_MAX: '10', INGEST_RATE_LIMIT_WINDOW_S: '30' });
+    expect(c.ingestRateLimit).toEqual({ max: 10, windowS: 30 });
+    expect(() => loadConfig({ ...base, INGEST_RATE_LIMIT_MAX: '0' })).toThrow(/INGEST_RATE_LIMIT_MAX/);
   });
 
   it('rejects invalid numbers and booleans by name', () => {

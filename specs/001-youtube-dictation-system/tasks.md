@@ -100,32 +100,32 @@ see status `ready` with sentences; a private video ends `failed` with a reason.
 
 ### Tests for User Story 1 (write first, must fail) ⚠️
 
-- [ ] T033 [P] [US1] Write failing unit tests for YouTube URL parsing (watch, youtu.be, shorts, embed, invalid) in `apps/api/test/unit/youtube-id.spec.ts`
-- [ ] T034 [P] [US1] Write failing integration tests for `POST /videos` (201 new, 200 existing with no new job, 422 invalid) and `GET /videos` status/lastError in `apps/api/test/integration/videos.spec.ts`
-- [ ] T035 [P] [US1] Write failing integration tests for ingest: claim with `SKIP LOCKED`, 204 when empty, result upsert idempotency (same result twice → no duplicates), empty `vocabItems` accepted, `fail` retryable/non-retryable, 409 for a job held by another device, 422 on schema error, in `apps/api/test/integration/ingest.spec.ts`
-- [ ] T036 [P] [US1] Write failing integration test for the stuck-job reaper (>2 h → queued; attempts ≥ 3 → failed) in `apps/api/test/integration/jobs-reaper.spec.ts`
-- [ ] T037 [P] [US1] Write failing pytest tests for sentence segmentation (punctuation split, pause > 0.6 s, ≤ 15 words / 8 s, cut at comma or connector, config-driven) in `apps/worker/tests/test_segment.py`
-- [ ] T038 [P] [US1] Write failing pytest tests for word-timing interpolation of unaligned words (numbers) and low-confidence index selection in `apps/worker/tests/test_align_post.py`
-- [ ] T039 [P] [US1] Write failing pytest tests for translation-output validation (schema, idx match, empty → null, never invented) in `apps/worker/tests/test_translate_validate.py`
-- [ ] T040 [P] [US1] Write failing pytest tests that audio is deleted in `finally` on success and on every failure path, and that the daily limit N and "no parallel jobs" are respected, in `apps/worker/tests/test_run_once.py`
+- [X] T033 [P] [US1] Write failing unit tests for YouTube URL parsing (watch, youtu.be, shorts, embed, invalid) in `apps/api/test/unit/youtube-id.spec.ts`
+- [X] T034 [P] [US1] Write failing integration tests for `POST /videos` (201 new, 200 existing with no new job, 422 invalid) and `GET /videos` status/lastError in `apps/api/test/integration/videos.spec.ts`
+- [X] T035 [P] [US1] Write failing integration tests for ingest: claim with `SKIP LOCKED`, 204 when empty, result upsert idempotency (same result twice → no duplicates), empty `vocabItems` accepted, `fail` retryable/non-retryable, 409 for a job held by another device, 422 on schema error, in `apps/api/test/integration/ingest.spec.ts`
+- [X] T036 [P] [US1] Write failing integration test for the stuck-job reaper (>2 h → queued; attempts ≥ 3 → failed) in `apps/api/test/integration/jobs-reaper.spec.ts`
+- [X] T037 [P] [US1] Write failing pytest tests for sentence segmentation (punctuation split, pause > 0.6 s, ≤ 15 words / 8 s, cut at comma or connector, config-driven) in `apps/worker/tests/test_segment.py`
+- [X] T038 [P] [US1] Write failing pytest tests for word-timing interpolation of unaligned words (numbers) and low-confidence index selection in `apps/worker/tests/test_align_post.py`
+- [X] T039 [P] [US1] Write failing pytest tests for translation-output validation (schema, idx match, empty → null, never invented) in `apps/worker/tests/test_translate_validate.py`
+- [X] T040 [P] [US1] Write failing pytest tests that audio is deleted in `finally` on success and on every failure path, and that the daily limit N and "no parallel jobs" are respected, in `apps/worker/tests/test_run_once.py`
 
 ### Implementation for User Story 1
 
-- [ ] T041 [US1] Add `videos`, `jobs`, `words`, `segments`, `vocab_items` to `apps/api/prisma/schema.prisma` per data-model.md §2 (incl. `translation_vi`, `low_confidence_word_idx`, `proper_nouns`, unique `(user_id, youtube_id)`) and migrate
-- [ ] T042 [P] [US1] Implement YouTube ID parser in `apps/api/src/videos/youtube-id.ts`
-- [ ] T043 [US1] Implement `POST /videos` and `GET /videos` (user-scoped, creates `transcribe` job, F-02 dedupe) in `apps/api/src/videos/`
-- [ ] T044 [US1] Implement job claim (raw SQL `FOR UPDATE SKIP LOCKED`, research R6) and reaper scheduled task every 10 min in `apps/api/src/jobs/`
-- [ ] T045 [US1] Implement ingest endpoints `jobs/next`, `jobs/{id}/result`, `jobs/{id}/fail` with JSON Schema validation (Ajv from `@dictation/contracts`), 5 MB body limit, per-device rate limit, transactional upsert that keeps matching `edited_text` (vocabulary re-check is added in US4), in `apps/api/src/ingest/`
-- [ ] T046 [US1] Keep `videos.status` and `videos.last_error` in sync with job transitions in `apps/api/src/jobs/job-status.service.ts`
-- [ ] T047 [P] [US1] Implement audio download (`yt-dlp -f bestaudio -x --audio-format wav`, ffmpeg mono 16 kHz, non-retryable error for private/non-embeddable videos) in `apps/worker/src/worker/pipeline/download.py`
-- [ ] T048 [P] [US1] Implement transcription with `mlx-whisper` behind a `Transcriber` interface in `apps/worker/src/worker/pipeline/transcribe.py`
-- [ ] T049 [P] [US1] Implement `whisperx.align()` wrapper, interpolation and low-confidence marking (threshold from config) in `apps/worker/src/worker/pipeline/align.py`
-- [ ] T050 [P] [US1] Implement rule-based segmentation with speech rate per sentence in `apps/worker/src/worker/pipeline/segment.py`
-- [ ] T051 [P] [US1] Implement proper-noun extraction per sentence with spaCy NER in `apps/worker/src/worker/pipeline/proper_nouns.py`
-- [ ] T052 [US1] Implement sentence translation with `mlx-lm` (batches of ~10, JSON output, validation, null on failure; model from config per T013) behind an `LlmClient` interface in `apps/worker/src/worker/pipeline/translate.py`
-- [ ] T053 [US1] Implement `run-once` orchestration (daily limit N with random delay, one job at a time, steps in order, POST result or fail, delete audio in `finally`, daily log file) in `apps/worker/src/worker/runner.py` and `apps/worker/src/worker/cli.py`
-- [ ] T054 [P] [US1] Implement the video list page with add-by-URL form, status badges and latest error, usable on desktop and phone, in `apps/web/src/features/videos/`
-- [ ] T055 [US1] Add `infra/launchd/com.dictation.worker.plist` (`RunAtLoad`, `StartInterval=3600`, log paths) and install notes in `apps/worker/README.md`
+- [X] T041 [US1] Add `videos`, `jobs`, `words`, `segments`, `vocab_items` to `apps/api/prisma/schema.prisma` per data-model.md §2 (incl. `translation_vi`, `low_confidence_word_idx`, `proper_nouns`, unique `(user_id, youtube_id)`) and migrate
+- [X] T042 [P] [US1] Implement YouTube ID parser in `apps/api/src/videos/youtube-id.ts`
+- [X] T043 [US1] Implement `POST /videos` and `GET /videos` (user-scoped, creates `transcribe` job, F-02 dedupe) in `apps/api/src/videos/`
+- [X] T044 [US1] Implement job claim (raw SQL `FOR UPDATE SKIP LOCKED`, research R6) and reaper scheduled task every 10 min in `apps/api/src/jobs/`
+- [X] T045 [US1] Implement ingest endpoints `jobs/next`, `jobs/{id}/result`, `jobs/{id}/fail` with JSON Schema validation (Ajv from `@dictation/contracts`), 5 MB body limit, per-device rate limit, transactional upsert that keeps matching `edited_text` (vocabulary re-check is added in US4), in `apps/api/src/ingest/`
+- [X] T046 [US1] Keep `videos.status` and `videos.last_error` in sync with job transitions in `apps/api/src/jobs/job-status.service.ts`
+- [X] T047 [P] [US1] Implement audio download (`yt-dlp -f bestaudio -x --audio-format wav`, ffmpeg mono 16 kHz, non-retryable error for private/non-embeddable videos) in `apps/worker/src/worker/pipeline/download.py`
+- [X] T048 [P] [US1] Implement transcription with `mlx-whisper` behind a `Transcriber` interface in `apps/worker/src/worker/pipeline/transcribe.py`
+- [X] T049 [P] [US1] Implement `whisperx.align()` wrapper, interpolation and low-confidence marking (threshold from config) in `apps/worker/src/worker/pipeline/align.py`
+- [X] T050 [P] [US1] Implement rule-based segmentation with speech rate per sentence in `apps/worker/src/worker/pipeline/segment.py`
+- [X] T051 [P] [US1] Implement proper-noun extraction per sentence with spaCy NER in `apps/worker/src/worker/pipeline/proper_nouns.py`
+- [X] T052 [US1] Implement sentence translation with `mlx-lm` (batches of ~10, JSON output, validation, null on failure; model from config per T013) behind an `LlmClient` interface in `apps/worker/src/worker/pipeline/translate.py`
+- [X] T053 [US1] Implement `run-once` orchestration (daily limit N with random delay, one job at a time, steps in order, POST result or fail, delete audio in `finally`, daily log file) in `apps/worker/src/worker/runner.py` and `apps/worker/src/worker/cli.py`
+- [X] T054 [P] [US1] Implement the video list page with add-by-URL form, status badges and latest error, usable on desktop and phone, in `apps/web/src/features/videos/`
+- [X] T055 [US1] Add `infra/launchd/com.dictation.worker.plist` (`RunAtLoad`, `StartInterval=3600`, log paths) and install notes in `apps/worker/README.md`
 
 **Checkpoint**: US1 independently works end to end (quickstart V1); SC-001 can be checked.
 
@@ -146,10 +146,10 @@ opening a lesson on a phone shows the desktop-only message (V13 part).
 
 ### Tests for User Story 2 (write first, must fail) ⚠️
 
-- [ ] T057 [P] [US2] Write failing Vitest tests for `normalizeTokens` (case, punctuation, contractions, numbers 0–999 999 and ordinals, UK→US spelling; `"I'm twenty!"` ≡ `"I am 20"`) in `packages/grading/test/normalize.test.ts`
-- [ ] T058 [P] [US2] Write failing Vitest tests for `checkAnswer` at level 0 (exact match only, accuracy) and word states correct/wrong/missing/extra in `packages/grading/test/check-basic.test.ts`
-- [ ] T059 [P] [US2] Write failing Vitest tests for `vocabStillMatches` (FR-030a) in `packages/grading/test/vocab.test.ts`
-- [ ] T060 [P] [US2] Write failing Vitest tests for `sentenceScore` (floor 10, skip/reveal = 0, configurable weights) in `packages/grading/test/score.test.ts`
+- [X] T057 [P] [US2] Write failing Vitest tests for `normalizeTokens` (case, punctuation, contractions, numbers 0–999 999 and ordinals, UK→US spelling; `"I'm twenty!"` ≡ `"I am 20"`) in `packages/grading/test/normalize.test.ts`
+- [X] T058 [P] [US2] Write failing Vitest tests for `checkAnswer` at level 0 (exact match only, accuracy) and word states correct/wrong/missing/extra in `packages/grading/test/check-basic.test.ts`
+- [X] T059 [P] [US2] Write failing Vitest tests for `vocabStillMatches` (FR-030a) in `packages/grading/test/vocab.test.ts`
+- [X] T060 [P] [US2] Write failing Vitest tests for `sentenceScore` (floor 10, skip/reveal = 0, configurable weights) in `packages/grading/test/score.test.ts`
 - [ ] T061 [P] [US2] Write failing integration tests for `GET /videos/{id}/lesson` (no word timings in response, vocab filtered after correction, 409 when not ready, other user → 404) in `apps/api/test/integration/lesson.spec.ts`
 - [ ] T062 [P] [US2] Write failing integration tests for sessions and attempts: create returns existing in-progress attempt (FR-032b), PATCH saves counts/hint level/revealed words and rejects any text field, finish recomputes score with `@dictation/grading`, redo creates a new attempt and keeps old ones (FR-032a), `PUT /progress/{videoId}` last-write-wins, in `apps/api/test/integration/practice.spec.ts`
 - [ ] T063 [P] [US2] Write failing integration tests for `PATCH /segments/{id}` (any word count, `null` clears, only own copy) and `POST /segments/{id}/report` in `apps/api/test/integration/segments.spec.ts`
@@ -159,9 +159,9 @@ opening a lesson on a phone shows the desktop-only message (V13 part).
 ### Implementation for User Story 2
 
 - [ ] T066 [US2] Add `practice_sessions`, `lesson_progress`, `segment_reports`, `segment_attempts` (status, hint_level, revealed_word_idx, partial_ranges as time ranges, score) and `word_errors` (empty for now) to `apps/api/prisma/schema.prisma` per data-model.md §4 and migrate
-- [ ] T067 [P] [US2] Implement `normalizeTokens` with bundled data files (`packages/grading/data/contractions.json`, `uk-us.json`) and in-house number-to-words in `packages/grading/src/normalize.ts`
-- [ ] T068 [US2] Implement LCS token alignment and basic `checkAnswer` (level 0 result, accuracy, word states) in `packages/grading/src/diff.ts`
-- [ ] T069 [P] [US2] Implement `sentenceScore` in `packages/grading/src/score.ts` and `vocabStillMatches` in `packages/grading/src/vocab.ts`
+- [X] T067 [P] [US2] Implement `normalizeTokens` with bundled data files (`packages/grading/data/contractions.json`, `uk-us.json`) and in-house number-to-words in `packages/grading/src/normalize.ts`
+- [X] T068 [US2] Implement LCS token alignment and basic `checkAnswer` (level 0 result, accuracy, word states) in `packages/grading/src/diff.ts`
+- [X] T069 [P] [US2] Implement `sentenceScore` in `packages/grading/src/score.ts` and `vocabStillMatches` in `packages/grading/src/vocab.ts`
 - [ ] T070 [US2] Implement `GET /videos/{id}/lesson` (segments without word timings, effective config, progress with open attempt, segment statuses, vocab filtered by `vocabStillMatches`, gzip) in `apps/api/src/lessons/`
 - [ ] T071 [US2] Implement `POST /sessions`, `POST /sessions/{id}/end`, `POST /attempts`, `PATCH /attempts/{id}`, `POST /attempts/{id}/finish` (score via `@dictation/grading`, typed text used once and not stored), `PUT /progress/{videoId}` in `apps/api/src/practice/`
 - [ ] T072 [US2] Implement `PATCH /segments/{id}` and `POST /segments/{id}/report` (stored in `segment_reports`, data-model.md §2) in `apps/api/src/lessons/segments.controller.ts`

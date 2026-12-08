@@ -38,7 +38,15 @@ export interface CheckResult {
   slots: SlotState[];        // one per expected token; level 0 callers show only isExactMatch
   firstLetters?: string[];   // level ≥ 3
   accuracy: number;          // 0..1, matched tokens / expected tokens
+  words: WordDiff[];         // word-by-word alignment in sentence order (FR-027)
 }
+// Indexes point into the normalised token lists. LCS in-order matches; between two matches
+// unmatched tokens pair in order as `wrong`, the rest are `missing` / `extra`.
+export type WordDiff =
+  | { state: 'correct' | 'wrong'; expected: string; typed: string; expectedIndex: number; typedIndex: number }
+  | { state: 'missing'; expected: string; expectedIndex: number }
+  | { state: 'extra'; typed: string; typedIndex: number };
+export function alignTokens(expected: readonly string[], typed: readonly string[]): WordDiff[];
 export function checkAnswer(input: CheckInput): CheckResult;
 
 // ladder.ts — H-01, H-02

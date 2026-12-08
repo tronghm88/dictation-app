@@ -11,6 +11,11 @@ import json
 import os
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from worker.pipeline.segment import SegmentationConfig
 
 ENV_API_URL = "DICTATION_API_URL"
 DEFAULT_CONFIG_DIR = Path.home() / "Library" / "Application Support" / "dictation-worker"
@@ -48,3 +53,94 @@ def save_api_url(api_url: str, config_dir: Path | None = None) -> Path:
     data["apiUrl"] = api_url.rstrip("/")
     path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
     return path
+
+
+# ---- pipeline settings (Principle VII) ----------------------------------------------------
+#
+# Read from the same non-secret config.json (keys in camelCase). Defaults for segmentation, ASR
+# threshold and the daily limit match data-model.md §7. Model names have NO default where a
+# spike decides them (asrModel: T012, llmModel: T013): `worker run-once` refuses to start
+# until they are set. The api may send `segmentation` / `asr` in the job payload `config`;
+# those values win over this file for that job (see `job_settings`).
+
+DEFAULT_LOG_DIR = Path.home() / "Library" / "Logs" / "dictation-worker"
+
+
+class SegmentationSettings(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    pauseS: float = Field(default=0.6, gt=0)
+    maxWords: int = Field(default=15, ge=1)
+    maxSeconds: float = Field(default=8.0, gt=0)
+    minWords: int = Field(default=3, ge=1)
+    connectors: list[str] | None = None  # None = built-in English list (pipeline/segment.py)
+
+    def to_config(self) -> SegmentationConfig:
+        extra = (
+            {} if self.connectors is None else {"connectors": frozenset(c.lower() for c in self.connectors)}
+        )
+        return SegmentationConfig(
+            pause_s=self.pauseS,
+            max_words=self.maxWords,
+            max_seconds=self.maxSeconds,
+            min_words=self.minWords,
+            **extra,
+        )
+
+
+class AsrSettings(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    lowConfidenceScore: float = Field(default=0.5, ge=0, le=1)
+
+
+class WorkerConfig(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    dailyVideoLimit: int = Field(default=1, ge=0)
+    randomDelayMaxS: float = Field(default=600.0, ge=0)
+    asrModel: str | None = None
+    alignModel: str | None = None
+    llmModel: str | None = None
+    llmMaxTokens: int = Field(default=2048, ge=64)
+    translationBatchSize: int = Field(default=10, ge=1, le=50)
+    spacyModel: str = "en_core_web_sm"
+    ytDlpPath: str = "yt-dlp"
+    ffmpegPath: str = "ffmpeg"
+    downloadTimeoutS: float = Field(default=1800.0, gt=0)
+    audioDir: str | None = None  # None = system temp folder
+    logDir: str | None = None  # None = ~/Library/Logs/dictation-worker
+    segmentation: SegmentationSettings = Field(default_factory=SegmentationSettings)
+    asr: AsrSettings = Field(default_factory=AsrSettings)
+
+    def missing_required(self) -> list[str]:
+        return [key for key in ("asrModel", "llmModel") if not getattr(self, key)]
+
+
+def load_worker_config(config_dir: Path | None = None) -> WorkerConfig:
+    path = _config_path(config_dir)
+    data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    return WorkerConfig.model_validate(data)
+
+
+def job_settings(base: WorkerConfig, payload_config: Any) -> tuple[SegmentationSettings, AsrSettings, bool]:
+    """Effective settings for one job: payload `config` over worker config.
+
+    Returns (segmentation, asr, used_fallback). Invalid payload values are ignored (the worker
+    config is used) so a bad api value cannot block lesson preparation.
+    """
+    if not isinstance(payload_config, dict):
+        return base.segmentation, base.asr, payload_config is not None
+    try:
+        seg = SegmentationSettings.model_validate(
+            {**base.segmentation.model_dump(), **_section(payload_config, "segmentation")}
+        )
+        asr = AsrSettings.model_validate({**base.asr.model_dump(), **_section(payload_config, "asr")})
+    except ValidationError:
+        return base.segmentation, base.asr, True
+    return seg, asr, False
+
+
+def _section(data: dict[str, Any], key: str) -> dict[str, Any]:
+    value = data.get(key)
+    return value if isinstance(value, dict) else {}

@@ -11,7 +11,7 @@ export type AiProvider = (typeof AI_PROVIDERS)[number];
 
 /** Server-side defaults from data-model.md §7. */
 export interface ServerDefaults {
-  jobs: { stuckAfterH: number; maxAttempts: number };
+  jobs: { stuckAfterH: number; maxAttempts: number; reaperIntervalMin: number };
   worker: { dailyVideoLimit: number };
   segmentation: { pauseS: number; maxWords: number; maxSeconds: number };
   asr: { lowConfidenceScore: number };
@@ -20,7 +20,8 @@ export interface ServerDefaults {
 }
 
 export const SERVER_DEFAULTS: Readonly<ServerDefaults> = Object.freeze({
-  jobs: { stuckAfterH: 2, maxAttempts: 3 },
+  // reaper runs every 10 minutes (research R6)
+  jobs: { stuckAfterH: 2, maxAttempts: 3, reaperIntervalMin: 10 },
   worker: { dailyVideoLimit: 1 },
   segmentation: { pauseS: 0.6, maxWords: 15, maxSeconds: 8 },
   asr: { lowConfidenceScore: 0.5 },
@@ -39,6 +40,8 @@ export interface AppConfig {
     cookieSecure: boolean;
     loginRateLimit: { max: number; windowS: number };
   };
+  /** Requests per device on `/ingest/*` (Principle III: rate limits on the ingest API). */
+  ingestRateLimit: { max: number; windowS: number };
   webPublicUrl: string;
   /**
    * Express `trust proxy`: which reverse proxy may set X-Forwarded-For (e.g. nginx on the same
@@ -135,6 +138,7 @@ export function loadConfig(env: Env = process.env): AppConfig {
       cookieSecure: bool('COOKIE_SECURE', true),
       loginRateLimit: { max: int('LOGIN_RATE_LIMIT_MAX', 5), windowS: int('LOGIN_RATE_LIMIT_WINDOW_S', 900) },
     },
+    ingestRateLimit: { max: int('INGEST_RATE_LIMIT_MAX', 60), windowS: int('INGEST_RATE_LIMIT_WINDOW_S', 60) },
     webPublicUrl,
     trustProxy: trustProxy ?? false,
     ai: {
