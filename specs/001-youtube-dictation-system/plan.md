@@ -31,7 +31,7 @@ PWA plugin, TanStack Query, YouTube IFrame Player API; worker — yt-dlp, ffmpeg
 whisperx (align), spaCy, wordfreq, mlx-lm, httpx, pydantic; monorepo — npm workspaces, uv
 **Storage**: Postgres 16 (only store); worker keeps audio only temporarily on local disk
 **Testing**: Vitest (packages, web), Jest + Testcontainers (api), Playwright (web e2e), pytest (worker); contract tests against OpenAPI / JSON Schema
-**Target Platform**: Linux VPS with Docker Compose (api, web, Postgres, Caddy, backup);
+**Target Platform**: Linux VPS with Docker Compose (api, web, Postgres, backup) behind the owner's existing host nginx + Cloudflare Origin Certificate (R13);
 macOS on Mac mini M4 (worker, launchd); browsers: desktop Chrome, Safari, Firefox for
 dictation (primary); mobile Safari/Chrome for the responsive mobile features (flashcards,
 add video, lists, stats)
@@ -58,7 +58,7 @@ Constitution v1.0.0. Result: **PASS** (pre-research) and **PASS** (post-design).
 | II. Code Computes, AI Interprets | Numbers and error pairs by code; LLM output validated; report input stored | ✅ | R10 simple error rules in code; api re-checks vocab `wordRange`; R12 AI returns only schema-checked codes, numbers rendered by code from `reports.input`; rule insights by code; provider/model/prompt version stored; api recomputes score/errors (R3) |
 | III. Per-User Isolation | `user_id` everywhere; device token hashed, revocable, ingest-only; untrusted ingest | ✅ | data-model.md global rules; `devices`, `device_auth_requests`; JSON Schema + size/rate limits |
 | IV. Test-First for Learning Logic | Tests before code for grading, ladder, score, errors, Leitner, streak | ✅ | R14; grading-lib.md named tests; tasks phase will order tests first |
-| V. Simplicity First | Baseline: 1 NestJS monolith, 1 Python worker, 1 PWA, Postgres + jobs table | ✅ | 3 deployables = the baseline; no broker/cache/vector store; npm workspaces only (no Nx/Turborepo); 2 shared packages with stated reasons (R3). Caddy and the backup container are infrastructure required by NFR-03/NFR-11, not application services |
+| V. Simplicity First | Baseline: 1 NestJS monolith, 1 Python worker, 1 PWA, Postgres + jobs table | ✅ | 3 deployables = the baseline; no broker/cache/vector store; npm workspaces only (no Nx/Turborepo); 2 shared packages with stated reasons (R3). The backup container (NFR-11) is infrastructure, not an application service; HTTPS (NFR-03) uses the existing host nginx, so no extra proxy container |
 | VI. Resilient, Idempotent Pipeline | Pull model; idempotent upsert; stuck-job reaper; raw words stored; learning independent of worker | ✅ | R6 claim SQL + reaper; upsert by `(user_id, youtube_id)`; `words` table kept server-side; SC-010 / V10 |
 | VII. Configuration over Hard-Coding | Thresholds in config, no code change to tune | ✅ | data-model.md §7 config table; `users.settings` overrides |
 | Workflow gates | PRD traceability, human approval for prod deploy & migrations, legal before phase B | ✅ | spec cites PRD IDs; quickstart deployment notes; phase B out of scope |
@@ -78,6 +78,7 @@ Deviations from the PRD introduced by clarifications or this plan (not constitut
 | Error types by simple rules, no `sound_alike` (F-31) | Owner decision 2026-12-05; sound-alike confusions are commented on by the AI report (R10, R12) |
 | AI reports via configurable cloud provider in the api; no worker `evaluation` job (F-37, NFR-05, PRD §12) | Owner decision 2026-12-05; constitution amended to 2.0.0 |
 | Report = rule insight codes + AI insight codes (JSON only) + localized templates, instead of AI free text (F-36) | Owner decision 2026-12-05 |
+| Host nginx + Cloudflare Origin Certificate instead of a Caddy container (R13); api `TRUST_PROXY` setting | Owner decision 2026-12-07: nginx and the certificate already exist on the VPS |
 | Vocabulary and translation stay local (unchanged) | Owner decision 2026-12-05: avoids sending video sentences to a cloud provider (R-02) |
 
 **Recommendation**: update the PRD with these owner decisions (time-range replay, auto-repeat removed, sentence
@@ -160,7 +161,8 @@ packages/
 └── tsconfig/                # shared tsconfig + eslint config
 
 infra/
-├── compose/                 # docker-compose.yml (prod), docker-compose.dev.yml, Caddyfile, backup/
+├── compose/                 # docker-compose.yml (prod), docker-compose.dev.yml, backup/
+├── nginx/                   # dictation.conf: sample site config for the existing host nginx
 └── launchd/                 # com.dictation.worker.plist
 ```
 
@@ -189,7 +191,7 @@ Follows spec priorities; each step is independently testable.
    AI provider interface + adapters with JSON Schema output, AI step with validation and
    retries, i18n rendering (vi, en), reports screen.
 9. **US7 (P3)**: activity tracking, lesson completions, streak and heatmap.
-10. **Operations**: Compose prod stack, Caddy, backups, worker launchd, runbook.
+10. **Operations**: Compose prod stack, host nginx sample config, backups, worker launchd, runbook.
 
 ## Risks
 
@@ -210,4 +212,4 @@ No constitution violations. The table below records choices a reviewer might que
 | AI provider interface with 3 adapters | Owner requires switching between Anthropic, OpenAI and Gemini without code changes (FR-068) | A single hard-coded provider would need code changes to switch |
 | Two shared packages (`grading`, `contracts`) | Same grading on client and server; same contracts across 3 deployables in 2 languages | Duplicating logic would let client and server disagree on scores and statistics |
 | Ingest contract accepts current + previous major version | api and worker deploy independently | Lock-step deploys would break the "deploy independently" requirement |
-| Caddy + backup containers in Compose | HTTPS (NFR-03) and off-VPS daily backup (NFR-11) | Not optional: required by the NFRs |
+| Backup container in Compose | Off-VPS daily backup (NFR-11) | Not optional: required by the NFR |

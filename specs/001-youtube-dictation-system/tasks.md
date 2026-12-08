@@ -321,7 +321,7 @@ configurable provider) + text rendered in the learner's language.
 
 **Purpose**: production stack, operations, performance and final validation.
 
-- [ ] T134 [P] Create production `infra/compose/docker-compose.yml` (caddy, api, web, postgres on internal network without published port, backup) and `infra/compose/Caddyfile` (HTTPS, `/api` → api, `/` → web, security headers)
+- [ ] T134 [P] Create production `infra/compose/docker-compose.yml` (api and web published on `127.0.0.1` only, postgres on internal network without published port, backup; api `TRUST_PROXY=loopback`) and `infra/nginx/dictation.conf`, a sample site for the existing host nginx (Cloudflare Origin Certificate, `real_ip` from `CF-Connecting-IP` limited to Cloudflare ranges, `/api/` → api, `/` → web on one domain, security headers) — changed 2026-12-07: no Caddy (owner decision, research R13)
 - [ ] T135 [P] Implement the backup container (daily `pg_dump`, upload to an S3-compatible or SSH target from env, keep 14 daily + 8 weekly) in `infra/compose/backup/`
 - [ ] T136 [P] Add structured request logging with secret redaction (Authorization, cookies, `AI_API_KEY`) in `apps/api/src/common/logging/`
 - [ ] T137 [P] Add a lesson-open performance test with Playwright 4G throttling (< 1 s, SC-004) and an answer-feedback timing check (< 100 ms, SC-005) in `apps/web/tests/e2e/performance.spec.ts`

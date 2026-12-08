@@ -22,6 +22,7 @@ export function setTestEnv(overrides: Record<string, string> = {}): void {
   delete process.env.LOGIN_RATE_LIMIT_MAX;
   delete process.env.LOGIN_RATE_LIMIT_WINDOW_S;
   delete process.env.AI_REPORTS_ENABLED;
+  delete process.env.TRUST_PROXY;
   Object.assign(process.env, overrides);
 }
 

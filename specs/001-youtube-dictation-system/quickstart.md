@@ -21,7 +21,8 @@ apps/worker     Python pipeline (uv)    → launchd on Mac mini
 packages/grading    shared grading logic (web + api)
 packages/contracts  OpenAPI + JSON Schemas (+ generated TS types)
 packages/tsconfig   shared TS/lint config
-infra/compose   docker-compose.yml, Caddyfile, backup
+infra/compose   docker-compose.yml, backup
+infra/nginx     sample site config for the existing host nginx
 infra/launchd   worker LaunchAgent plist
 ```
 

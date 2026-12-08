@@ -40,6 +40,11 @@ export interface AppConfig {
     loginRateLimit: { max: number; windowS: number };
   };
   webPublicUrl: string;
+  /**
+   * Express `trust proxy`: which reverse proxy may set X-Forwarded-For (e.g. nginx on the same
+   * VPS → `loopback`). `false` = no proxy; the client address is the socket address.
+   */
+  trustProxy: false | number | string;
   ai: {
     enabled: boolean;
     provider?: AiProvider;
@@ -105,6 +110,9 @@ export function loadConfig(env: Env = process.env): AppConfig {
   const webPublicUrl = (str('WEB_PUBLIC_URL') ?? 'http://localhost:5173').replace(/\/+$/, '');
   if (!/^https?:\/\/\S+$/.test(webPublicUrl)) invalid.push('WEB_PUBLIC_URL (http or https URL)');
 
+  const trustProxy = parseTrustProxy(str('TRUST_PROXY'));
+  if (trustProxy === null) invalid.push('TRUST_PROXY (loopback|linklocal|uniquelocal, IPs/CIDRs, or a hop count >= 1)');
+
   const aiEnabled = bool('AI_REPORTS_ENABLED', false);
   let provider: AiProvider | undefined;
   let model: string | undefined;
@@ -128,6 +136,7 @@ export function loadConfig(env: Env = process.env): AppConfig {
       loginRateLimit: { max: int('LOGIN_RATE_LIMIT_MAX', 5), windowS: int('LOGIN_RATE_LIMIT_WINDOW_S', 900) },
     },
     webPublicUrl,
+    trustProxy: trustProxy ?? false,
     ai: {
       enabled: aiEnabled,
       provider,
@@ -141,4 +150,24 @@ export function loadConfig(env: Env = process.env): AppConfig {
 
   if (missing.length || invalid.length) throw new ConfigError(missing, invalid);
   return config;
+}
+
+const NAMED_RANGES = new Set(['loopback', 'linklocal', 'uniquelocal']);
+const IPV4_CIDR = /^(\d{1,3})(\.\d{1,3}){3}(\/\d{1,2})?$/;
+const IPV6_CIDR = /^[0-9a-f:]+(\/\d{1,3})?$/i;
+
+/**
+ * Parses TRUST_PROXY. Returns `false` when unset/"false", `null` when invalid. "true" is refused
+ * on purpose: trusting every hop lets any client fake its IP with X-Forwarded-For.
+ */
+export function parseTrustProxy(raw: string | undefined): false | number | string | null {
+  if (raw === undefined || raw.toLowerCase() === 'false') return false;
+  if (/^\d+$/.test(raw)) {
+    const hops = Number(raw);
+    return hops >= 1 ? hops : null;
+  }
+  const parts = raw.split(',').map((p) => p.trim()).filter(Boolean);
+  if (parts.length === 0) return null;
+  const ok = parts.every((p) => NAMED_RANGES.has(p) || IPV4_CIDR.test(p) || (p.includes(':') && IPV6_CIDR.test(p)));
+  return ok ? parts.join(',') : null;
 }

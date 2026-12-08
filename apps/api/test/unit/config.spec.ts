@@ -53,4 +53,27 @@ describe('loadConfig', () => {
   it('rejects invalid numbers and booleans by name', () => {
     expect(() => loadConfig({ ...base, PORT: 'abc', COOKIE_SECURE: 'maybe' })).toThrow(/PORT.*COOKIE_SECURE/);
   });
+
+  describe('TRUST_PROXY (reverse proxy in front of the api)', () => {
+    it('is off by default (local development has no proxy)', () => {
+      expect(loadConfig(base).trustProxy).toBe(false);
+      expect(loadConfig({ ...base, TRUST_PROXY: 'false' }).trustProxy).toBe(false);
+    });
+
+    it('accepts named ranges, IPs, CIDRs and hop counts', () => {
+      expect(loadConfig({ ...base, TRUST_PROXY: 'loopback' }).trustProxy).toBe('loopback');
+      expect(loadConfig({ ...base, TRUST_PROXY: ' 127.0.0.1, 172.18.0.0/16 ' }).trustProxy).toBe(
+        '127.0.0.1,172.18.0.0/16',
+      );
+      expect(loadConfig({ ...base, TRUST_PROXY: 'loopback,uniquelocal' }).trustProxy).toBe('loopback,uniquelocal');
+      expect(loadConfig({ ...base, TRUST_PROXY: '1' }).trustProxy).toBe(1);
+    });
+
+    it('refuses "true" (trust every proxy lets clients fake their IP) and junk values', () => {
+      expect(() => loadConfig({ ...base, TRUST_PROXY: 'true' })).toThrow(/TRUST_PROXY/);
+      expect(() => loadConfig({ ...base, TRUST_PROXY: '*' })).toThrow(/TRUST_PROXY/);
+      expect(() => loadConfig({ ...base, TRUST_PROXY: 'nginx.local' })).toThrow(/TRUST_PROXY/);
+      expect(() => loadConfig({ ...base, TRUST_PROXY: '0' })).toThrow(/TRUST_PROXY/);
+    });
+  });
 });

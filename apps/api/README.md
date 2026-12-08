@@ -16,6 +16,7 @@ start-up when missing (`src/common/config`). Secrets are never logged.
 | `REFRESH_TOKEN_TTL_DAYS` | no | `30` | |
 | `WEB_PUBLIC_URL` | no | `http://localhost:5173` | device flow `verificationUrl` = `<WEB_PUBLIC_URL>/settings/workers` |
 | `COOKIE_SECURE` | no | `true` | set `false` only for local http |
+| `TRUST_PROXY` | no | off | reverse proxy allowed to set `X-Forwarded-For`: `loopback` (nginx on the same VPS), IPs/CIDRs, or a hop count. Off locally. `true` is refused (clients could fake their IP) |
 | `LOGIN_RATE_LIMIT_MAX` | no | `5` | failed logins allowed per email + IP in one window, then `429` |
 | `LOGIN_RATE_LIMIT_WINDOW_S` | no | `900` | rate-limit window (15 minutes) |
 | `AI_REPORTS_ENABLED` | no | `false` | research R16 |

@@ -8,7 +8,7 @@
     "jsx": "react-jsx",
     "noEmit": true,
     "declaration": false,
-    "types": ["vite/client", "vite-plugin-pwa/client", "@testing-library/jest-dom"],
+    "types": ["node", "vite/client", "vite-plugin-pwa/client", "@testing-library/jest-dom"],
     "paths": {
       "@dictation/grading": ["../../packages/grading/src/index.ts"],
       "@dictation/contracts": ["../../packages/contracts/src/index.ts"]

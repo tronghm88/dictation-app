@@ -11,8 +11,8 @@ COPY packages ./packages
 COPY apps/web ./apps/web
 RUN npm run generate -w packages/contracts && npm run build -w apps/web
 
-# Static files only; Caddy in front terminates HTTPS and routes /api to the api.
-FROM caddy:2-alpine AS runtime
-COPY --from=build /repo/apps/web/dist /srv
-COPY apps/web/Caddyfile.static /etc/caddy/Caddyfile
+# Static files only. The host nginx terminates HTTPS (Cloudflare origin cert) and routes /api.
+FROM nginx:1-alpine AS runtime
+COPY apps/web/nginx.conf /etc/nginx/conf.d/default.conf
+COPY --from=build /repo/apps/web/dist /usr/share/nginx/html
 EXPOSE 8080

@@ -323,9 +323,18 @@ as JSON; the backend renders the text (spec Clarifications, FR-066a–c).
 
 ## R13. Hosting, security and operations — Fixed (NFR-03, NFR-11) + Chosen details
 
-- **Decision**: one VPS, Docker Compose with `caddy` (reverse proxy, automatic HTTPS), `api`,
-  `web`, `postgres` (internal network only, no published port), `backup` (daily `pg_dump`,
-  upload to off-VPS storage with retention 14 daily + 8 weekly copies). Secrets from
+- **Decision** (updated 2026-12-07, owner decision): one VPS. The owner's **existing host nginx**
+  is the only entry point: Cloudflare (SSL mode Full (strict)) → nginx with a **Cloudflare Origin
+  Certificate** → containers. nginx serves one domain and routes `/api/` to `api` and `/` to
+  `web` (same origin, so the `SameSite=Strict` refresh cookie works and no CORS is needed); it
+  restores the client IP from `CF-Connecting-IP` (`real_ip` module limited to Cloudflare ranges)
+  and adds the security headers. Docker Compose runs `api` and `web` with ports published on
+  `127.0.0.1` only, `postgres` (internal network only, no published port) and `backup` (daily
+  `pg_dump`, upload to off-VPS storage with retention 14 daily + 8 weekly copies). The api sets
+  Express `trust proxy` from `TRUST_PROXY` (`loopback` on the VPS; refused value `true`), so the
+  login rate limit counts per real client IP. The web image serves static files with `nginx:alpine`.
+  *Previous decision: a `caddy` container with automatic HTTPS; dropped because nginx and the
+  Cloudflare certificate already exist on the VPS, and two proxies would add work without benefit.* Secrets from
   environment files on the server, never in the repo. Ingest routes: JSON Schema validation,
   body limit (default 5 MB), rate limit per device token.
   Worker: launchd agent with `RunAtLoad` and `StartInterval=3600`, logs to a daily file.
