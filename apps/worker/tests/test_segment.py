@@ -147,3 +147,55 @@ def test_connectors_come_from_config():
     )
     assert split_sentences(words, with_so)[1].text.startswith("so ")
     assert not split_sentences(words, no_connectors)[1].text.startswith("so ")
+
+
+# ---- no cut after an article / determiner / preposition (spike T012 finding 3) -------------
+
+
+def test_long_sentence_is_not_cut_right_after_an_article_or_preposition():
+    # the most balanced cut is after "the" ("... one of the | biggest ..."), seen in the first real run
+    text = "Yes the giant puffball is one of the biggest mushrooms people can ever find in forests."
+    words = make_words(text)
+    assert len(words) == 16
+    spans = split_sentences(words, DEFAULT)
+    assert texts(spans) == [
+        "Yes the giant puffball is one of the biggest",
+        "mushrooms people can ever find in forests.",
+    ]
+
+
+def test_cut_after_a_no_cut_word_with_a_comma_is_still_allowed():
+    text = "we looked at all of the small and the big ones, the red, the white, and some of the others too"
+    words = make_words(text)
+    spans = split_sentences(words, DEFAULT)
+    assert all(s.word_to - s.word_from + 1 <= 15 for s in spans)
+    assert spans[0].text.endswith(",")
+
+
+def test_long_sentence_is_not_cut_before_a_token_that_cannot_start_a_piece():
+    # cutting before "'s" or a bare "—" would leave a broken piece
+    text = (
+        "one two three four five six seven eight 's nine ten eleven twelve thirteen fourteen fifteen sixteen"
+    )
+    words = make_words(text)
+    spans = split_sentences(words, DEFAULT)
+    assert all(not s.text.startswith("'") for s in spans)
+
+
+def test_no_cut_after_words_come_from_config():
+    text = "Yes the giant puffball is one of the biggest mushrooms people can ever find in forests."
+    words = make_words(text)
+    nothing = SegmentationConfig(
+        pause_s=0.6, max_words=15, max_seconds=8.0, min_words=3, no_cut_after=frozenset()
+    )
+    assert split_sentences(words, nothing)[0].text.endswith(" the")
+    only_of = SegmentationConfig(
+        pause_s=0.6, max_words=15, max_seconds=8.0, min_words=3, no_cut_after=frozenset({"the", "of"})
+    )
+    assert split_sentences(words, only_of)[0].text.endswith(" biggest")
+
+
+def test_no_cut_rule_falls_back_when_every_cut_is_blocked():
+    words = make_words("the the the the the the the the the the the the the the the the the the")
+    spans = split_sentences(words, DEFAULT)
+    assert all(s.word_to - s.word_from + 1 <= 15 for s in spans)

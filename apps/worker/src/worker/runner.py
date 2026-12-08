@@ -34,6 +34,7 @@ from worker.pipeline.download import Downloader, validate_youtube_id
 from worker.pipeline.errors import PipelineError
 from worker.pipeline.proper_nouns import ProperNounExtractor, extract_all
 from worker.pipeline.segment import split_sentences
+from worker.pipeline.tail import drop_hallucinated_tail
 from worker.pipeline.transcribe import Transcriber
 from worker.pipeline.translate import LlmClient, translate_sentences
 
@@ -200,11 +201,23 @@ class Runner:
         asr = self.steps.transcriber.transcribe(audio.path)
         log.info("job %s: align", job_id)
         aligned = self.steps.aligner.align(asr, audio.path)
-        words = finalize_words(aligned)
+        seg_config = seg_settings.to_config()
+        all_words = finalize_words(aligned)
+        words = drop_hallucinated_tail(
+            all_words, audio.duration_s, seg_config, min_mean_score=asr_settings.tailMinMeanScore
+        )
+        if len(words) < len(all_words):
+            dropped = " ".join(w.w for w in all_words[len(words) :])[:200]
+            log.info(
+                "job %s: dropped %d trailing words (no audio support): %s",
+                job_id,
+                len(all_words) - len(words),
+                dropped,
+            )
         if not words:
             raise PipelineError("no speech was recognised in the audio", retryable=False)
 
-        spans = split_sentences(words, seg_settings.to_config())
+        spans = split_sentences(words, seg_config)
         texts = [s.text for s in spans]
         log.info("job %s: proper nouns and translation (%d sentences)", job_id, len(texts))
         proper_nouns = extract_all(self.steps.ner, texts)

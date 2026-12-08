@@ -99,7 +99,7 @@ class FakeAligner:
         if words is None:
             words = [
                 RawWord("Hello", 0.0, 0.4, 0.9),
-                RawWord("there.", 0.5, 0.9, 0.3),
+                RawWord("there.", 0.5, 0.9, 0.2),
                 RawWord("I", 1.0, 1.1, 0.9),
                 RawWord("am", 1.2, 1.4, 0.9),
                 RawWord("20", None, None, None),
@@ -266,7 +266,7 @@ def test_result_has_words_segments_translations_and_low_confidence(tmp_path):
     assert texts == ["Hello there.", "I am 20 years old."]
     first = result.segments[0]
     assert (first.idx, first.wordFrom, first.wordTo) == (0, 0, 1)
-    assert [i.root for i in first.lowConfidenceWordIdx] == [1]  # "there." score 0.3 < 0.5
+    assert [i.root for i in first.lowConfidenceWordIdx] == [1]  # "there." score 0.2 < 0.3 (default)
     assert [p.root for p in first.properNouns] == ["Hello"]
     assert first.translationVi == "dịch"
     assert result.pipelineVersion
@@ -284,6 +284,35 @@ def test_low_confidence_threshold_from_job_payload(tmp_path):
     h.runner().run_once()
     (_, result) = h.client.results[0]
     assert all(not s.lowConfidenceWordIdx for s in result.segments)
+
+
+def test_hallucinated_tail_is_dropped_before_segmentation(tmp_path):
+    words = [
+        RawWord("Hello", 0.0, 0.4, 0.9),
+        RawWord("there.", 0.5, 0.9, 0.9),
+        RawWord("How", 5.0, 5.2, 0.25),
+        RawWord("are", 5.3, 5.4, 0.03),
+        RawWord("you?", 5.5, 5.7, 0.1),
+        RawWord("so", 10.2, 10.4, 0.9),  # starts after the 10 s audio
+    ]
+    h = Harness(tmp_path, words=words)
+    h.runner().run_once()
+    (_, result) = h.client.results[0]
+    assert [w.w for w in result.words] == ["Hello", "there."]
+    assert [s.text for s in result.segments] == ["Hello there."]
+    assert result.durationS == 10.0
+
+
+def test_tail_score_threshold_from_job_payload(tmp_path):
+    words = [
+        RawWord("Hello", 0.0, 0.4, 0.9),
+        RawWord("there.", 0.5, 0.9, 0.9),
+        RawWord("Bye.", 5.0, 5.2, 0.25),
+    ]
+    h = Harness(tmp_path, words=words, jobs=[job(config={"asr": {"tailMinMeanScore": 0.0}})])
+    h.runner().run_once()
+    (_, result) = h.client.results[0]
+    assert [s.text for s in result.segments] == ["Hello there.", "Bye."]
 
 
 def test_invalid_payload_config_falls_back_to_worker_config(tmp_path):
@@ -396,3 +425,17 @@ def test_job_settings_merge_payload_over_worker_config():
     assert fallback is False
     assert job_settings(base, None)[2] is False
     assert job_settings(base, "nonsense")[2] is True
+
+
+def test_quality_defaults_from_the_first_real_run():
+    # spike T012 (asr_align.md): threshold measured on 1170 real words
+    config = WorkerConfig()
+    assert config.asr.lowConfidenceScore == 0.3
+    assert config.asr.tailMinMeanScore == 0.3
+    seg = config.segmentation.to_config()
+    assert {"the", "a", "an", "of", "to", "in"} <= seg.no_cut_after
+
+
+def test_no_cut_after_words_from_config_are_lower_cased():
+    seg = WorkerConfig.model_validate({"segmentation": {"noCutAfter": ["The", "OF"]}}).segmentation
+    assert seg.to_config().no_cut_after == frozenset({"the", "of"})

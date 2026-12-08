@@ -55,7 +55,9 @@ All settings are in `~/Library/Application Support/dictation-worker/config.json`
 | `segmentation.pauseS` / `maxWords` / `maxSeconds` | 0.6 / 15 / 8 | data-model §7. |
 | `segmentation.minWords` | 3 | smallest piece a preferred cut (comma / connector) may leave. |
 | `segmentation.connectors` | built-in English list | words a long sentence may be cut before. |
-| `asr.lowConfidenceScore` | 0.5 | words below it are shown faded (F-17). TODO(T012): tune. |
+| `segmentation.noCutAfter` | built-in English list | articles, determiners, prepositions: a long sentence is not cut right after them ("one of the \| biggest"). `[]` turns the rule off. |
+| `asr.lowConfidenceScore` | 0.3 | words below it are shown faded (F-17). Measured in spike T012 (`spikes/asr_align.md`). |
+| `asr.tailMinMeanScore` | 0.3 | a trailing sentence whose mean word score is below it is dropped as a Whisper hallucination (`pipeline/tail.py`). `0` turns the rule off. |
 | `ytDlpPath` / `ffmpegPath` | `yt-dlp` / `ffmpeg` | looked up on `PATH`. |
 | `downloadTimeoutS` | 1800 | per yt-dlp / ffmpeg call. |
 | `audioDir` | system temp | parent folder for the per-job audio folder. |
@@ -152,7 +154,8 @@ uv run python scripts/gen_models.py --check   # models match packages/contracts 
 ## Open items (need the spikes or the Mac mini)
 
 - TODO(T012): choose `asrModel` and confirm `alignModel`; check word-timing quality, run time
-  and RAM; tune `asr.lowConfidenceScore` (whisperx scores are alignment scores).
+  and RAM; recheck `asr.lowConfidenceScore` (0.3 from one video) and `asr.tailMinMeanScore` on
+  more videos (whisperx scores are alignment scores).
 - TODO(T013): choose `llmModel`; check `llmMaxTokens`, JSON validity and Vietnamese quality;
   check RAM with the ASR model still loaded (both stay in memory during one run).
 - Verify on the Mac mini: the `mlx-whisper`, `whisperx` and `mlx-lm` calls in

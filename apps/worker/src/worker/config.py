@@ -74,11 +74,14 @@ class SegmentationSettings(BaseModel):
     maxSeconds: float = Field(default=8.0, gt=0)
     minWords: int = Field(default=3, ge=1)
     connectors: list[str] | None = None  # None = built-in English list (pipeline/segment.py)
+    noCutAfter: list[str] | None = None  # None = built-in English list (pipeline/segment.py)
 
     def to_config(self) -> SegmentationConfig:
-        extra = (
-            {} if self.connectors is None else {"connectors": frozenset(c.lower() for c in self.connectors)}
-        )
+        extra: dict[str, frozenset[str]] = {}
+        if self.connectors is not None:
+            extra["connectors"] = frozenset(c.lower() for c in self.connectors)
+        if self.noCutAfter is not None:
+            extra["no_cut_after"] = frozenset(c.lower() for c in self.noCutAfter)
         return SegmentationConfig(
             pause_s=self.pauseS,
             max_words=self.maxWords,
@@ -91,7 +94,12 @@ class SegmentationSettings(BaseModel):
 class AsrSettings(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
-    lowConfidenceScore: float = Field(default=0.5, ge=0, le=1)
+    # Spike T012 (spikes/asr_align.md): on 1170 real words, 0.5 faded a word in 52 of 144
+    # sentences; 0.3 (about the 2nd percentile of word scores) fades 18 of 143.
+    lowConfidenceScore: float = Field(default=0.3, ge=0, le=1)
+    # A trailing sentence whose mean word score is below this is dropped as a Whisper
+    # hallucination (pipeline/tail.py). 0 turns the rule off.
+    tailMinMeanScore: float = Field(default=0.3, ge=0, le=1)
 
 
 class WorkerConfig(BaseModel):
