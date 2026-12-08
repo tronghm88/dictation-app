@@ -92,16 +92,26 @@ describe('practice: sessions, attempts and progress (US2)', () => {
         status: 'in_progress',
         replaysFull: 0,
         replaysPartial: 0,
+        partialRanges: [],
         submits: 0,
         hintLevel: 0,
         revealedWordIdx: [],
+        timeSpentMs: 0,
       });
     });
 
     it('200: returns the existing in-progress attempt with its saved progress, also from a new session (FR-032b)', async () => {
       const { accessToken, videoId, sessionId, segmentIds } = await setup();
       const first = await startAttempt(accessToken, sessionId, segmentIds[4]!);
-      await patchAttempt(accessToken, first.body.id, { replaysFull: 9, submits: 2, hintLevel: 2, revealedWordIdx: [3] }).expect(204);
+      const ranges = [{ fromS: 13.1, toS: 14.0 }];
+      await patchAttempt(accessToken, first.body.id, {
+        replaysFull: 9,
+        submits: 2,
+        hintLevel: 2,
+        revealedWordIdx: [3],
+        partialRanges: ranges,
+        timeSpentMs: 31000,
+      }).expect(204);
 
       // another computer: new session, same sentence
       const s2 = await startSession(accessToken, videoId);
@@ -109,6 +119,9 @@ describe('practice: sessions, attempts and progress (US2)', () => {
       expect(again.status).toBe(200);
       expectMatchesContract(again, 'POST', '/attempts');
       expect(again.body).toMatchObject({ id: first.body.id, replaysFull: 9, submits: 2, hintLevel: 2, revealedWordIdx: [3] });
+      // time spent and replayed ranges come back too, so the next save continues them
+      expect(again.body).toMatchObject({ partialRanges: ranges, timeSpentMs: 31000 });
+      expect(again.body).not.toHaveProperty('hintsUsed');
       expect(await testPrisma().segmentAttempt.count()).toBe(1);
     });
 
@@ -133,7 +146,15 @@ describe('practice: sessions, attempts and progress (US2)', () => {
       const redo = await startAttempt(accessToken, sessionId, segmentIds[0]!);
       expect(redo.status).toBe(201);
       expect(redo.body.id).not.toBe(first.body.id);
-      expect(redo.body).toMatchObject({ status: 'in_progress', replaysFull: 0, submits: 0, hintLevel: 0, revealedWordIdx: [] });
+      expect(redo.body).toMatchObject({
+        status: 'in_progress',
+        replaysFull: 0,
+        submits: 0,
+        hintLevel: 0,
+        revealedWordIdx: [],
+        partialRanges: [],
+        timeSpentMs: 0,
+      });
 
       const after = await testPrisma().segmentAttempt.findUniqueOrThrow({ where: { id: first.body.id } });
       expect(after).toEqual(before);

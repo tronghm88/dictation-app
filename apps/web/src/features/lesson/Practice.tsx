@@ -35,6 +35,8 @@ interface PracticeProps {
   total: number;
   initialStatus: SegmentStatus;
   initialAttempt: AttemptProgress | null;
+  /** Saved score of the finished sentence (shown after reload). */
+  initialScore: number | null;
   ensureSession(): Promise<string>;
   resetSession(): void;
   grading: GradingConfig;
@@ -46,6 +48,7 @@ interface PracticeProps {
   onToggleVideo(): void;
   onStatusChange(segmentId: string, status: SegmentStatus): void;
   onLessonCompleted(): void;
+  onScoreChange(segmentId: string, score: number | null): void;
   onGo(index: number): void;
   onSegmentUpdated(segment: Segment): void;
 }
@@ -103,11 +106,13 @@ export function Practice(props: PracticeProps) {
     segment,
     status: props.initialStatus,
     initial: props.initialAttempt,
+    initialScore: props.initialScore,
     ensureSession: props.ensureSession,
     resetSession: props.resetSession,
     grading,
     onStatusChange: props.onStatusChange,
     onLessonCompleted: props.onLessonCompleted,
+    onScoreChange: props.onScoreChange,
   });
   const done = isDone(attempt.status);
   const isLast = index >= total - 1;

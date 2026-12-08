@@ -28,6 +28,8 @@ export interface LessonData {
   currentSegmentIdx: number;
   openAttempt: AttemptProgress | null;
   statuses: Record<string, SegmentStatus>;
+  /** Score of the latest finished attempt of the current pass per segment id, else null. */
+  scores: Record<string, number | null>;
   grading: GradingConfig;
   player: PlayerConfig;
 }
@@ -69,6 +71,12 @@ function gradingFrom(config: unknown): GradingConfig {
 }
 
 export function toLessonData(raw: Lesson, videoId: string): LessonData {
+  // `segmentScore` has one entry per segment, in the order of `segments`.
+  const scores: Record<string, number | null> = {};
+  (raw.segments ?? []).forEach((s, i) => {
+    const score = raw.segmentScore?.[i];
+    if (s.id) scores[s.id] = typeof score === 'number' ? score : null;
+  });
   const segments = (raw.segments ?? [])
     .map((s, i) => toSegment(s, i))
     .filter((s): s is Segment => s !== null)
@@ -87,6 +95,7 @@ export function toLessonData(raw: Lesson, videoId: string): LessonData {
     currentSegmentIdx: Math.min(last, Math.max(0, Number.isInteger(current) ? current : 0)),
     openAttempt: raw.progress?.openAttempt ?? null,
     statuses,
+    scores,
     grading: gradingFrom(raw.config),
     player: playerConfigFrom(raw.config),
   };

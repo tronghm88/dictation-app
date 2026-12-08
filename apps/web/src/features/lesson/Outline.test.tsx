@@ -22,9 +22,15 @@ const segments = [
   seg(3, 'Secret words here.'),
 ];
 
-function renderOutline(statuses: Record<string, SegmentStatus>, currentIdx = 2) {
+function renderOutline(
+  statuses: Record<string, SegmentStatus>,
+  currentIdx = 2,
+  scores: Record<string, number | null> = {},
+) {
   const props = { onSelect: vi.fn(), onRedo: vi.fn(), onRestart: vi.fn() };
-  render(<Outline segments={segments} statuses={statuses} currentIdx={currentIdx} {...props} />);
+  render(
+    <Outline segments={segments} statuses={statuses} scores={scores} currentIdx={currentIdx} {...props} />,
+  );
   return props;
 }
 
@@ -47,6 +53,14 @@ describe('Outline (T079)', () => {
     expect(screen.getByText('She sells shells.')).toBeInTheDocument();
     expect(screen.queryByText(/Secret/)).not.toBeInTheDocument();
     expect(screen.queryByText(/từ$/)).not.toBeInTheDocument();
+  });
+
+  it('shows the score of completed sentences only', () => {
+    renderOutline({ s1: 'completed', s2: 'skipped', s3: 'in_progress' }, 2, { s1: 88, s2: 0, s3: 70 });
+    const items = screen.getAllByRole('listitem');
+    expect(items[0]).toHaveTextContent('88 điểm');
+    expect(items[1]).not.toHaveTextContent('điểm');
+    expect(items[2]).not.toHaveTextContent('điểm');
   });
 
   it('marks the current sentence and selects another one', async () => {
@@ -75,6 +89,7 @@ describe('Outline (T079)', () => {
       <Outline
         segments={segments}
         statuses={{ s1: 'completed', s2: 'skipped', s3: 'revealed' }}
+        scores={{}}
         currentIdx={0}
         {...props}
       />,

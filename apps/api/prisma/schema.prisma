@@ -309,10 +309,13 @@ model PracticeSession {
 
 /// Current sentence per lesson (F-18, FR-032); last write wins across devices.
 model LessonProgress {
-  userId            String   @map("user_id") @db.Uuid
-  videoId           String   @map("video_id") @db.Uuid
-  currentSegmentIdx Int      @map("current_segment_idx")
-  updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  userId            String    @map("user_id") @db.Uuid
+  videoId           String    @map("video_id") @db.Uuid
+  currentSegmentIdx Int       @map("current_segment_idx")
+  /// Start of the current pass (last "restart lesson", FR-032a); null = never restarted. The
+  /// lesson outline, scores, open attempt and completion use only attempts started at or after it.
+  passStartedAt     DateTime? @map("pass_started_at") @db.Timestamptz(6)
+  updatedAt         DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
   video Video @relation(fields: [videoId], references: [id], onDelete: Cascade)

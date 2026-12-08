@@ -91,6 +91,19 @@ paths:
         '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Lesson' } } } }
         '404': { $ref: '#/components/responses/Problem' }
         '409': { description: Video not ready }
+  /videos/{videoId}/restart:
+    post:
+      summary: Restart the lesson (FR-032a, US2 scenario 10)
+      description: >-
+        Starts a new pass over the lesson: `lesson_progress.pass_started_at` is set to now and the
+        current sentence to 0. Every earlier attempt is kept unchanged. From now on the lesson's
+        `segmentStatus`, `segmentScore`, `openAttempt` and `lessonCompleted` use only attempts
+        started at or after the restart; an attempt left in progress before it is not resumed.
+      parameters: [ { name: videoId, in: path, required: true, schema: { type: string, format: uuid } } ]
+      responses:
+        '204': { description: Restarted }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { description: Video not ready (code video_not_ready), content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
 
   /segments/{id}:
     patch:
@@ -292,11 +305,15 @@ components:
           type: object
           properties:
             currentSegmentIdx: { type: integer }
-            openAttempt: { oneOf: [ { $ref: '#/components/schemas/AttemptProgress' }, { type: 'null' } ] }
+            openAttempt: { description: In-progress attempt of the current sentence started in the current pass, oneOf: [ { $ref: '#/components/schemas/AttemptProgress' }, { type: 'null' } ] }
         segmentStatus:
           type: array
-          description: Latest status per segment for the lesson outline
+          description: Latest status per segment for the lesson outline, in the current pass (attempts started at or after the last restart)
           items: { type: object, properties: { segmentId: { type: string, format: uuid }, status: { type: string, enum: [none, in_progress, completed, skipped, revealed] } } }
+        segmentScore:
+          type: array
+          description: One entry per segment, in the order of `segments` (idx). Score of the latest finished (completed, skipped or revealed) attempt in the current pass, else null.
+          items: { type: [integer, 'null'] }
         config: { $ref: '#/components/schemas/LearnerConfig' }
     LessonSegment:
       type: object
@@ -340,9 +357,11 @@ components:
         status: { type: string, enum: [in_progress, completed, skipped, revealed] }
         replaysFull: { type: integer }
         replaysPartial: { type: integer }
+        partialRanges: { type: array, description: Replayed time ranges saved so far; a resumed attempt continues this list, items: { $ref: '#/components/schemas/TimeRange' } }
         submits: { type: integer }
         hintLevel: { type: integer, minimum: 0, maximum: 4 }
         revealedWordIdx: { type: array, items: { type: integer } }
+        timeSpentMs: { type: integer, minimum: 0, description: Time spent saved so far; a resumed attempt continues from it }
     AttemptProgressUpdate:
       type: object
       additionalProperties: false

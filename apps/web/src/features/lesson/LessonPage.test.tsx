@@ -282,6 +282,84 @@ describe('LessonPage practice (US2)', () => {
     expect(calls(fetch, 'POST', '/attempts')).toHaveLength(0);
   });
 
+  it('shows the saved score of a finished sentence after reload (done card and outline)', async () => {
+    const fetch = backend({
+      [`GET /videos/${VIDEO}/lesson`]: [
+        json(
+          200,
+          lesson({
+            segmentStatus: [
+              { segmentId: S1, status: 'completed' },
+              { segmentId: S2, status: 'none' },
+            ],
+            segmentScore: [88, null],
+          }),
+        ),
+      ],
+    });
+    await openLesson(fetch);
+    const result = screen.getByTestId('sentence-result');
+    expect(within(result).getByText('Chính xác!')).toBeInTheDocument();
+    expect(within(result).getByText('88')).toBeInTheDocument();
+    const outline = screen.getByRole('navigation', { name: 'Các câu trong bài' });
+    expect(within(outline).getAllByRole('listitem')[0]).toHaveTextContent('88 điểm');
+  });
+
+  it('restart lesson calls the api and shows the new pass from the server (FR-032a)', async () => {
+    const user = userEvent.setup();
+    const finished = lesson({
+      progress: { currentSegmentIdx: 1, openAttempt: null },
+      segmentStatus: [
+        { segmentId: S1, status: 'completed' },
+        { segmentId: S2, status: 'skipped' },
+      ],
+      segmentScore: [88, 0],
+    });
+    const fetch = backend({
+      [`GET /videos/${VIDEO}/lesson`]: [
+        json(200, finished),
+        json(200, lesson({ segmentScore: [null, null] })),
+      ],
+      [`POST /videos/${VIDEO}/restart`]: [noContent()],
+    });
+    await openLesson(fetch);
+    expect(screen.getByText('Câu 2 / 2')).toBeInTheDocument();
+    const outline = () => screen.getByRole('navigation', { name: 'Các câu trong bài' });
+    expect(within(outline()).getByRole('heading')).toHaveTextContent('Các câu (2/2)');
+
+    await user.click(screen.getByRole('button', { name: 'Bắt đầu lại bài học' }));
+    expect(await screen.findByText('Câu 1 / 2')).toBeInTheDocument();
+    expect(calls(fetch, 'POST', `/videos/${VIDEO}/restart`)).toHaveLength(1);
+    expect(calls(fetch, 'GET', `/videos/${VIDEO}/lesson`)).toHaveLength(2);
+    await waitFor(() => expect(within(outline()).getByRole('heading')).toHaveTextContent('Các câu (0/2)'));
+    expect(within(outline()).queryByText(/điểm/)).not.toBeInTheDocument();
+    expect(screen.getByTestId('attempt-counts')).toHaveTextContent('nghe lại 0 lần / kiểm tra 0 lần');
+    expect(answerBox()).toBeEnabled();
+    // The server already moved the lesson to sentence 1.
+    expect(calls(fetch, 'PUT', `/progress/${VIDEO}`)).toHaveLength(0);
+  });
+
+  it('keeps the lesson and shows a message when restart fails', async () => {
+    const user = userEvent.setup();
+    const finished = lesson({
+      segmentStatus: [
+        { segmentId: S1, status: 'completed' },
+        { segmentId: S2, status: 'completed' },
+      ],
+      segmentScore: [88, 91],
+    });
+    const fetch = backend({
+      [`GET /videos/${VIDEO}/lesson`]: [json(200, finished)],
+      [`POST /videos/${VIDEO}/restart`]: [problem(503, 'Down')],
+    });
+    await openLesson(fetch);
+    await user.click(screen.getByRole('button', { name: 'Bắt đầu lại bài học' }));
+    expect(await screen.findByText('Không bắt đầu lại được bài học. Hãy thử lại.')).toBeInTheDocument();
+    const outline = screen.getByRole('navigation', { name: 'Các câu trong bài' });
+    expect(within(outline).getByRole('heading')).toHaveTextContent('Các câu (2/2)');
+    expect(calls(fetch, 'GET', `/videos/${VIDEO}/lesson`)).toHaveLength(1);
+  });
+
   it('plays the selected time range (FR-023)', async () => {
     const user = userEvent.setup();
     await openLesson();

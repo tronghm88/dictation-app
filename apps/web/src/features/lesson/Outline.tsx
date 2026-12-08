@@ -5,12 +5,16 @@ import styles from './lesson.module.css';
 interface OutlineProps {
   segments: Segment[];
   statuses: Record<string, SegmentStatus>;
+  /** Score per segment id (latest finished attempt of the current pass), shown for completed. */
+  scores: Record<string, number | null>;
   currentIdx: number;
   onSelect(idx: number): void;
   /** Starts a new attempt on a finished sentence (FR-032a). */
   onRedo(idx: number): void;
   /** Practises the whole lesson again (FR-032a). */
   onRestart(): void;
+  /** True while the restart is being saved. */
+  restarting?: boolean;
 }
 
 const STATUS_LABELS: Record<SegmentStatus, string> = {
@@ -35,7 +39,16 @@ const seconds = (v: number) => `${v.toLocaleString('vi-VN', { maximumFractionDig
  * after it is finished; before that only its number, length in seconds and status, so the list
  * gives no word hints (FR-023 spirit, H-02).
  */
-export function Outline({ segments, statuses, currentIdx, onSelect, onRedo, onRestart }: OutlineProps) {
+export function Outline({
+  segments,
+  statuses,
+  scores,
+  currentIdx,
+  onSelect,
+  onRedo,
+  onRestart,
+  restarting = false,
+}: OutlineProps) {
   const statusOf = (s: Segment): SegmentStatus => statuses[s.id] ?? 'none';
   const done = segments.filter((s) => isDone(statusOf(s))).length;
   const allDone = segments.length > 0 && done === segments.length;
@@ -49,6 +62,7 @@ export function Outline({ segments, statuses, currentIdx, onSelect, onRedo, onRe
         {segments.map((s, i) => {
           const status = statusOf(s);
           const finished = isDone(status);
+          const score = status === 'completed' ? (scores[s.id] ?? null) : null;
           return (
             <li key={s.id}>
               <button
@@ -62,6 +76,7 @@ export function Outline({ segments, statuses, currentIdx, onSelect, onRedo, onRe
                 <span className={styles.outlineMeta}>
                   <span>{seconds(Math.max(0, s.end - s.start))}</span>
                   <span className={statusClass(status)}>{STATUS_LABELS[status]}</span>
+                  {score !== null && <span>{score} điểm</span>}
                 </span>
               </button>
               {finished && (
@@ -74,7 +89,12 @@ export function Outline({ segments, statuses, currentIdx, onSelect, onRedo, onRe
         })}
       </ol>
       {allDone && (
-        <button type="button" className={`btn btn-secondary ${styles.restart}`} onClick={onRestart}>
+        <button
+          type="button"
+          className={`btn btn-secondary ${styles.restart}`}
+          onClick={onRestart}
+          disabled={restarting}
+        >
           Bắt đầu lại bài học
         </button>
       )}

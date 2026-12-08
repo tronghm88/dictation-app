@@ -192,6 +192,7 @@ tokens appear in order in the normalised `edited_text` (`packages/grading`).
 |---|---|---|
 | user_id, video_id | uuid, PK (user_id, video_id) | |
 | current_segment_idx | int | |
+| pass_started_at | timestamptz null **[new]** | start of the current pass, set by "restart lesson" (`POST /videos/{videoId}/restart`, FR-032a) together with `current_segment_idx = 0`; null = never restarted. The lesson's `segmentStatus`, `segmentScore`, `openAttempt` and `lessonCompleted` use only attempts with `started_at >= pass_started_at` (all attempts when null). No attempt is changed or deleted by a restart. |
 | updated_at | timestamptz | last write wins across devices |
 
 ### `segment_attempts` **[changed]** (clarifications Q2, Q3, Q4)
@@ -200,7 +201,7 @@ tokens appear in order in the normalised `edited_text` (`packages/grading`).
 | id | uuid PK | |
 | session_id | uuid FK practice_sessions | |
 | segment_id | uuid FK segments | |
-| status | enum `in_progress, completed, skipped, revealed` **[new]** | at most one `in_progress` per (user, segment) |
+| status | enum `in_progress, completed, skipped, revealed` **[new]** | at most one `in_progress` per (user, segment) in the current pass; an attempt left `in_progress` before a restart stays as it is and is not resumed |
 | replays_full | int | first play not counted (H-01) |
 | replays_partial | int | |
 | partial_ranges | jsonb **[changed]** | `[{from_s, to_s}]` time ranges, not word ranges |
@@ -211,7 +212,7 @@ tokens appear in order in the normalised `edited_text` (`packages/grading`).
 | time_spent_ms | int | |
 | first_submit_accuracy | real null | 0–1 |
 | score | smallint null **[new]** | computed by api with `packages/grading` (H-11) |
-| started_at, ended_at | timestamptz | |
+| started_at, ended_at | timestamptz | `started_at` is set by the api clock, like `lesson_progress.pass_started_at`, so pass membership is a plain comparison |
 
 Typed text is **not** stored while in progress (clarification Q3). The final typed text is sent
 once with completion so the api can compute `word_errors` and `score`; it is stored only as

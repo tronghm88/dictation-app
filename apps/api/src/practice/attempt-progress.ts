@@ -1,15 +1,25 @@
 import type { SegmentAttempt } from '@prisma/client';
 
-/** `AttemptProgress` of the public contract. Never contains typed text (clarification Q3). */
+export interface TimeRange {
+  fromS: number;
+  toS: number;
+}
+
+/**
+ * `AttemptProgress` of the public contract. Never contains typed text (clarification Q3).
+ * `partialRanges` and `timeSpentMs` are returned so a resumed attempt continues them (FR-032b).
+ */
 export interface AttemptProgressDto {
   id: string;
   segmentId: string;
   status: SegmentAttempt['status'];
   replaysFull: number;
   replaysPartial: number;
+  partialRanges: TimeRange[];
   submits: number;
   hintLevel: number;
   revealedWordIdx: number[];
+  timeSpentMs: number;
 }
 
 export function toAttemptProgress(a: SegmentAttempt): AttemptProgressDto {
@@ -19,15 +29,12 @@ export function toAttemptProgress(a: SegmentAttempt): AttemptProgressDto {
     status: a.status,
     replaysFull: a.replaysFull,
     replaysPartial: a.replaysPartial,
+    partialRanges: Array.isArray(a.partialRanges) ? (a.partialRanges as unknown as TimeRange[]) : [],
     submits: a.submits,
     hintLevel: a.hintLevel,
     revealedWordIdx: a.revealedWordIdx,
+    timeSpentMs: a.timeSpentMs,
   };
-}
-
-export interface TimeRange {
-  fromS: number;
-  toS: number;
 }
 
 export interface HintUse {

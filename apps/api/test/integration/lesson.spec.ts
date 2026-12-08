@@ -69,6 +69,7 @@ describe('lesson (US2)', () => {
 
     expect(res.body.progress).toEqual({ currentSegmentIdx: 0, openAttempt: null });
     expect(res.body.segmentStatus).toEqual(segmentIds.map((segmentId) => ({ segmentId, status: 'none' })));
+    expect(res.body.segmentScore).toEqual(segmentIds.map(() => null));
     expect(res.body.config).toEqual({
       hint: { replaysPerLevel: [5, 3, 3, 3] },
       score: { replayPenalty: 3, revealPenalty: 10, min: 10 },
@@ -142,6 +143,9 @@ describe('lesson (US2)', () => {
         submits: 3,
         hintLevel: 2,
         revealedWordIdx: [1],
+        partialRanges: [{ fromS: 6.5, toS: 7.0 }],
+        hintsUsed: [{ level: 1 }],
+        timeSpentMs: 42000,
         startedAt: at(6),
       },
     });
@@ -158,9 +162,11 @@ describe('lesson (US2)', () => {
         status: 'in_progress',
         replaysFull: 9,
         replaysPartial: 2,
+        partialRanges: [{ fromS: 6.5, toS: 7.0 }],
         submits: 3,
         hintLevel: 2,
         revealedWordIdx: [1],
+        timeSpentMs: 42000,
       },
     });
     const status = Object.fromEntries(
@@ -170,6 +176,47 @@ describe('lesson (US2)', () => {
     expect(status[segmentIds[1]!]).toBe('skipped');
     expect(status[segmentIds[2]!]).toBe('in_progress');
     expect(status[segmentIds[3]!]).toBe('none');
+  });
+
+  it('segmentScore: score of the latest finished attempt per sentence, in idx order, else null', async () => {
+    const { userId, accessToken } = await loginAs(app);
+    const { videoId, segmentIds } = await seedFixtureLesson(testPrisma(), userId);
+    const sessionId = await openSession(userId, videoId);
+    const at = (s: number) => new Date(Date.UTC(2026, 11, 8, 10, 0, s));
+    await testPrisma().segmentAttempt.createMany({
+      data: [
+        { id: uuidv7(), sessionId, segmentId: segmentIds[0]!, status: 'completed', score: 70, startedAt: at(1), endedAt: at(2) },
+        { id: uuidv7(), sessionId, segmentId: segmentIds[0]!, status: 'completed', score: 94, startedAt: at(3), endedAt: at(4) },
+        { id: uuidv7(), sessionId, segmentId: segmentIds[1]!, status: 'skipped', score: 0, startedAt: at(5), endedAt: at(6) },
+        // redo in progress: the last finished attempt still gives the score
+        { id: uuidv7(), sessionId, segmentId: segmentIds[2]!, status: 'completed', score: 88, startedAt: at(7), endedAt: at(8) },
+        { id: uuidv7(), sessionId, segmentId: segmentIds[2]!, status: 'in_progress', startedAt: at(9) },
+        // only in progress: no score yet
+        { id: uuidv7(), sessionId, segmentId: segmentIds[3]!, status: 'in_progress', startedAt: at(10) },
+      ],
+    });
+
+    const res = await getLesson(accessToken, videoId);
+    expect(res.status).toBe(200);
+    expectMatchesContract(res, 'GET', '/videos/{id}/lesson');
+    expect(res.body.segmentScore).toHaveLength(FIXTURE_SEGMENTS.length);
+    expect(res.body.segmentScore.slice(0, 5)).toEqual([94, 0, 88, null, null]);
+    expect(res.body.segmentStatus[2]).toEqual({ segmentId: segmentIds[2], status: 'in_progress' });
+  });
+
+  it("segmentScore and segmentStatus never use another learner's attempts", async () => {
+    const owner = await loginAs(app);
+    const other = await loginAs(app, 'other@example.com');
+    const mine = await seedFixtureLesson(testPrisma(), owner.userId);
+    const theirs = await seedFixtureLesson(testPrisma(), other.userId);
+    const sessionId = await openSession(other.userId, theirs.videoId);
+    await testPrisma().segmentAttempt.create({
+      data: { id: uuidv7(), sessionId, segmentId: theirs.segmentIds[0]!, status: 'completed', score: 91, endedAt: new Date() },
+    });
+
+    const res = await getLesson(owner.accessToken, mine.videoId);
+    expect(res.body.segmentScore.every((s: number | null) => s === null)).toBe(true);
+    expect(res.body.segmentStatus.every((s: { status: string }) => s.status === 'none')).toBe(true);
   });
 
   it('uses learner overrides from users.settings in the effective config (Principle VII)', async () => {

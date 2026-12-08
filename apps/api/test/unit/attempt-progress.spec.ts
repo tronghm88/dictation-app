@@ -1,4 +1,5 @@
-import { mergeProgress, type StoredProgress } from '../../src/practice/attempt-progress';
+import type { SegmentAttempt } from '@prisma/client';
+import { mergeProgress, type StoredProgress, toAttemptProgress } from '../../src/practice/attempt-progress';
 
 describe('mergeProgress (FR-032b: saved progress only grows within an attempt)', () => {
   const stored: StoredProgress = {
@@ -34,5 +35,45 @@ describe('mergeProgress (FR-032b: saved progress only grows within an attempt)',
     expect(mergeProgress(stored, { partialRanges: longer }).partialRanges).toEqual(longer);
     expect(mergeProgress(stored, { partialRanges: [] }).partialRanges).toEqual(stored.partialRanges);
     expect(mergeProgress(stored, { hintsUsed: [{ level: 1 }, { level: 2 }] }).hintsUsed).toHaveLength(2);
+  });
+});
+
+describe('toAttemptProgress (FR-032b: resume continues time and ranges)', () => {
+  const row: SegmentAttempt = {
+    id: '01900000-0000-7000-8000-000000000001',
+    sessionId: '01900000-0000-7000-8000-000000000002',
+    segmentId: '01900000-0000-7000-8000-000000000003',
+    status: 'in_progress',
+    replaysFull: 9,
+    replaysPartial: 2,
+    partialRanges: [{ fromS: 1, toS: 2 }],
+    submits: 3,
+    hintLevel: 2,
+    revealedWordIdx: [1],
+    hintsUsed: [{ level: 1 }],
+    timeSpentMs: 42000,
+    firstSubmitAccuracy: null,
+    score: null,
+    startedAt: new Date('2026-12-08T10:00:00Z'),
+    endedAt: null,
+  };
+
+  it('returns time spent and replayed ranges with the counts, and nothing else', () => {
+    expect(toAttemptProgress(row)).toEqual({
+      id: row.id,
+      segmentId: row.segmentId,
+      status: 'in_progress',
+      replaysFull: 9,
+      replaysPartial: 2,
+      partialRanges: [{ fromS: 1, toS: 2 }],
+      submits: 3,
+      hintLevel: 2,
+      revealedWordIdx: [1],
+      timeSpentMs: 42000,
+    });
+  });
+
+  it('returns an empty range list for a stored value that is not a list', () => {
+    expect(toAttemptProgress({ ...row, partialRanges: null as unknown as SegmentAttempt['partialRanges'] }).partialRanges).toEqual([]);
   });
 });

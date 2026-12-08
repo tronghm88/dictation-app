@@ -58,6 +58,13 @@ export class PracticeController {
     return this.practice.finish(userId, id, validateBody<FinishInput>(FINISH_SCHEMA, body));
   }
 
+  /** Restart lesson (FR-032a): new pass at sentence 0; old attempts are kept. 404 / 409 like the lesson. */
+  @Post('videos/:videoId/restart')
+  @HttpCode(204)
+  async restartLesson(@CurrentUserId() userId: string, @Param('videoId') videoId: string): Promise<void> {
+    await this.practice.restartLesson(userId, videoId);
+  }
+
   @Put('progress/:videoId')
   @HttpCode(204)
   async saveLessonProgress(

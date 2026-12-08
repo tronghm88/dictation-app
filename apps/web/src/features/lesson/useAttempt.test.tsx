@@ -43,7 +43,12 @@ const settle = (ms = 0) => act(() => vi.advanceTimersByTimeAsync(ms));
 
 function setup(
   routes: Parameters<typeof mockBackend>[0],
-  opts: { status?: SegmentStatus; initial?: AttemptProgress | null; seg?: Segment } = {},
+  opts: {
+    status?: SegmentStatus;
+    initial?: AttemptProgress | null;
+    initialScore?: number | null;
+    seg?: Segment;
+  } = {},
 ) {
   const fetch = mockBackend({
     'POST /sessions': [json(201, { id: 'ses-1' })],
@@ -56,6 +61,7 @@ function setup(
   api.setAccessToken('tok');
   const onStatusChange = vi.fn();
   const onLessonCompleted = vi.fn();
+  const onScoreChange = vi.fn();
   const hook = renderHook(
     ({ seg }) => {
       const session = useLessonSession(api, 'vid-1');
@@ -64,16 +70,18 @@ function setup(
         segment: seg,
         status: opts.status ?? 'none',
         initial: opts.initial ?? null,
+        initialScore: opts.initialScore ?? null,
         ensureSession: session.ensureSession,
         resetSession: session.resetSession,
         grading: defaultGradingConfig,
         onStatusChange,
         onLessonCompleted,
+        onScoreChange,
       });
     },
     { initialProps: { seg: opts.seg ?? segment } },
   );
-  return { fetch, hook, onStatusChange, onLessonCompleted };
+  return { fetch, hook, onStatusChange, onLessonCompleted, onScoreChange };
 }
 
 beforeEach(() => {
@@ -207,6 +215,45 @@ describe('useAttempt — resume (FR-032b)', () => {
     await settle(SAVE_INTERVAL_MS);
     expect(calls(fetch, 'POST', '/attempts')).toHaveLength(0);
     expect(bodyOf(calls(fetch, 'PATCH', '/attempts/att-1').at(-1))).toMatchObject({ replaysFull: 10 });
+  });
+
+  it('continues the saved time and replayed ranges of the open attempt (no reset to this device)', async () => {
+    const saved = [{ fromS: 1.2, toS: 2 }];
+    const { fetch, hook } = setup(
+      {},
+      {
+        status: 'in_progress',
+        initial: attempt({ replaysFull: 1, replaysPartial: 1, partialRanges: saved, timeSpentMs: 30_000 }),
+      },
+    );
+    await settle(5_000);
+    act(() => hook.result.current.registerRangePlay({ fromS: 1.5, toS: 2.2 }));
+    await settle(SAVE_INTERVAL_MS);
+    const last = bodyOf(calls(fetch, 'PATCH', '/attempts/att-1').at(-1));
+    expect(last.partialRanges).toEqual([...saved, { fromS: 1.5, toS: 2.2 }]);
+    expect(last.replaysPartial).toBe(2);
+    // saved time + time on this device
+    expect(last.timeSpentMs).toBeGreaterThanOrEqual(35_000);
+    expect(last.timeSpentMs).toBeLessThan(35_000 + SAVE_INTERVAL_MS * 2);
+  });
+
+  it('continues the saved time and ranges of an attempt loaded with POST /attempts (200)', async () => {
+    const saved = [{ fromS: 1.1, toS: 1.9 }];
+    const { fetch, hook } = setup(
+      {
+        'POST /attempts': [
+          json(200, attempt({ replaysPartial: 1, partialRanges: saved, timeSpentMs: 12_000 })),
+        ],
+      },
+      { status: 'in_progress' },
+    );
+    await settle(5_000);
+    act(() => hook.result.current.registerRangePlay({ fromS: 1.4, toS: 2 }));
+    await settle(SAVE_INTERVAL_MS);
+    const last = bodyOf(calls(fetch, 'PATCH', '/attempts/att-1').at(-1));
+    expect(last.partialRanges).toEqual([...saved, { fromS: 1.4, toS: 2 }]);
+    expect(last.timeSpentMs).toBeGreaterThanOrEqual(17_000);
+    expect(last.timeSpentMs).toBeLessThan(17_000 + SAVE_INTERVAL_MS * 2);
   });
 
   it('loads the in-progress attempt of another sentence with POST /attempts (200)', async () => {
@@ -350,6 +397,33 @@ describe('useAttempt — check, finish, skip, redo (FR-028, FR-029, FR-032a)', (
     // The first play of the new attempt is not counted.
     act(() => hook.result.current.registerPlay('full'));
     expect(hook.result.current.replaysFull).toBe(0);
+  });
+
+  it('shows the saved score of a finished sentence (after reload); redo clears it', async () => {
+    const { hook, onScoreChange } = setup(
+      { 'POST /attempts': [json(201, attempt({ id: 'att-2' }))] },
+      { status: 'completed', initialScore: 88 },
+    );
+    expect(hook.result.current.score).toBe(88);
+    act(() => hook.result.current.redo());
+    expect(hook.result.current.score).toBeNull();
+    expect(onScoreChange).toHaveBeenLastCalledWith('seg-1', null);
+    await settle();
+  });
+
+  it('reports the local score at once and then the score of the api', async () => {
+    const { hook, onScoreChange } = setup({
+      'POST /attempts/att-1/finish': [
+        json(200, { score: 95, firstSubmitAccuracy: 1, lessonCompleted: false }),
+      ],
+    });
+    act(() => {
+      hook.result.current.check('I am twenty');
+    });
+    expect(onScoreChange).toHaveBeenLastCalledWith('seg-1', 100);
+    await settle();
+    expect(hook.result.current.score).toBe(95);
+    expect(onScoreChange).toHaveBeenLastCalledWith('seg-1', 95);
   });
 
   it('only listens (no attempt) when a finished sentence is played', async () => {

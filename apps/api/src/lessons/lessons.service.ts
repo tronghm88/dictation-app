@@ -47,6 +47,8 @@ export interface LessonDto {
   segments: LessonSegmentDto[];
   progress: { currentSegmentIdx: number; openAttempt: AttemptProgressDto | null };
   segmentStatus: Array<{ segmentId: string; status: SegmentStatus }>;
+  /** Per segment in idx order: score of the latest finished attempt of the current pass, else null. */
+  segmentScore: Array<number | null>;
   config: LearnerConfig;
 }
 
@@ -73,19 +75,26 @@ export class LessonsService {
       throw new ProblemException(409, { code: 'video_not_ready', detail: 'This video is not ready for practice yet' });
     }
 
-    const [segments, vocab, progress, statuses, user] = await Promise.all([
+    const [segments, vocab, progress, perSegment, user] = await Promise.all([
       this.prisma.segment.findMany({ where: { videoId: video.id }, orderBy: { idx: 'asc' } }),
       this.vocabRows(video.id),
       userScoped(this.prisma.lessonProgress, userId).findFirst({ where: { videoId: video.id } }),
-      this.latestStatuses(userId, video.id),
+      this.passResults(userId, video.id),
       this.prisma.user.findUniqueOrThrow({ where: { id: requireUserId(userId) }, select: { settings: true } }),
     ]);
 
     const currentSegmentIdx = progress?.currentSegmentIdx ?? 0;
     const current = segments.find((s) => s.idx === currentSegmentIdx);
+    // Only an attempt of the current pass is resumed; one left in progress before a restart is not.
+    const passStartedAt = progress?.passStartedAt ?? null;
     const open = current
       ? await this.prisma.segmentAttempt.findFirst({
-          where: { segmentId: current.id, status: 'in_progress', session: { userId: requireUserId(userId) } },
+          where: {
+            segmentId: current.id,
+            status: 'in_progress',
+            session: { userId: requireUserId(userId) },
+            ...(passStartedAt ? { startedAt: { gte: passStartedAt } } : {}),
+          },
           orderBy: [{ startedAt: 'desc' }, { id: 'desc' }],
         })
       : null;
@@ -96,7 +105,8 @@ export class LessonsService {
       video: toVideoDto(video),
       segments: segments.map((s) => toLessonSegment(s, vocabBySegment.get(s.id) ?? [])),
       progress: { currentSegmentIdx, openAttempt: open ? toAttemptProgress(open) : null },
-      segmentStatus: segments.map((s) => ({ segmentId: s.id, status: statuses.get(s.id) ?? 'none' })),
+      segmentStatus: segments.map((s) => ({ segmentId: s.id, status: perSegment.get(s.id)?.status ?? 'none' })),
+      segmentScore: segments.map((s) => perSegment.get(s.id)?.score ?? null),
       config: effectiveLearnerConfig(user.settings, this.config.defaults),
     };
   }
@@ -138,16 +148,34 @@ export class LessonsService {
       ORDER BY g.idx, lower(v.word_range), v.id`;
   }
 
-  /** Status of the latest attempt per segment (for the lesson outline). */
-  private async latestStatuses(userId: string, videoId: string): Promise<Map<string, SegmentStatus>> {
-    const rows = await this.prisma.$queryRaw<Array<{ segmentId: string; status: SegmentStatus }>>`
-      SELECT DISTINCT ON (a.segment_id) a.segment_id::text AS "segmentId", a.status::text AS status
-      FROM segment_attempts a
-      JOIN practice_sessions s ON s.id = a.session_id
-      JOIN segments g ON g.id = a.segment_id
-      WHERE s.user_id = ${requireUserId(userId)}::uuid AND g.video_id = ${videoId}::uuid
-      ORDER BY a.segment_id, a.started_at DESC, a.id DESC`;
-    return new Map(rows.map((r) => [r.segmentId, r.status]));
+  /**
+   * Per segment, from the learner's attempts of the current pass (started at or after
+   * `lesson_progress.pass_started_at`; all attempts when it is null): the status of the latest
+   * attempt (lesson outline) and the score of the latest finished attempt.
+   */
+  private async passResults(
+    userId: string,
+    videoId: string,
+  ): Promise<Map<string, { status: SegmentStatus; score: number | null }>> {
+    const rows = await this.prisma.$queryRaw<Array<{ segmentId: string; status: SegmentStatus; score: number | null }>>`
+      WITH pass AS (
+        SELECT a.segment_id, a.status, a.score, a.started_at, a.id
+        FROM segment_attempts a
+        JOIN practice_sessions s ON s.id = a.session_id
+        JOIN segments g ON g.id = a.segment_id
+        LEFT JOIN lesson_progress p ON p.user_id = s.user_id AND p.video_id = g.video_id
+        WHERE s.user_id = ${requireUserId(userId)}::uuid AND g.video_id = ${videoId}::uuid
+          AND (p.pass_started_at IS NULL OR a.started_at >= p.pass_started_at)
+      )
+      SELECT latest.segment_id::text AS "segmentId", latest.status::text AS status, finished.score::int AS score
+      FROM (
+        SELECT DISTINCT ON (segment_id) segment_id, status FROM pass ORDER BY segment_id, started_at DESC, id DESC
+      ) latest
+      LEFT JOIN (
+        SELECT DISTINCT ON (segment_id) segment_id, score FROM pass
+        WHERE status <> 'in_progress' ORDER BY segment_id, started_at DESC, id DESC
+      ) finished ON finished.segment_id = latest.segment_id`;
+    return new Map(rows.map((r) => [r.segmentId, { status: r.status, score: r.score }]));
   }
 }
 

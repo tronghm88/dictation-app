@@ -83,7 +83,9 @@ export class PracticeService {
   /**
    * Returns the in-progress attempt of the sentence if there is one (resume, FR-032b), from any
    * session of the learner; otherwise creates a new one (first try or redo, FR-032a). The segment
-   * row is locked so parallel calls create at most one in-progress attempt.
+   * row is locked so parallel calls create at most one in-progress attempt per pass.
+   * Only an attempt of the current pass is resumed: one left in progress before the last
+   * "restart lesson" stays as it is and a new attempt is created (FR-032a).
    */
   async startAttempt(
     userId: string,
@@ -104,12 +106,23 @@ export class PracticeService {
           detail: 'The sentence does not belong to the video of this session',
         });
       }
+      const progress = await tx.lessonProgress.findUnique({
+        where: { userId_videoId: { userId: requireUserId(userId), videoId: session.videoId } },
+        select: { passStartedAt: true },
+      });
+      const passStartedAt = progress?.passStartedAt ?? null;
       const open = await tx.segmentAttempt.findFirst({
-        where: { segmentId, status: 'in_progress', session: { userId: requireUserId(userId) } },
+        where: {
+          segmentId,
+          status: 'in_progress',
+          session: { userId: requireUserId(userId) },
+          ...(passStartedAt ? { startedAt: { gte: passStartedAt } } : {}),
+        },
         orderBy: [{ startedAt: 'desc' }, { id: 'desc' }],
       });
       if (open) return { attempt: open, created: false };
-      const attempt = await tx.segmentAttempt.create({ data: { id: uuidv7(), sessionId, segmentId } });
+      // Same clock as `pass_started_at` (restartLesson), so pass membership is a plain comparison.
+      const attempt = await tx.segmentAttempt.create({ data: { id: uuidv7(), sessionId, segmentId, startedAt: new Date() } });
       return { attempt, created: true };
     });
   }
@@ -214,20 +227,40 @@ export class PracticeService {
   }
 
   /**
-   * True when the latest attempt of every sentence of the lesson is finished (completed, skipped
+   * True when, in the current pass (attempts started at or after `pass_started_at`; all when it
+   * is null), the latest attempt of every sentence of the lesson is finished (completed, skipped
    * or revealed) — FR-072. Recording the first completion (`lesson_completions`) is US7.
    */
   private async lessonCompleted(tx: Prisma.TransactionClient, userId: string, videoId: string): Promise<boolean> {
+    const uid = requireUserId(userId);
     const rows = await tx.$queryRaw<Array<{ done: boolean | null }>>`
       SELECT bool_and(latest.status IS NOT NULL AND latest.status <> 'in_progress') AS done
       FROM segments g
+      LEFT JOIN lesson_progress p ON p.user_id = ${uid}::uuid AND p.video_id = g.video_id
       LEFT JOIN LATERAL (
         SELECT a.status FROM segment_attempts a JOIN practice_sessions s ON s.id = a.session_id
-        WHERE a.segment_id = g.id AND s.user_id = ${requireUserId(userId)}::uuid
+        WHERE a.segment_id = g.id AND s.user_id = ${uid}::uuid
+          AND (p.pass_started_at IS NULL OR a.started_at >= p.pass_started_at)
         ORDER BY a.started_at DESC, a.id DESC LIMIT 1
       ) latest ON true
       WHERE g.video_id = ${videoId}::uuid`;
     return rows[0]?.done === true;
+  }
+
+  /**
+   * Restart lesson (FR-032a, US2 scenario 10): starts a new pass at sentence 0. No attempt is
+   * changed or deleted; the lesson view, scores and completion then use only attempts started at
+   * or after `pass_started_at`.
+   */
+  async restartLesson(userId: string, videoId: string): Promise<void> {
+    const video = await this.readyVideo(userId, videoId);
+    const id = requireUserId(userId);
+    const passStartedAt = new Date();
+    await this.prisma.lessonProgress.upsert({
+      where: { userId_videoId: { userId: id, videoId: video.id } },
+      create: { userId: id, videoId: video.id, currentSegmentIdx: 0, passStartedAt },
+      update: { currentSegmentIdx: 0, passStartedAt },
+    });
   }
 
   /** Saves the current sentence (F-18). Last write wins across devices (FR-032). */

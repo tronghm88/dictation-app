@@ -3,7 +3,8 @@
 // - Saves counts with PATCH /attempts/{id}: at most one call per 2 s, and at once on page hide.
 //   The typed text is never saved while practising (clarification Q3).
 // - Grades locally on Enter with @dictation/grading (FR-034), then finishes the attempt.
-// - Resumes the open attempt; redo starts a new attempt with counts at 0.
+// - Resumes the open attempt, continuing its saved time and replayed ranges; redo starts a new
+//   attempt with counts at 0.
 // Hint level and revealed words are kept and sent as they are; the hint ladder (US3) adds the
 // rules that change them.
 import { useCallback, useEffect, useLayoutEffect, useState, useSyncExternalStore } from 'react';
@@ -50,12 +51,16 @@ export interface UseAttemptOptions {
   status: SegmentStatus;
   /** The open attempt from `GET /videos/{id}/lesson` when it belongs to this sentence. */
   initial: AttemptProgress | null;
+  /** Saved score of the finished sentence (`segmentScore` of the lesson), shown after reload. */
+  initialScore?: number | null;
   ensureSession(): Promise<string>;
   /** Forgets an ended session, so the next attempt opens a new one. */
   resetSession?(): void;
   grading: GradingConfig;
   onStatusChange(segmentId: string, status: SegmentStatus): void;
   onLessonCompleted?(): void;
+  /** The sentence score changed (local score, then the api's; null on redo). */
+  onScoreChange?(segmentId: string, score: number | null): void;
 }
 
 export interface UseAttemptResult extends AttemptView {
@@ -67,7 +72,7 @@ export interface UseAttemptResult extends AttemptView {
   retrySave(): void;
 }
 
-type Deps = Omit<UseAttemptOptions, 'status' | 'initial'>;
+type Deps = Omit<UseAttemptOptions, 'status' | 'initial' | 'initialScore'>;
 
 const clampLevel = (n: number): HintLevel => Math.min(4, Math.max(0, Math.trunc(n))) as HintLevel;
 
@@ -79,6 +84,8 @@ class AttemptStore {
   private creating: Promise<string | null> | null = null;
   private firstPlayed: boolean;
   private partialRanges: TimeRange[] = [];
+  /** Time already saved for this attempt (resume), added to the time spent on this device. */
+  private savedTimeMs = 0;
   private firstSubmitText: string | null = null;
   private dirty = false;
   private lastSentAt = Number.NEGATIVE_INFINITY;
@@ -92,6 +99,7 @@ class AttemptStore {
     public deps: Deps,
     status: SegmentStatus,
     initial: AttemptProgress | null,
+    initialScore: number | null = null,
   ) {
     const resume = initial?.id && initial.status === 'in_progress' && initial.segmentId === deps.segment.id;
     this.view = {
@@ -102,10 +110,14 @@ class AttemptStore {
       submits: resume ? (initial.submits ?? 0) : 0,
       hintLevel: resume ? clampLevel(initial.hintLevel ?? 0) : 0,
       revealedWordIdx: resume ? [...(initial.revealedWordIdx ?? [])] : [],
-      score: null,
+      score: !resume && isDone(status) ? initialScore : null,
       saveError: null,
     };
-    if (resume) this.attemptId = initial.id ?? null;
+    if (resume) {
+      this.attemptId = initial.id ?? null;
+      this.partialRanges = (initial.partialRanges ?? []).slice(0, MAX_RANGES);
+      this.savedTimeMs = Math.max(0, initial.timeSpentMs ?? 0);
+    }
     // A resumed sentence was already heard, so its next play is a replay.
     this.firstPlayed = status === 'in_progress' || Boolean(resume);
   }
@@ -166,9 +178,14 @@ class AttemptStore {
     return this.creating;
   }
 
-  /** Adds the server counts to the local ones (local counts started at 0 for this attempt). */
+  /**
+   * Adds the server counts to the local ones (local counts started at 0 for this attempt). Saved
+   * ranges come first and the saved time is added, so the next save continues them (FR-032b).
+   */
   private merge(server: AttemptProgress) {
     const v = this.view;
+    this.partialRanges = [...(server.partialRanges ?? []), ...this.partialRanges].slice(0, MAX_RANGES);
+    this.savedTimeMs = Math.max(0, server.timeSpentMs ?? 0);
     const hadLocal = v.replaysFull + v.replaysPartial + v.submits > 0;
     const wasNone = v.status === 'none';
     this.set({
@@ -197,7 +214,7 @@ class AttemptStore {
       submits: v.submits,
       hintLevel: v.hintLevel,
       revealedWordIdx: [...v.revealedWordIdx],
-      timeSpentMs: Math.max(0, Date.now() - this.openedAt),
+      timeSpentMs: this.savedTimeMs + Math.max(0, Date.now() - this.openedAt),
     };
   }
 
@@ -272,12 +289,19 @@ class AttemptStore {
         params: { id },
         body: { outcome, firstSubmitText: this.firstSubmitText, finalProgress: this.progress() },
       });
-      this.set({ score: result.score ?? this.view.score, saveError: null });
+      this.setScore(result.score ?? this.view.score);
+      this.set({ saveError: null });
       if (result.lessonCompleted) this.deps.onLessonCompleted?.();
     } catch {
       this.pendingOutcome = outcome;
       this.set({ saveError: SAVE_RESULT_ERROR });
     }
+  }
+
+  private setScore(score: number | null) {
+    const changed = score !== this.view.score;
+    this.set({ score });
+    if (changed) this.deps.onScoreChange?.(this.deps.segment.id, score);
   }
 
   registerPlay(_kind: PlayKind) {
@@ -330,7 +354,8 @@ class AttemptStore {
       { outcome: 'completed', replays: v.replaysFull, revealedWords: v.revealedWordIdx.length },
       grading,
     );
-    this.set({ submits, status: 'completed', score });
+    this.set({ submits, status: 'completed' });
+    this.setScore(score);
     this.deps.onStatusChange(segment.id, 'completed');
     void this.finish('completed');
     return 'correct';
@@ -338,7 +363,8 @@ class AttemptStore {
 
   skip() {
     if (isDone(this.view.status)) return;
-    this.set({ status: 'skipped', score: 0 });
+    this.set({ status: 'skipped' });
+    this.setScore(0);
     this.deps.onStatusChange(this.deps.segment.id, 'skipped');
     void this.finish('skipped');
   }
@@ -350,6 +376,7 @@ class AttemptStore {
     this.creating = null;
     this.firstPlayed = false;
     this.partialRanges = [];
+    this.savedTimeMs = 0;
     this.firstSubmitText = null;
     this.dirty = false;
     this.closed = false;
@@ -364,9 +391,9 @@ class AttemptStore {
       submits: 0,
       hintLevel: 0,
       revealedWordIdx: [],
-      score: null,
       saveError: null,
     });
+    this.setScore(null);
     this.deps.onStatusChange(this.deps.segment.id, 'in_progress');
     void this.ensureAttempt();
   }
@@ -387,8 +414,8 @@ class AttemptStore {
 
 /** State and actions for the sentence being practised. Mount one per sentence (use a `key`). */
 export function useAttempt(options: UseAttemptOptions): UseAttemptResult {
-  const { status, initial, ...deps } = options;
-  const [store] = useState(() => new AttemptStore(deps, status, initial));
+  const { status, initial, initialScore, ...deps } = options;
+  const [store] = useState(() => new AttemptStore(deps, status, initial, initialScore ?? null));
   const view = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
 
   useLayoutEffect(() => {

@@ -60,6 +60,14 @@ function LessonLoader() {
     staleTime: Number.POSITIVE_INFINITY,
     gcTime: 0,
   });
+  /** Bumped after "restart lesson": the page starts again from the refetched lesson. */
+  const [pass, setPass] = useState(0);
+  const refetch = lesson.refetch;
+  const restartLesson = useCallback(async () => {
+    await api.post('/videos/{videoId}/restart', { params: { videoId } });
+    await refetch();
+    setPass((p) => p + 1);
+  }, [api, videoId, refetch]);
   const data = useMemo(
     () => (lesson.data ? toLessonData(lesson.data, videoId) : null),
     [lesson.data, videoId],
@@ -82,16 +90,21 @@ function LessonLoader() {
       </section>
     );
   }
-  return <LessonView key={videoId} data={data} />;
+  return <LessonView key={`${videoId}:${pass}`} data={data} onRestart={restartLesson} />;
 }
 
-function LessonView({ data }: { data: LessonData }) {
+const RESTART_ERROR = 'Không bắt đầu lại được bài học. Hãy thử lại.';
+
+function LessonView({ data, onRestart }: { data: LessonData; onRestart(): Promise<void> }) {
   const api = useApi();
   const queryClient = useQueryClient();
   const { videoId, segments } = data;
   const [currentIdx, setCurrentIdx] = useState(data.currentSegmentIdx);
   const [statuses, setStatuses] = useState<Record<string, SegmentStatus>>(data.statuses);
-  /** Bumped to start a sentence fresh (redo from the outline, restart lesson). */
+  const [scores, setScores] = useState<Record<string, number | null>>(data.scores);
+  const [restarting, setRestarting] = useState(false);
+  const [restartError, setRestartError] = useState<string | null>(null);
+  /** Bumped to start a sentence fresh (redo from the outline). */
   const [epochs, setEpochs] = useState<Record<string, number>>({});
   /** The open attempt of the lesson response is used only for the first sentence shown. */
   const [openAttemptUsed, setOpenAttemptUsed] = useState(false);
@@ -119,6 +132,10 @@ function LessonView({ data }: { data: LessonData }) {
 
   const onStatusChange = useCallback((segmentId: string, next: SegmentStatus) => {
     setStatuses((s) => ({ ...s, [segmentId]: next }));
+  }, []);
+
+  const onScoreChange = useCallback((segmentId: string, score: number | null) => {
+    setScores((s) => ({ ...s, [segmentId]: score }));
   }, []);
 
   const onSegmentUpdated = useCallback(
@@ -151,12 +168,19 @@ function LessonView({ data }: { data: LessonData }) {
     if (idx !== currentIdx) go(idx);
   };
 
+  /**
+   * Restart lesson (FR-032a): the api starts a new pass at sentence 1 and keeps every old
+   * attempt; on success the page is rebuilt from the refetched lesson.
+   */
   const restart = () => {
-    freshStart(segments.map((s) => s.id));
-    setLessonDone(false);
+    if (restarting) return;
     player.controller?.stop();
-    setCurrentIdx(0);
-    saveCurrent(0);
+    setRestarting(true);
+    setRestartError(null);
+    onRestart().catch(() => {
+      setRestartError(RESTART_ERROR);
+      setRestarting(false);
+    });
   };
 
   if (!segment) return null;
@@ -176,6 +200,11 @@ function LessonView({ data }: { data: LessonData }) {
           {progressError}
         </p>
       )}
+      {restartError && (
+        <p role="alert" className="alert-error">
+          {restartError}
+        </p>
+      )}
       {lessonDone && (
         <p role="status" className="alert-success">
           🎉 Bạn đã hoàn thành bài học này!
@@ -185,10 +214,12 @@ function LessonView({ data }: { data: LessonData }) {
         <Outline
           segments={segments}
           statuses={statuses}
+          scores={scores}
           currentIdx={currentIdx}
           onSelect={go}
           onRedo={redoAt}
           onRestart={restart}
+          restarting={restarting}
         />
         <div className={styles.practice}>
           <div className={styles.playerWrap}>
@@ -218,6 +249,7 @@ function LessonView({ data }: { data: LessonData }) {
             total={segments.length}
             initialStatus={status}
             initialAttempt={initialAttempt}
+            initialScore={scores[segment.id] ?? null}
             ensureSession={session.ensureSession}
             resetSession={session.resetSession}
             grading={data.grading}
@@ -234,6 +266,7 @@ function LessonView({ data }: { data: LessonData }) {
             onToggleVideo={() => setVideoHidden((v) => !v)}
             onStatusChange={onStatusChange}
             onLessonCompleted={() => setLessonDone(true)}
+            onScoreChange={onScoreChange}
             onGo={go}
             onSegmentUpdated={onSegmentUpdated}
           />
