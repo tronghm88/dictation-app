@@ -1,0 +1,493 @@
+// Practice state of the current sentence (T076, FR-032a, FR-032b, research R11).
+// - Counts replays (the first play is not counted, H-01), range replays and checks.
+// - Saves counts with PATCH /attempts/{id}: at most one call per 2 s, and at once on page hide.
+//   The typed text is never saved while practising (clarification Q3).
+// - Grades locally on Enter with @dictation/grading (FR-034), then finishes the attempt.
+// - Resumes the open attempt; redo starts a new attempt with counts at 0.
+// Hint level and revealed words are kept and sent as they are; the hint ladder (US3) adds the
+// rules that change them.
+import { useCallback, useEffect, useLayoutEffect, useState, useSyncExternalStore } from 'react';
+import { checkAnswer, normalizeTokens, sentenceScore } from '@dictation/grading';
+import type { GradingConfig } from '@dictation/grading';
+import { isApiError } from '../../api';
+import type { ApiClient, AttemptProgress, AttemptProgressUpdate, TimeRange } from '../../api';
+import { expectedText, isDone } from './lessonModel';
+import type { Segment, SegmentStatus } from './lessonModel';
+
+/** Minimum time between two progress saves (research R11). */
+export const SAVE_INTERVAL_MS = 2000;
+
+export const SAVE_PROGRESS_ERROR =
+  'Không lưu được tiến độ. Bạn vẫn có thể tiếp tục làm câu này; ứng dụng sẽ thử lưu lại.';
+export const SAVE_RESULT_ERROR = 'Không lưu được kết quả câu này. Hãy kiểm tra kết nối rồi thử lại.';
+
+/** Array limit of the PATCH /attempts body. */
+const MAX_RANGES = 500;
+
+type Outcome = 'completed' | 'skipped' | 'revealed';
+type HintLevel = 0 | 1 | 2 | 3 | 4;
+export type CheckOutcome = 'empty' | 'incorrect' | 'correct' | 'done';
+export type PlayKind = 'full' | 'slow';
+
+export interface AttemptView {
+  /** Loading the in-progress attempt of this sentence (resume). */
+  loading: boolean;
+  status: SegmentStatus;
+  replaysFull: number;
+  replaysPartial: number;
+  submits: number;
+  hintLevel: number;
+  revealedWordIdx: number[];
+  /** Local score at once, then the score computed by the api. */
+  score: number | null;
+  saveError: string | null;
+}
+
+export interface UseAttemptOptions {
+  api: ApiClient;
+  segment: Segment;
+  /** Latest status of the sentence when it was opened. */
+  status: SegmentStatus;
+  /** The open attempt from `GET /videos/{id}/lesson` when it belongs to this sentence. */
+  initial: AttemptProgress | null;
+  ensureSession(): Promise<string>;
+  /** Forgets an ended session, so the next attempt opens a new one. */
+  resetSession?(): void;
+  grading: GradingConfig;
+  onStatusChange(segmentId: string, status: SegmentStatus): void;
+  onLessonCompleted?(): void;
+}
+
+export interface UseAttemptResult extends AttemptView {
+  registerPlay(kind: PlayKind): void;
+  registerRangePlay(range: TimeRange): void;
+  check(text: string): CheckOutcome;
+  skip(): void;
+  redo(): void;
+  retrySave(): void;
+}
+
+type Deps = Omit<UseAttemptOptions, 'status' | 'initial'>;
+
+const clampLevel = (n: number): HintLevel => Math.min(4, Math.max(0, Math.trunc(n))) as HintLevel;
+
+/** Holds the attempt outside React so timers and network calls always see the latest values. */
+class AttemptStore {
+  private view: AttemptView;
+  private readonly listeners = new Set<() => void>();
+  private attemptId: string | null = null;
+  private creating: Promise<string | null> | null = null;
+  private firstPlayed: boolean;
+  private partialRanges: TimeRange[] = [];
+  private firstSubmitText: string | null = null;
+  private dirty = false;
+  private lastSentAt = Number.NEGATIVE_INFINITY;
+  private timer: ReturnType<typeof setTimeout> | null = null;
+  /** No more progress saves: the attempt is finished here or on another device. */
+  private closed = false;
+  private pendingOutcome: Outcome | null = null;
+  private openedAt = Date.now();
+
+  constructor(
+    public deps: Deps,
+    status: SegmentStatus,
+    initial: AttemptProgress | null,
+  ) {
+    const resume = initial?.id && initial.status === 'in_progress' && initial.segmentId === deps.segment.id;
+    this.view = {
+      loading: !resume && status === 'in_progress',
+      status: resume ? 'in_progress' : status,
+      replaysFull: resume ? (initial.replaysFull ?? 0) : 0,
+      replaysPartial: resume ? (initial.replaysPartial ?? 0) : 0,
+      submits: resume ? (initial.submits ?? 0) : 0,
+      hintLevel: resume ? clampLevel(initial.hintLevel ?? 0) : 0,
+      revealedWordIdx: resume ? [...(initial.revealedWordIdx ?? [])] : [],
+      score: null,
+      saveError: null,
+    };
+    if (resume) this.attemptId = initial.id ?? null;
+    // A resumed sentence was already heard, so its next play is a replay.
+    this.firstPlayed = status === 'in_progress' || Boolean(resume);
+  }
+
+  setDeps(deps: Deps) {
+    this.deps = deps;
+  }
+
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  };
+
+  getSnapshot = () => this.view;
+
+  private set(patch: Partial<AttemptView>) {
+    this.view = { ...this.view, ...patch };
+    for (const l of this.listeners) l();
+  }
+
+  /** Starts loading the in-progress attempt (resume on another device or sentence). */
+  start() {
+    if (this.view.loading) void this.ensureAttempt();
+  }
+
+  private ensureAttempt(): Promise<string | null> {
+    if (this.attemptId) return Promise.resolve(this.attemptId);
+    this.creating ??= (async () => {
+      try {
+        const { api, segment, ensureSession, resetSession } = this.deps;
+        const create = async () =>
+          api.postWithStatus('/attempts', {
+            body: { sessionId: await ensureSession(), segmentId: segment.id },
+          });
+        let response;
+        try {
+          response = await create();
+        } catch (err) {
+          // 409 session_ended: the session was closed (page hide, other tab); open a new one once.
+          if (!(isApiError(err) && err.status === 409 && resetSession)) throw err;
+          resetSession();
+          response = await create();
+        }
+        const { body } = response;
+        if (!body.id) throw new Error('Attempt without id');
+        this.attemptId = body.id;
+        this.merge(body);
+        return body.id;
+      } catch {
+        this.set({ loading: false, saveError: SAVE_PROGRESS_ERROR });
+        return null;
+      } finally {
+        this.creating = null;
+      }
+    })();
+    return this.creating;
+  }
+
+  /** Adds the server counts to the local ones (local counts started at 0 for this attempt). */
+  private merge(server: AttemptProgress) {
+    const v = this.view;
+    const hadLocal = v.replaysFull + v.replaysPartial + v.submits > 0;
+    const wasNone = v.status === 'none';
+    this.set({
+      loading: false,
+      status: isDone(v.status) ? v.status : 'in_progress',
+      replaysFull: v.replaysFull + (server.replaysFull ?? 0),
+      replaysPartial: v.replaysPartial + (server.replaysPartial ?? 0),
+      submits: v.submits + (server.submits ?? 0),
+      hintLevel: Math.max(v.hintLevel, clampLevel(server.hintLevel ?? 0)),
+      revealedWordIdx: [...new Set([...(server.revealedWordIdx ?? []), ...v.revealedWordIdx])],
+      saveError: v.saveError === SAVE_PROGRESS_ERROR ? null : v.saveError,
+    });
+    if (wasNone) this.deps.onStatusChange(this.deps.segment.id, 'in_progress');
+    if (hadLocal && !this.closed) {
+      this.dirty = true;
+      this.schedule();
+    }
+  }
+
+  private progress(): Required<Omit<AttemptProgressUpdate, 'hintsUsed'>> {
+    const v = this.view;
+    return {
+      replaysFull: v.replaysFull,
+      replaysPartial: v.replaysPartial,
+      partialRanges: [...this.partialRanges],
+      submits: v.submits,
+      hintLevel: v.hintLevel,
+      revealedWordIdx: [...v.revealedWordIdx],
+      timeSpentMs: Math.max(0, Date.now() - this.openedAt),
+    };
+  }
+
+  /** The first interaction makes a new sentence "in progress" at once (outline status). */
+  private touch() {
+    if (this.view.status !== 'none') return;
+    this.set({ status: 'in_progress' });
+    this.deps.onStatusChange(this.deps.segment.id, 'in_progress');
+  }
+
+  private markDirty() {
+    this.touch();
+    if (this.closed) return;
+    this.dirty = true;
+    if (this.attemptId) this.schedule();
+    else void this.ensureAttempt();
+  }
+
+  private schedule() {
+    if (this.timer !== null) return;
+    const delay = Math.max(0, this.lastSentAt + SAVE_INTERVAL_MS - Date.now());
+    this.timer = setTimeout(() => {
+      this.timer = null;
+      void this.flush(false);
+    }, delay);
+  }
+
+  private clearTimer() {
+    if (this.timer !== null) clearTimeout(this.timer);
+    this.timer = null;
+  }
+
+  /** Sends the counts now when something changed. `keepalive` is used on page hide. */
+  async flush(keepalive: boolean) {
+    this.clearTimer();
+    const id = this.attemptId;
+    if (!this.dirty || this.closed || !id) return;
+    this.dirty = false;
+    this.lastSentAt = Date.now();
+    try {
+      await this.deps.api.patch('/attempts/{id}', { params: { id }, body: this.progress(), keepalive });
+      if (this.view.saveError === SAVE_PROGRESS_ERROR) this.set({ saveError: null });
+    } catch (err) {
+      if (isApiError(err) && err.status === 409) {
+        // Finished on another device: nothing more to save for this attempt.
+        this.closed = true;
+        return;
+      }
+      this.dirty = true;
+      this.set({ saveError: SAVE_PROGRESS_ERROR });
+      if (!keepalive) this.schedule();
+    }
+  }
+
+  /** Stops the timer and saves pending counts (sentence change, page hide, unmount). */
+  detach() {
+    void this.flush(true);
+  }
+
+  private async finish(outcome: Outcome) {
+    this.closed = true;
+    this.clearTimer();
+    this.pendingOutcome = null;
+    const id = await this.ensureAttempt();
+    if (!id) {
+      this.pendingOutcome = outcome;
+      this.set({ saveError: SAVE_RESULT_ERROR });
+      return;
+    }
+    try {
+      const result = await this.deps.api.post('/attempts/{id}/finish', {
+        params: { id },
+        body: { outcome, firstSubmitText: this.firstSubmitText, finalProgress: this.progress() },
+      });
+      this.set({ score: result.score ?? this.view.score, saveError: null });
+      if (result.lessonCompleted) this.deps.onLessonCompleted?.();
+    } catch {
+      this.pendingOutcome = outcome;
+      this.set({ saveError: SAVE_RESULT_ERROR });
+    }
+  }
+
+  registerPlay(_kind: PlayKind) {
+    if (isDone(this.view.status)) return; // listening again to a finished sentence
+    if (!this.firstPlayed) {
+      this.firstPlayed = true;
+      this.touch();
+      void this.ensureAttempt();
+      return;
+    }
+    this.set({ replaysFull: this.view.replaysFull + 1 });
+    this.markDirty();
+  }
+
+  registerRangePlay(range: TimeRange) {
+    if (isDone(this.view.status)) return;
+    if (!this.firstPlayed) {
+      this.firstPlayed = true;
+      this.touch();
+      void this.ensureAttempt();
+      return;
+    }
+    // The api accepts at most 500 ranges; later ones are counted but not listed.
+    if (this.partialRanges.length < MAX_RANGES)
+      this.partialRanges.push({ fromS: range.fromS, toS: range.toS });
+    this.set({ replaysPartial: this.view.replaysPartial + 1 });
+    this.markDirty();
+  }
+
+  check(text: string): CheckOutcome {
+    const v = this.view;
+    if (isDone(v.status)) return 'done';
+    if (normalizeTokens(text).length === 0) return 'empty';
+    this.firstSubmitText ??= text;
+    const { segment, grading } = this.deps;
+    const result = checkAnswer({
+      expected: expectedText(segment),
+      typed: text,
+      hintLevel: clampLevel(v.hintLevel),
+      revealedWordIdx: v.revealedWordIdx,
+      config: grading,
+    });
+    const submits = v.submits + 1;
+    if (!result.isExactMatch) {
+      this.set({ submits });
+      this.markDirty();
+      return 'incorrect';
+    }
+    const score = sentenceScore(
+      { outcome: 'completed', replays: v.replaysFull, revealedWords: v.revealedWordIdx.length },
+      grading,
+    );
+    this.set({ submits, status: 'completed', score });
+    this.deps.onStatusChange(segment.id, 'completed');
+    void this.finish('completed');
+    return 'correct';
+  }
+
+  skip() {
+    if (isDone(this.view.status)) return;
+    this.set({ status: 'skipped', score: 0 });
+    this.deps.onStatusChange(this.deps.segment.id, 'skipped');
+    void this.finish('skipped');
+  }
+
+  redo() {
+    if (!isDone(this.view.status)) return;
+    this.clearTimer();
+    this.attemptId = null;
+    this.creating = null;
+    this.firstPlayed = false;
+    this.partialRanges = [];
+    this.firstSubmitText = null;
+    this.dirty = false;
+    this.closed = false;
+    this.pendingOutcome = null;
+    this.lastSentAt = Number.NEGATIVE_INFINITY;
+    this.openedAt = Date.now();
+    this.set({
+      loading: false,
+      status: 'in_progress',
+      replaysFull: 0,
+      replaysPartial: 0,
+      submits: 0,
+      hintLevel: 0,
+      revealedWordIdx: [],
+      score: null,
+      saveError: null,
+    });
+    this.deps.onStatusChange(this.deps.segment.id, 'in_progress');
+    void this.ensureAttempt();
+  }
+
+  retrySave() {
+    if (this.pendingOutcome) {
+      void this.finish(this.pendingOutcome);
+      return;
+    }
+    if (!this.attemptId) {
+      void this.ensureAttempt();
+      return;
+    }
+    this.dirty = true;
+    void this.flush(false);
+  }
+}
+
+/** State and actions for the sentence being practised. Mount one per sentence (use a `key`). */
+export function useAttempt(options: UseAttemptOptions): UseAttemptResult {
+  const { status, initial, ...deps } = options;
+  const [store] = useState(() => new AttemptStore(deps, status, initial));
+  const view = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
+
+  useLayoutEffect(() => {
+    store.setDeps(deps);
+  });
+
+  useEffect(() => {
+    store.start();
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') store.detach();
+    };
+    const onPageHide = () => store.detach();
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pagehide', onPageHide);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pagehide', onPageHide);
+      store.detach();
+    };
+  }, [store]);
+
+  return {
+    ...view,
+    registerPlay: useCallback((kind: PlayKind) => store.registerPlay(kind), [store]),
+    registerRangePlay: useCallback((range: TimeRange) => store.registerRangePlay(range), [store]),
+    check: useCallback((text: string) => store.check(text), [store]),
+    skip: useCallback(() => store.skip(), [store]),
+    redo: useCallback(() => store.redo(), [store]),
+    retrySave: useCallback(() => store.retrySave(), [store]),
+  };
+}
+
+class SessionStore {
+  private current: Promise<string> | null = null;
+
+  constructor(
+    private readonly api: ApiClient,
+    private readonly videoId: string,
+  ) {}
+
+  ensure = (): Promise<string> => {
+    this.current ??= this.api.post('/sessions', { body: { videoId: this.videoId } }).then((r) => {
+      if (!r.id) throw new Error('Session without id');
+      return r.id;
+    });
+    const pending = this.current;
+    pending.catch(() => {
+      if (this.current === pending) this.current = null;
+    });
+    return pending;
+  };
+
+  /** Forgets the current session without ending it (it is already ended on the server). */
+  reset = () => {
+    this.current = null;
+  };
+
+  end() {
+    const pending = this.current;
+    this.current = null;
+    pending
+      ?.then((id) => this.api.post('/sessions/{id}/end', { params: { id }, keepalive: true }))
+      .catch(() => {
+        // The server closes stale sessions; nothing to show here.
+      });
+  }
+}
+
+/**
+ * One practice session per open lesson, created on the first attempt and ended on page hide or
+ * when the lesson closes. A later attempt opens a new session (for example after bfcache).
+ */
+export function useLessonSession(
+  api: ApiClient,
+  videoId: string,
+): { ensureSession(): Promise<string>; resetSession(): void } {
+  const [store] = useState(() => new SessionStore(api, videoId));
+  useEffect(() => {
+    const onPageHide = () => store.end();
+    window.addEventListener('pagehide', onPageHide);
+    return () => {
+      window.removeEventListener('pagehide', onPageHide);
+      store.end();
+    };
+  }, [store]);
+  return { ensureSession: store.ensure, resetSession: store.reset };
+}
+
+/** Saves the current sentence of the lesson (F-18, last write wins across devices). */
+export function useLessonProgress(api: ApiClient, videoId: string) {
+  const [error, setError] = useState<string | null>(null);
+  const save = useCallback(
+    (currentSegmentIdx: number) => {
+      api
+        .put('/progress/{videoId}', { params: { videoId }, body: { currentSegmentIdx } })
+        .then(() => setError(null))
+        .catch(() => setError('Không lưu được vị trí câu đang học.'));
+    },
+    [api, videoId],
+  );
+  return { saveCurrent: save, progressError: error };
+}

@@ -50,9 +50,17 @@ export type RequestOptions<O> = ([RequestBody<O>] extends [never]
   ([PathParams<O>] extends [never] ? { params?: never } : { params: PathParams<O> }) &
   ([QueryParams<O>] extends [never] ? { query?: never } : { query?: QueryParams<O> }) & {
     signal?: AbortSignal;
+    /** Lets the request outlive the page (for saves on page hide). */
+    keepalive?: boolean;
   };
 
 export type Problem = components['schemas']['Problem'];
 export type Device = components['schemas']['Device'];
 export type Video = components['schemas']['Video'];
 export type AccessToken = components['schemas']['AccessToken'];
+export type Lesson = components['schemas']['Lesson'];
+export type LessonSegment = components['schemas']['LessonSegment'];
+export type AttemptProgress = components['schemas']['AttemptProgress'];
+export type AttemptProgressUpdate = components['schemas']['AttemptProgressUpdate'];
+export type AttemptResult = components['schemas']['AttemptResult'];
+export type TimeRange = components['schemas']['TimeRange'];

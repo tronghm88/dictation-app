@@ -1,0 +1,363 @@
+import { act, renderHook } from '@testing-library/react';
+import { defaultGradingConfig } from '@dictation/grading';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createApiClient } from '../../api';
+import type { AttemptProgress } from '../../api';
+import { json, mockBackend, noContent, problem } from '../../test/renderApp';
+import type { Segment, SegmentStatus } from './lessonModel';
+import { SAVE_INTERVAL_MS, useAttempt, useLessonSession } from './useAttempt';
+
+const segment: Segment = {
+  id: 'seg-1',
+  idx: 0,
+  start: 1,
+  end: 2.5,
+  text: 'I am 20.',
+  editedText: null,
+  translationVi: 'Tôi 20 tuổi.',
+  lowConfidenceWordIdx: [],
+  properNouns: [],
+};
+
+const attempt = (over: Partial<AttemptProgress> = {}): AttemptProgress => ({
+  id: 'att-1',
+  segmentId: 'seg-1',
+  status: 'in_progress',
+  replaysFull: 0,
+  replaysPartial: 0,
+  submits: 0,
+  hintLevel: 0,
+  revealedWordIdx: [],
+  ...over,
+});
+
+type Fetch = ReturnType<typeof mockBackend>;
+
+const calls = (fetch: Fetch, method: string, path: string) =>
+  fetch.mock.calls.filter(([u, init]) => init.method === method && u.replace(/^\/api/, '') === path);
+const bodyOf = (call: [string, RequestInit] | undefined) =>
+  JSON.parse(String(call?.[1].body)) as Record<string, unknown>;
+
+/** Lets pending promises and timers run. */
+const settle = (ms = 0) => act(() => vi.advanceTimersByTimeAsync(ms));
+
+function setup(
+  routes: Parameters<typeof mockBackend>[0],
+  opts: { status?: SegmentStatus; initial?: AttemptProgress | null; seg?: Segment } = {},
+) {
+  const fetch = mockBackend({
+    'POST /sessions': [json(201, { id: 'ses-1' })],
+    'POST /attempts': [json(201, attempt())],
+    'PATCH /attempts/att-1': [noContent()],
+    'POST /attempts/att-1/finish': [json(200, { score: 97, firstSubmitAccuracy: 1, lessonCompleted: false })],
+    ...routes,
+  });
+  const api = createApiClient({ fetch });
+  api.setAccessToken('tok');
+  const onStatusChange = vi.fn();
+  const onLessonCompleted = vi.fn();
+  const hook = renderHook(
+    ({ seg }) => {
+      const session = useLessonSession(api, 'vid-1');
+      return useAttempt({
+        api,
+        segment: seg,
+        status: opts.status ?? 'none',
+        initial: opts.initial ?? null,
+        ensureSession: session.ensureSession,
+        resetSession: session.resetSession,
+        grading: defaultGradingConfig,
+        onStatusChange,
+        onLessonCompleted,
+      });
+    },
+    { initialProps: { seg: opts.seg ?? segment } },
+  );
+  return { fetch, hook, onStatusChange, onLessonCompleted };
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe('useAttempt — replays (H-01, FR-032b)', () => {
+  it('does not count the first play, counts each later replay, and creates the attempt lazily', async () => {
+    const { fetch, hook, onStatusChange } = setup({});
+    expect(fetch).not.toHaveBeenCalled();
+
+    act(() => hook.result.current.registerPlay('full'));
+    await settle();
+    expect(hook.result.current.replaysFull).toBe(0);
+    expect(calls(fetch, 'POST', '/sessions')).toHaveLength(1);
+    expect(bodyOf(calls(fetch, 'POST', '/attempts')[0])).toEqual({ sessionId: 'ses-1', segmentId: 'seg-1' });
+    expect(onStatusChange).toHaveBeenCalledWith('seg-1', 'in_progress');
+
+    act(() => hook.result.current.registerPlay('full'));
+    act(() => hook.result.current.registerPlay('slow'));
+    expect(hook.result.current.replaysFull).toBe(2);
+  });
+
+  it('counts range replays separately with their time ranges', async () => {
+    const { fetch, hook } = setup({});
+    act(() => hook.result.current.registerPlay('full'));
+    await settle();
+    act(() => hook.result.current.registerRangePlay({ fromS: 1.2, toS: 2 }));
+    await settle(SAVE_INTERVAL_MS);
+    expect(hook.result.current.replaysPartial).toBe(1);
+    expect(hook.result.current.replaysFull).toBe(0);
+    const last = bodyOf(calls(fetch, 'PATCH', '/attempts/att-1').at(-1));
+    expect(last).toMatchObject({ replaysPartial: 1, partialRanges: [{ fromS: 1.2, toS: 2 }] });
+  });
+});
+
+describe('useAttempt — saving (R11, clarification Q3)', () => {
+  it('sends at most one PATCH per 2 s, with counts only and never the typed text', async () => {
+    const { fetch, hook } = setup({});
+    act(() => hook.result.current.registerPlay('full'));
+    await settle();
+    act(() => hook.result.current.registerPlay('full'));
+    await settle();
+    act(() => hook.result.current.registerPlay('full'));
+    act(() => {
+      hook.result.current.check('a secret answer');
+    });
+    await settle();
+    const patches = () => calls(fetch, 'PATCH', '/attempts/att-1');
+    expect(patches().length).toBeLessThanOrEqual(1);
+
+    await settle(SAVE_INTERVAL_MS);
+    const last = bodyOf(patches().at(-1));
+    expect(last).toMatchObject({ replaysFull: 2, submits: 1, hintLevel: 0, revealedWordIdx: [] });
+    expect(Object.keys(last).sort()).toEqual(
+      [
+        'hintLevel',
+        'partialRanges',
+        'replaysFull',
+        'replaysPartial',
+        'revealedWordIdx',
+        'submits',
+        'timeSpentMs',
+      ].sort(),
+    );
+    expect(JSON.stringify(fetch.mock.calls)).not.toContain('secret');
+  });
+
+  it('saves at once with keepalive when the page is hidden', async () => {
+    const { fetch, hook } = setup({});
+    act(() => hook.result.current.registerPlay('full'));
+    await settle(SAVE_INTERVAL_MS * 2);
+    act(() => hook.result.current.registerPlay('full'));
+    act(() => hook.result.current.registerPlay('full'));
+    const before = calls(fetch, 'PATCH', '/attempts/att-1').length;
+
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await settle();
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+
+    const patches = calls(fetch, 'PATCH', '/attempts/att-1');
+    expect(patches.length).toBe(before + 1);
+    expect(patches.at(-1)?.[1].keepalive).toBe(true);
+    expect(bodyOf(patches.at(-1))).toMatchObject({ replaysFull: 2 });
+  });
+
+  it('shows a message when progress cannot be saved, and keeps working', async () => {
+    const { hook } = setup({ 'PATCH /attempts/att-1': [problem(500, 'Down')] });
+    act(() => hook.result.current.registerPlay('full'));
+    await settle();
+    act(() => hook.result.current.registerPlay('full'));
+    await settle(SAVE_INTERVAL_MS);
+    expect(hook.result.current.saveError).toMatch(/Không lưu được tiến độ/);
+    expect(hook.result.current.replaysFull).toBe(1);
+  });
+});
+
+describe('useAttempt — sessions', () => {
+  it('opens a new session once when the api says the session has ended (409)', async () => {
+    const { fetch, hook } = setup({
+      'POST /sessions': [json(201, { id: 'ses-1' }), json(201, { id: 'ses-2' })],
+      'POST /attempts': [problem(409, 'session_ended'), json(201, attempt())],
+    });
+    act(() => hook.result.current.registerPlay('full'));
+    await settle();
+    const posts = calls(fetch, 'POST', '/attempts');
+    expect(posts).toHaveLength(2);
+    expect(bodyOf(posts[1])).toMatchObject({ sessionId: 'ses-2' });
+    expect(hook.result.current.saveError).toBeNull();
+  });
+});
+
+describe('useAttempt — resume (FR-032b)', () => {
+  it('restores counts from the open attempt of the lesson; the next play is a replay', async () => {
+    const { fetch, hook } = setup(
+      {},
+      { status: 'in_progress', initial: attempt({ replaysFull: 9, submits: 2 }) },
+    );
+    expect(hook.result.current.loading).toBe(false);
+    expect(hook.result.current.replaysFull).toBe(9);
+    expect(hook.result.current.submits).toBe(2);
+    act(() => hook.result.current.registerPlay('full'));
+    expect(hook.result.current.replaysFull).toBe(10);
+    await settle(SAVE_INTERVAL_MS);
+    expect(calls(fetch, 'POST', '/attempts')).toHaveLength(0);
+    expect(bodyOf(calls(fetch, 'PATCH', '/attempts/att-1').at(-1))).toMatchObject({ replaysFull: 10 });
+  });
+
+  it('loads the in-progress attempt of another sentence with POST /attempts (200)', async () => {
+    const { hook } = setup(
+      { 'POST /attempts': [json(200, attempt({ replaysFull: 4, submits: 1, hintLevel: 0 }))] },
+      { status: 'in_progress' },
+    );
+    expect(hook.result.current.loading).toBe(true);
+    await settle();
+    expect(hook.result.current.loading).toBe(false);
+    expect(hook.result.current.replaysFull).toBe(4);
+    expect(hook.result.current.submits).toBe(1);
+  });
+});
+
+describe('useAttempt — check, finish, skip, redo (FR-028, FR-029, FR-032a)', () => {
+  it('ignores an empty answer', () => {
+    const { hook } = setup({});
+    let outcome = '';
+    act(() => {
+      outcome = hook.result.current.check('  ,. ');
+    });
+    expect(outcome).toBe('empty');
+    expect(hook.result.current.submits).toBe(0);
+  });
+
+  it('marks a wrong answer incorrect and counts the check', async () => {
+    const { hook } = setup({});
+    let outcome = '';
+    act(() => {
+      outcome = hook.result.current.check('I am 21');
+    });
+    expect(outcome).toBe('incorrect');
+    expect(hook.result.current.submits).toBe(1);
+    expect(hook.result.current.status).toBe('in_progress');
+    await settle();
+  });
+
+  it('completes on a normalised match and finishes with the first check text', async () => {
+    const { fetch, hook, onStatusChange } = setup({});
+    act(() => hook.result.current.registerPlay('full'));
+    await settle();
+    act(() => hook.result.current.registerPlay('full'));
+    act(() => {
+      hook.result.current.check('I am 21');
+    });
+    let outcome = '';
+    act(() => {
+      outcome = hook.result.current.check("I'm twenty");
+    });
+    expect(outcome).toBe('correct');
+    expect(hook.result.current.status).toBe('completed');
+    // Local score at once (FR-034): 100 − 3 × 1 replay.
+    expect(hook.result.current.score).toBe(97);
+    await settle();
+    const finish = calls(fetch, 'POST', '/attempts/att-1/finish');
+    expect(finish).toHaveLength(1);
+    expect(bodyOf(finish[0])).toMatchObject({
+      outcome: 'completed',
+      firstSubmitText: 'I am 21',
+      finalProgress: { replaysFull: 1, submits: 2 },
+    });
+    expect(onStatusChange).toHaveBeenLastCalledWith('seg-1', 'completed');
+    // No PATCH after finishing.
+    const patchesAfter = calls(fetch, 'PATCH', '/attempts/att-1').length;
+    await settle(SAVE_INTERVAL_MS * 2);
+    expect(calls(fetch, 'PATCH', '/attempts/att-1')).toHaveLength(patchesAfter);
+  });
+
+  it('uses the corrected answer when there is one (F-16)', () => {
+    const { hook } = setup({}, { seg: { ...segment, editedText: 'She sells shells on the shore.' } });
+    let outcome = '';
+    act(() => {
+      outcome = hook.result.current.check('she sells shells on the shore');
+    });
+    expect(outcome).toBe('correct');
+  });
+
+  it('skips with score 0', async () => {
+    const { fetch, hook, onStatusChange } = setup({
+      'POST /attempts/att-1/finish': [
+        json(200, { score: 0, firstSubmitAccuracy: null, lessonCompleted: true }),
+      ],
+    });
+    act(() => hook.result.current.skip());
+    expect(hook.result.current.status).toBe('skipped');
+    expect(hook.result.current.score).toBe(0);
+    await settle();
+    expect(bodyOf(calls(fetch, 'POST', '/attempts/att-1/finish')[0])).toMatchObject({
+      outcome: 'skipped',
+      firstSubmitText: null,
+    });
+    expect(onStatusChange).toHaveBeenLastCalledWith('seg-1', 'skipped');
+  });
+
+  it('reports a lesson completed by the server', async () => {
+    const { hook, onLessonCompleted } = setup({
+      'POST /attempts/att-1/finish': [
+        json(200, { score: 0, firstSubmitAccuracy: null, lessonCompleted: true }),
+      ],
+    });
+    act(() => hook.result.current.skip());
+    await settle();
+    expect(onLessonCompleted).toHaveBeenCalledOnce();
+  });
+
+  it('keeps the result and offers a retry when finishing fails', async () => {
+    const { fetch, hook } = setup({
+      'POST /attempts/att-1/finish': [
+        problem(503, 'Down'),
+        json(200, { score: 100, lessonCompleted: false }),
+      ],
+    });
+    act(() => {
+      hook.result.current.check('I am twenty');
+    });
+    await settle();
+    expect(hook.result.current.status).toBe('completed');
+    expect(hook.result.current.saveError).toMatch(/Không lưu được kết quả/);
+    act(() => hook.result.current.retrySave());
+    await settle();
+    expect(hook.result.current.saveError).toBeNull();
+    expect(calls(fetch, 'POST', '/attempts/att-1/finish')).toHaveLength(2);
+  });
+
+  it('redo starts a new attempt with counts at 0 (FR-032a)', async () => {
+    const { fetch, hook, onStatusChange } = setup(
+      {
+        'POST /attempts': [json(201, attempt({ id: 'att-2' }))],
+        'PATCH /attempts/att-2': [noContent()],
+      },
+      { status: 'completed' },
+    );
+    expect(hook.result.current.status).toBe('completed');
+    act(() => hook.result.current.redo());
+    await settle();
+    expect(hook.result.current.status).toBe('in_progress');
+    expect(hook.result.current.replaysFull).toBe(0);
+    expect(calls(fetch, 'POST', '/attempts')).toHaveLength(1);
+    expect(onStatusChange).toHaveBeenLastCalledWith('seg-1', 'in_progress');
+    // The first play of the new attempt is not counted.
+    act(() => hook.result.current.registerPlay('full'));
+    expect(hook.result.current.replaysFull).toBe(0);
+  });
+
+  it('only listens (no attempt) when a finished sentence is played', async () => {
+    const { fetch, hook } = setup({}, { status: 'completed' });
+    act(() => hook.result.current.registerPlay('full'));
+    act(() => hook.result.current.registerPlay('full'));
+    await settle(SAVE_INTERVAL_MS);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(hook.result.current.replaysFull).toBe(0);
+  });
+});

@@ -61,6 +61,7 @@ interface RawOptions {
   params?: Record<string, string | number>;
   query?: Record<string, string | number | boolean | undefined | null>;
   signal?: AbortSignal;
+  keepalive?: boolean;
 }
 
 function buildUrl(baseUrl: string, path: string, opts: RawOptions): string {
@@ -106,6 +107,7 @@ export function createApiClient(config: ApiClientConfig = {}): ApiClient {
       credentials: 'include',
       body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
       signal: opts.signal,
+      keepalive: opts.keepalive,
     });
   }
 

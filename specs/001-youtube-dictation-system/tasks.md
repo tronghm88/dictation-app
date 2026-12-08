@@ -153,8 +153,8 @@ opening a lesson on a phone shows the desktop-only message (V13 part).
 - [X] T061 [P] [US2] Write failing integration tests for `GET /videos/{id}/lesson` (no word timings in response, vocab filtered after correction, 409 when not ready, other user → 404) in `apps/api/test/integration/lesson.spec.ts`
 - [X] T062 [P] [US2] Write failing integration tests for sessions and attempts: create returns existing in-progress attempt (FR-032b), PATCH saves counts/hint level/revealed words and rejects any text field, finish recomputes score with `@dictation/grading`, redo creates a new attempt and keeps old ones (FR-032a), `PUT /progress/{videoId}` last-write-wins, in `apps/api/test/integration/practice.spec.ts`
 - [X] T063 [P] [US2] Write failing integration tests for `PATCH /segments/{id}` (any word count, `null` clears, only own copy) and `POST /segments/{id}/report` in `apps/api/test/integration/segments.spec.ts`
-- [ ] T064 [P] [US2] Write failing Vitest tests for the player controller (sentence play with pad, stop at `end + pad`, time-range clamp to sentence and minimum length, speed options = intersection with available rates) using a fake IFrame player in `apps/web/src/player/player-controller.test.ts`
-- [ ] T065 [P] [US2] Write failing Playwright e2e test (stubbed YouTube player): open lesson, play, type "I'm twenty", Enter → correct, translation shown; skip; correct answer to 6 words; reload in a new context → same sentence, counts restored, empty input; phone viewport → desktop-only message, in `apps/web/tests/e2e/dictation.spec.ts`
+- [X] T064 [P] [US2] Write failing Vitest tests for the player controller (sentence play with pad, stop at `end + pad`, time-range clamp to sentence and minimum length, speed options = intersection with available rates) using a fake IFrame player in `apps/web/src/player/player-controller.test.ts`
+- [X] T065 [P] [US2] Write failing Playwright e2e test (stubbed YouTube player): open lesson, play, type "I'm twenty", Enter → correct, translation shown; skip; correct answer to 6 words; reload in a new context → same sentence, counts restored, empty input; phone viewport → desktop-only message, in `apps/web/tests/e2e/dictation.spec.ts`
 
 ### Implementation for User Story 2
 
@@ -165,13 +165,13 @@ opening a lesson on a phone shows the desktop-only message (V13 part).
 - [X] T070 [US2] Implement `GET /videos/{id}/lesson` (segments without word timings, effective config, progress with open attempt, segment statuses, vocab filtered by `vocabStillMatches`, gzip) in `apps/api/src/lessons/`
 - [X] T071 [US2] Implement `POST /sessions`, `POST /sessions/{id}/end`, `POST /attempts`, `PATCH /attempts/{id}`, `POST /attempts/{id}/finish` (score via `@dictation/grading`, typed text used once and not stored), `PUT /progress/{videoId}` in `apps/api/src/practice/`
 - [X] T072 [US2] Implement `PATCH /segments/{id}` and `POST /segments/{id}/report` (stored in `segment_reports`, data-model.md §2) in `apps/api/src/lessons/segments.controller.ts`
-- [ ] T073 [P] [US2] Implement the YouTube IFrame wrapper and player controller (rAF stop loop, pad from config, `cc_load_policy=0`, speed options, time-range replay) in `apps/web/src/player/`
-- [ ] T074 [P] [US2] Implement the sentence time bar with two draggable handles (no words, no word count) in `apps/web/src/features/lesson/TimeBar.tsx`
-- [ ] T075 [US2] Implement the lesson page layout: player with caption cover band and "hide video" toggle, time bar, free-typing input (Enter checks, Shift+Enter new line), result area, translation and low-confidence words after completion, skip/report/correct actions, in `apps/web/src/features/lesson/LessonPage.tsx`
-- [ ] T076 [US2] Implement attempt state hook: counts replays (first play not counted), debounced PATCH (≤ 1 per 2 s and on page hide), finish, resume from open attempt, redo, current-sentence progress, in `apps/web/src/features/lesson/useAttempt.ts`
-- [ ] T077 [P] [US2] Implement keyboard shortcuts (replay sentence, replay range, previous/next, check) with an on-screen help panel in `apps/web/src/features/lesson/shortcuts.ts`
-- [ ] T078 [P] [US2] Implement `useIsDictationCapable()` (viewport width + pointer type) and the "use a computer" screen in `apps/web/src/features/lesson/DesktopOnly.tsx`
-- [ ] T079 [US2] Implement lesson outline (sentence list with statuses, restart lesson, redo sentence) in `apps/web/src/features/lesson/Outline.tsx`
+- [X] T073 [P] [US2] Implement the YouTube IFrame wrapper and player controller (rAF stop loop, pad from config, `cc_load_policy=0`, speed options, time-range replay) in `apps/web/src/player/`
+- [X] T074 [P] [US2] Implement the sentence time bar with two draggable handles (no words, no word count) in `apps/web/src/features/lesson/TimeBar.tsx`
+- [X] T075 [US2] Implement the lesson page layout: player with caption cover band and "hide video" toggle, time bar, free-typing input (Enter checks, Shift+Enter new line), result area, translation and low-confidence words after completion, skip/report/correct actions, in `apps/web/src/features/lesson/LessonPage.tsx`
+- [X] T076 [US2] Implement attempt state hook: counts replays (first play not counted), debounced PATCH (≤ 1 per 2 s and on page hide), finish, resume from open attempt, redo, current-sentence progress, in `apps/web/src/features/lesson/useAttempt.ts`
+- [X] T077 [P] [US2] Implement keyboard shortcuts (replay sentence, replay range, previous/next, check) with an on-screen help panel in `apps/web/src/features/lesson/shortcuts.ts`
+- [X] T078 [P] [US2] Implement `useIsDictationCapable()` (viewport width + pointer type) and the "use a computer" screen in `apps/web/src/features/lesson/DesktopOnly.tsx`
+- [X] T079 [US2] Implement lesson outline (sentence list with statuses, restart lesson, redo sentence) in `apps/web/src/features/lesson/Outline.tsx`
 
 **Checkpoint**: a learner can practise a ready lesson on desktop end to end with grading at level 0; US1 + US2 = minimum usable product.
 

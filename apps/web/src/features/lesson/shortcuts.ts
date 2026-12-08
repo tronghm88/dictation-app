@@ -1,0 +1,84 @@
+// Keyboard shortcuts of the dictation page (FR-025, FR-045, prototype v6.2).
+// Tab is taken only inside the answer box, so keyboard users can still leave it (Esc) and move
+// through the page with Tab (WCAG 2.1.2, no keyboard trap).
+
+export type ShortcutAction =
+  'replay' | 'replaySlow' | 'replayRange' | 'check' | 'previous' | 'next' | 'leaveAnswer';
+
+/** Where the key was pressed. */
+export type TargetKind = 'answer' | 'text' | 'control' | 'neutral';
+
+/** The fields of a KeyboardEvent the matcher reads. */
+export interface KeyLike {
+  key: string;
+  code: string;
+  shiftKey: boolean;
+  altKey: boolean;
+  ctrlKey: boolean;
+  metaKey: boolean;
+  isComposing: boolean;
+}
+
+export interface ShortcutHelpItem {
+  label: string;
+  keys: string;
+}
+
+/** Shown in the on-screen help panel, in this order. */
+export const SHORTCUTS: readonly ShortcutHelpItem[] = [
+  { label: 'Nghe lại câu', keys: 'Tab' },
+  { label: 'Nghe chậm', keys: 'Shift+Tab' },
+  { label: 'Nghe đoạn đã chọn', keys: 'Alt+R' },
+  { label: 'Kiểm tra / Tiếp theo', keys: 'Enter' },
+  { label: 'Xuống dòng', keys: 'Shift+Enter' },
+  { label: 'Câu trước', keys: 'Alt+↑' },
+  { label: 'Câu sau', keys: 'Alt+↓' },
+  { label: 'Rời ô nhập (Tab dùng bình thường)', keys: 'Esc' },
+];
+
+/** Marks the dictation answer box (`data-dictation-answer`). */
+export const ANSWER_ATTR = 'data-dictation-answer';
+
+const CONTROL_ROLES = new Set(['slider', 'button', 'link', 'checkbox', 'radio', 'tab', 'menuitem', 'option']);
+
+export function targetKind(el: Element | null): TargetKind {
+  if (!el || el === document.body || el === document.documentElement) return 'neutral';
+  if (el.hasAttribute(ANSWER_ATTR)) return 'answer';
+  const tag = el.tagName.toLowerCase();
+  if (tag === 'input' || tag === 'textarea' || tag === 'select' || (el as HTMLElement).isContentEditable) {
+    return 'text';
+  }
+  if (
+    tag === 'button' ||
+    tag === 'a' ||
+    tag === 'summary' ||
+    CONTROL_ROLES.has(el.getAttribute('role') ?? '')
+  ) {
+    return 'control';
+  }
+  return 'neutral';
+}
+
+/** Returns the action for a key press, or `null` to let the browser handle it. */
+export function shortcutFor(e: KeyLike, where: TargetKind): ShortcutAction | null {
+  if (e.isComposing || e.ctrlKey || e.metaKey) return null;
+
+  if (e.altKey) {
+    if (where === 'text') return null;
+    if (e.code === 'KeyR') return 'replayRange';
+    if (e.key === 'ArrowUp') return 'previous';
+    if (e.key === 'ArrowDown') return 'next';
+    return null;
+  }
+
+  if (e.key === 'Tab') {
+    if (where !== 'answer') return null;
+    return e.shiftKey ? 'replaySlow' : 'replay';
+  }
+  if (e.key === 'Enter') {
+    if (e.shiftKey) return null;
+    return where === 'answer' || where === 'neutral' ? 'check' : null;
+  }
+  if (e.key === 'Escape' && where === 'answer') return 'leaveAnswer';
+  return null;
+}
