@@ -17,6 +17,8 @@ export interface ServerDefaults {
   asr: { lowConfidenceScore: number };
   reports: { topErrorPairs: number; practiceSentences: number };
   deviceAuth: { userCodeTtlS: number; pollIntervalS: number };
+  /** Learner-facing player values; sent to the web in the lesson's effective config. */
+  player: { padMs: number; minRangeS: number };
 }
 
 export const SERVER_DEFAULTS: Readonly<ServerDefaults> = Object.freeze({
@@ -24,10 +26,12 @@ export const SERVER_DEFAULTS: Readonly<ServerDefaults> = Object.freeze({
   jobs: { stuckAfterH: 2, maxAttempts: 3, reaperIntervalMin: 10 },
   worker: { dailyVideoLimit: 1 },
   segmentation: { pauseS: 0.6, maxWords: 15, maxSeconds: 8 },
-  asr: { lowConfidenceScore: 0.5 },
+  asr: { lowConfidenceScore: 0.3 },
   reports: { topErrorPairs: 20, practiceSentences: 5 },
   // device flow (research R5): 10-minute user code, worker polls every 5 s
   deviceAuth: { userCodeTtlS: 600, pollIntervalS: 5 },
+  // sentence padding (F-10, range 150–250 ms) and minimum time-range length (clarification Q4)
+  player: { padMs: 200, minRangeS: 0.5 },
 });
 
 export interface AppConfig {

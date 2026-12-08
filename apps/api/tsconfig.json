@@ -4,12 +4,13 @@
     "module": "commonjs",
     "moduleResolution": "node",
     "outDir": "dist",
-    "rootDir": ".",
+    "rootDir": "../..",
     "experimentalDecorators": true,
     "emitDecoratorMetadata": true,
     "isolatedModules": false,
     "declaration": false,
-    "types": ["node", "jest"]
+    "types": ["node", "jest"],
+    "paths": { "@dictation/grading": ["../../packages/grading/src/index.ts"] }
   },
   "include": ["src", "test", "prisma/*.ts"]
 }

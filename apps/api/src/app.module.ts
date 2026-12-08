@@ -7,6 +7,8 @@ import { DevicesModule } from './devices/devices.module';
 import { HealthController } from './health.controller';
 import { IngestModule } from './ingest/ingest.module';
 import { JobsModule } from './jobs/jobs.module';
+import { LessonsModule } from './lessons/lessons.module';
+import { PracticeModule } from './practice/practice.module';
 import { VideosModule } from './videos/videos.module';
 
 @Module({
@@ -19,6 +21,8 @@ import { VideosModule } from './videos/videos.module';
     JobsModule,
     VideosModule,
     IngestModule,
+    LessonsModule,
+    PracticeModule,
   ],
   controllers: [HealthController],
 })

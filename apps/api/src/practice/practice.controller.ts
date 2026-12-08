@@ -1,0 +1,71 @@
+import { Body, Controller, HttpCode, Param, Patch, Post, Put, Res, UseGuards } from '@nestjs/common';
+import type { Response } from 'express';
+import { CurrentUserId, JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { validateBody } from '../common/http/validate';
+import { type AttemptProgressDto, type ProgressUpdate, toAttemptProgress } from './attempt-progress';
+import {
+  FINISH_SCHEMA,
+  PROGRESS_SCHEMA,
+  PROGRESS_UPDATE_SCHEMA,
+  START_ATTEMPT_SCHEMA,
+  START_SESSION_SCHEMA,
+} from './practice-schemas';
+import { type AttemptResultDto, type FinishInput, PracticeService } from './practice.service';
+
+/**
+ * Sessions, attempts and lesson position (contracts/public-api.openapi.yaml, research R11).
+ * Invalid bodies → 400 problem; typed text is accepted only once, in `finish`.
+ */
+@Controller()
+@UseGuards(JwtAuthGuard)
+export class PracticeController {
+  constructor(private readonly practice: PracticeService) {}
+
+  @Post('sessions')
+  startSession(@CurrentUserId() userId: string, @Body() body: unknown): Promise<{ id: string }> {
+    const { videoId } = validateBody<{ videoId: string }>(START_SESSION_SCHEMA, body);
+    return this.practice.startSession(userId, videoId);
+  }
+
+  @Post('sessions/:id/end')
+  @HttpCode(204)
+  async endSession(@CurrentUserId() userId: string, @Param('id') id: string): Promise<void> {
+    await this.practice.endSession(userId, id);
+  }
+
+  /** 201 new attempt; 200 the in-progress attempt of this sentence, for resume (FR-032b). */
+  @Post('attempts')
+  async startAttempt(
+    @CurrentUserId() userId: string,
+    @Body() body: unknown,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<AttemptProgressDto> {
+    const { sessionId, segmentId } = validateBody<{ sessionId: string; segmentId: string }>(START_ATTEMPT_SCHEMA, body);
+    const { attempt, created } = await this.practice.startAttempt(userId, sessionId, segmentId);
+    res.status(created ? 201 : 200);
+    return toAttemptProgress(attempt);
+  }
+
+  @Patch('attempts/:id')
+  @HttpCode(204)
+  async saveProgress(@CurrentUserId() userId: string, @Param('id') id: string, @Body() body: unknown): Promise<void> {
+    await this.practice.saveProgress(userId, id, validateBody<ProgressUpdate>(PROGRESS_UPDATE_SCHEMA, body));
+  }
+
+  @Post('attempts/:id/finish')
+  @HttpCode(200)
+  finish(@CurrentUserId() userId: string, @Param('id') id: string, @Body() body: unknown): Promise<AttemptResultDto> {
+    return this.practice.finish(userId, id, validateBody<FinishInput>(FINISH_SCHEMA, body));
+  }
+
+  @Put('progress/:videoId')
+  @HttpCode(204)
+  async saveLessonProgress(
+    @CurrentUserId() userId: string,
+    @Param('videoId') videoId: string,
+    @Body() body: unknown,
+  ): Promise<void> {
+    const { currentSegmentIdx } = validateBody<{ currentSegmentIdx: number }>(PROGRESS_SCHEMA, body);
+    await this.practice.saveLessonProgress(userId, videoId, currentSegmentIdx);
+  }
+}

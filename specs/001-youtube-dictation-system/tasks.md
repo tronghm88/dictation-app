@@ -142,7 +142,7 @@ opening a lesson on a phone shows the desktop-only message (V13 part).
 
 ### Setup for User Story 2
 
-- [ ] T056 [US2] Create a fixture lesson seed (one ready video with ~10 segments incl. translations, low-confidence indexes, proper nouns and 3 vocabulary items) in `apps/api/prisma/seed-fixture-lesson.ts`, used by US2–US4 tests and local development, so US2 can start before US1 is finished
+- [X] T056 [US2] Create a fixture lesson seed (one ready video with ~10 segments incl. translations, low-confidence indexes, proper nouns and 3 vocabulary items) in `apps/api/prisma/seed-fixture-lesson.ts`, used by US2–US4 tests and local development, so US2 can start before US1 is finished
 
 ### Tests for User Story 2 (write first, must fail) ⚠️
 
@@ -150,21 +150,21 @@ opening a lesson on a phone shows the desktop-only message (V13 part).
 - [X] T058 [P] [US2] Write failing Vitest tests for `checkAnswer` at level 0 (exact match only, accuracy) and word states correct/wrong/missing/extra in `packages/grading/test/check-basic.test.ts`
 - [X] T059 [P] [US2] Write failing Vitest tests for `vocabStillMatches` (FR-030a) in `packages/grading/test/vocab.test.ts`
 - [X] T060 [P] [US2] Write failing Vitest tests for `sentenceScore` (floor 10, skip/reveal = 0, configurable weights) in `packages/grading/test/score.test.ts`
-- [ ] T061 [P] [US2] Write failing integration tests for `GET /videos/{id}/lesson` (no word timings in response, vocab filtered after correction, 409 when not ready, other user → 404) in `apps/api/test/integration/lesson.spec.ts`
-- [ ] T062 [P] [US2] Write failing integration tests for sessions and attempts: create returns existing in-progress attempt (FR-032b), PATCH saves counts/hint level/revealed words and rejects any text field, finish recomputes score with `@dictation/grading`, redo creates a new attempt and keeps old ones (FR-032a), `PUT /progress/{videoId}` last-write-wins, in `apps/api/test/integration/practice.spec.ts`
-- [ ] T063 [P] [US2] Write failing integration tests for `PATCH /segments/{id}` (any word count, `null` clears, only own copy) and `POST /segments/{id}/report` in `apps/api/test/integration/segments.spec.ts`
+- [X] T061 [P] [US2] Write failing integration tests for `GET /videos/{id}/lesson` (no word timings in response, vocab filtered after correction, 409 when not ready, other user → 404) in `apps/api/test/integration/lesson.spec.ts`
+- [X] T062 [P] [US2] Write failing integration tests for sessions and attempts: create returns existing in-progress attempt (FR-032b), PATCH saves counts/hint level/revealed words and rejects any text field, finish recomputes score with `@dictation/grading`, redo creates a new attempt and keeps old ones (FR-032a), `PUT /progress/{videoId}` last-write-wins, in `apps/api/test/integration/practice.spec.ts`
+- [X] T063 [P] [US2] Write failing integration tests for `PATCH /segments/{id}` (any word count, `null` clears, only own copy) and `POST /segments/{id}/report` in `apps/api/test/integration/segments.spec.ts`
 - [ ] T064 [P] [US2] Write failing Vitest tests for the player controller (sentence play with pad, stop at `end + pad`, time-range clamp to sentence and minimum length, speed options = intersection with available rates) using a fake IFrame player in `apps/web/src/player/player-controller.test.ts`
 - [ ] T065 [P] [US2] Write failing Playwright e2e test (stubbed YouTube player): open lesson, play, type "I'm twenty", Enter → correct, translation shown; skip; correct answer to 6 words; reload in a new context → same sentence, counts restored, empty input; phone viewport → desktop-only message, in `apps/web/tests/e2e/dictation.spec.ts`
 
 ### Implementation for User Story 2
 
-- [ ] T066 [US2] Add `practice_sessions`, `lesson_progress`, `segment_reports`, `segment_attempts` (status, hint_level, revealed_word_idx, partial_ranges as time ranges, score) and `word_errors` (empty for now) to `apps/api/prisma/schema.prisma` per data-model.md §4 and migrate
+- [X] T066 [US2] Add `practice_sessions`, `lesson_progress`, `segment_reports`, `segment_attempts` (status, hint_level, revealed_word_idx, partial_ranges as time ranges, score) and `word_errors` (empty for now) to `apps/api/prisma/schema.prisma` per data-model.md §4 and migrate
 - [X] T067 [P] [US2] Implement `normalizeTokens` with bundled data files (`packages/grading/data/contractions.json`, `uk-us.json`) and in-house number-to-words in `packages/grading/src/normalize.ts`
 - [X] T068 [US2] Implement LCS token alignment and basic `checkAnswer` (level 0 result, accuracy, word states) in `packages/grading/src/diff.ts`
 - [X] T069 [P] [US2] Implement `sentenceScore` in `packages/grading/src/score.ts` and `vocabStillMatches` in `packages/grading/src/vocab.ts`
-- [ ] T070 [US2] Implement `GET /videos/{id}/lesson` (segments without word timings, effective config, progress with open attempt, segment statuses, vocab filtered by `vocabStillMatches`, gzip) in `apps/api/src/lessons/`
-- [ ] T071 [US2] Implement `POST /sessions`, `POST /sessions/{id}/end`, `POST /attempts`, `PATCH /attempts/{id}`, `POST /attempts/{id}/finish` (score via `@dictation/grading`, typed text used once and not stored), `PUT /progress/{videoId}` in `apps/api/src/practice/`
-- [ ] T072 [US2] Implement `PATCH /segments/{id}` and `POST /segments/{id}/report` (stored in `segment_reports`, data-model.md §2) in `apps/api/src/lessons/segments.controller.ts`
+- [X] T070 [US2] Implement `GET /videos/{id}/lesson` (segments without word timings, effective config, progress with open attempt, segment statuses, vocab filtered by `vocabStillMatches`, gzip) in `apps/api/src/lessons/`
+- [X] T071 [US2] Implement `POST /sessions`, `POST /sessions/{id}/end`, `POST /attempts`, `PATCH /attempts/{id}`, `POST /attempts/{id}/finish` (score via `@dictation/grading`, typed text used once and not stored), `PUT /progress/{videoId}` in `apps/api/src/practice/`
+- [X] T072 [US2] Implement `PATCH /segments/{id}` and `POST /segments/{id}/report` (stored in `segment_reports`, data-model.md §2) in `apps/api/src/lessons/segments.controller.ts`
 - [ ] T073 [P] [US2] Implement the YouTube IFrame wrapper and player controller (rAF stop loop, pad from config, `cc_load_policy=0`, speed options, time-range replay) in `apps/web/src/player/`
 - [ ] T074 [P] [US2] Implement the sentence time bar with two draggable handles (no words, no word count) in `apps/web/src/features/lesson/TimeBar.tsx`
 - [ ] T075 [US2] Implement the lesson page layout: player with caption cover band and "hide video" toggle, time bar, free-typing input (Enter checks, Shift+Enter new line), result area, translation and low-confidence words after completion, skip/report/correct actions, in `apps/web/src/features/lesson/LessonPage.tsx`
