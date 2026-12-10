@@ -39,7 +39,7 @@ export function effectiveLearnerConfig(settings: unknown, defaults: Pick<ServerD
     {
       hint: validLadder ? { replaysPerLevel: [...replaysPerLevel] as GradingConfig['hint']['replaysPerLevel'] } : undefined,
       score: pick(s.score, ['replayPenalty', 'revealPenalty', 'min'], (v) => isNum(v)),
-      nearMiss: pick(s.nearMiss, ['shortWordMaxLen', 'shortMaxDistance', 'longMaxDistance'], (v) => isInt(v)),
+      nearMiss: pick(s.nearMiss, ['minWordLen', 'shortWordMaxLen', 'shortMaxDistance', 'longMaxDistance'], (v) => isInt(v)),
     },
     defaultGradingConfig,
   );

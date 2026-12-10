@@ -132,13 +132,16 @@ function distanceTable(a: readonly string[], b: readonly string[]): number[][] {
 /**
  * True when `typed` is a near-miss of `expected` (H-06): 1 ≤ edit distance ≤ the limit for the
  * length of the expected word, and at least one letter in common (distance below the longer
- * length, so "i" is not a near-miss of "a").
+ * length, so "i" is not a near-miss of "a"). Expected words shorter than `minWordLen` letters are
+ * never near-misses: typing "in" for "on" is hearing another word, and marking it would give the
+ * short word away.
  */
 function isNearMiss(expected: string, typed: string, config: GradingConfig): boolean {
   if (expected === typed) return false;
   const e = [...expected];
   const t = [...typed];
-  const { shortWordMaxLen, shortMaxDistance, longMaxDistance } = config.nearMiss;
+  const { minWordLen, shortWordMaxLen, shortMaxDistance, longMaxDistance } = config.nearMiss;
+  if (e.length < minWordLen) return false;
   const limit = e.length <= shortWordMaxLen ? shortMaxDistance : longMaxDistance;
   if (Math.abs(e.length - t.length) > limit) return false;
   const dist = distanceTable(t, e)[t.length]?.[e.length] ?? Infinity;

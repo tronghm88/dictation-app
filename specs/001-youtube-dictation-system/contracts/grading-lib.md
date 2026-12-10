@@ -9,7 +9,7 @@ the starting point for the test-first tasks (Principle IV): tests call these nam
 export interface GradingConfig {
   hint: { replaysPerLevel: [number, number, number, number] };       // [5,3,3,3]
   score: { replayPenalty: number; revealPenalty: number; min: number }; // 3,10,10
-  nearMiss: { shortWordMaxLen: number; shortMaxDistance: number; longMaxDistance: number }; // 5,1,2
+  nearMiss: { minWordLen: number; shortWordMaxLen: number; shortMaxDistance: number; longMaxDistance: number }; // 3,5,1,2 (words < minWordLen letters are never near-misses)
 }
 export const defaultGradingConfig: GradingConfig;
 

@@ -70,6 +70,20 @@ describe('near-miss marks (H-06)', () => {
     expect(check('a cat', 'i cat').slots[0]?.kind).toBe('empty');
   });
 
+  it('never marks words of 1-2 letters as near-miss: a different short word is a listening error (minWordLen 3)', () => {
+    expect(check('I left it on the table', 'I left it in the table').slots[3]?.kind).toBe('empty');
+    expect(check('look at it', 'look it it').slots[1]?.kind).toBe('empty');
+    expect(check('it is red', 'it as red').slots[1]?.kind).toBe('empty');
+    expect(check('an apple', 'a apple').slots[0]?.kind).toBe('empty');
+    // 3 letters is still checked
+    expect(check('turn it off now', 'turn it of now').slots[2]?.kind).toBe('nearMiss');
+  });
+
+  it('takes the minimum word length from the config', () => {
+    const config = mergeGradingConfig({ nearMiss: { minWordLen: 2 } });
+    expect(check('I left it on the table', 'I left it in the table', { config }).slots[3]?.kind).toBe('nearMiss');
+  });
+
   it('uses the thresholds from the config', () => {
     const config = mergeGradingConfig({ nearMiss: { shortWordMaxLen: 3, shortMaxDistance: 0, longMaxDistance: 1 } });
     expect(check('the cat sat', 'the cot sat', { config }).slots[1]?.kind).toBe('empty');

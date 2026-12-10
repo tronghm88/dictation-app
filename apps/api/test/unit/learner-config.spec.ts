@@ -5,7 +5,7 @@ describe('effectiveLearnerConfig (data-model.md §7, Principle VII)', () => {
   const defaults = {
     hint: { replaysPerLevel: [5, 3, 3, 3] },
     score: { replayPenalty: 3, revealPenalty: 10, min: 10 },
-    nearMiss: { shortWordMaxLen: 5, shortMaxDistance: 1, longMaxDistance: 2 },
+    nearMiss: { minWordLen: 3, shortWordMaxLen: 5, shortMaxDistance: 1, longMaxDistance: 2 },
     player: { padMs: 200, minRangeS: 0.5 },
   };
 
