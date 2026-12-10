@@ -6,6 +6,7 @@ import type { PlayerController } from '../../player/player-controller';
 import { expectedText, isDone } from './lessonModel';
 import type { Segment, SegmentStatus } from './lessonModel';
 import { HintPanel, HintRow, toHintLevel } from './HintPanel';
+import { FullRangeIcon, HideVideoIcon, NextIcon, PlayIcon, PlaySecondaryIcon, PreviousIcon } from './Icons';
 import { CorrectAnswerForm, ReportForm } from './SentenceActions';
 import { shortcutFor, targetKind } from './shortcuts';
 import type { ShortcutAction } from './shortcuts';
@@ -14,8 +15,11 @@ import type { RelativeRange } from './TimeBar';
 import { useAttempt } from './useAttempt';
 import styles from './lesson.module.css';
 
-/** "Nghe chậm" speed (prototype v6.2); the lowest offered speed when 0.75x is not available. */
+/** Default secondary speed (prototype v6.2 "Nghe chậm"); the lowest offered speed when 0.75x is not available. */
 export const SLOW_RATE = 0.75;
+
+/** After a correct answer moves to the next sentence, it plays by itself after this delay (#20261210-104042). */
+export const AUTO_PLAY_DELAY_MS = 1000;
 
 /** How long "Đã mở thêm gợi ý" stays on screen after a level unlocks (H-02). */
 export const UNLOCK_MESSAGE_MS = 4000;
@@ -41,14 +45,24 @@ interface PracticeProps {
   grading: GradingConfig;
   minRangeS: number;
   player: PracticePlayer;
+  /** Primary speed: play button and Tab. */
   rate: number;
   onRateChange(rate: number): void;
+  /** Secondary speed: second play button and Shift+Tab (#20261210-104042). */
+  rate2: number;
+  onRate2Change(rate: number): void;
   videoHidden: boolean;
   onToggleVideo(): void;
   onStatusChange(segmentId: string, status: SegmentStatus): void;
   onLessonCompleted(): void;
   onScoreChange(segmentId: string, score: number | null): void;
   onGo(index: number): void;
+  /** A correct answer was saved: move to the next sentence and play it (#20261210-104042). */
+  onCorrectNext(index: number, score: number | null): void;
+  /** Play this sentence by itself after `AUTO_PLAY_DELAY_MS` (it was reached by a correct answer). */
+  autoPlay: boolean;
+  /** "Câu n chính xác · x điểm" of the sentence just finished, shown until the learner acts. */
+  arrivalNote: string | null;
   onSegmentUpdated(segment: Segment): void;
 }
 
@@ -88,7 +102,7 @@ function AnswerText({ segment }: { segment: Segment }) {
 
 /** One sentence: playback controls, time bar, counter, free-typing input and result (US2). */
 export function Practice(props: PracticeProps) {
-  const { api, segment, index, total, player, rate, grading } = props;
+  const { api, segment, index, total, player, rate, rate2, grading } = props;
   const answerId = useId();
   const answerRef = useRef<HTMLTextAreaElement>(null);
   const mainRef = useRef<HTMLButtonElement>(null);
@@ -118,8 +132,9 @@ export function Practice(props: PracticeProps) {
   });
   const done = isDone(attempt.status);
   const isLast = index >= total - 1;
-  const slowRate = player.speeds.includes(SLOW_RATE) ? SLOW_RATE : Math.min(...player.speeds);
   const canPlay = player.ready && player.controller !== null;
+  /** Range mode: a narrowed range is what play, Tab and Shift+Tab play (#20261210-104042). */
+  const rangeNarrowed = range.from > 0 || range.to < round1(duration);
   const level = toHintLevel(attempt.hintLevel);
   const expected = expectedText(segment);
   const hints = useMemo(
@@ -143,6 +158,25 @@ export function Practice(props: PracticeProps) {
     return () => clearTimeout(t);
   }, [unlocked]);
 
+  // A correct answer, once saved, moves on to the next sentence (#20261210-104042). Skip and
+  // "show answer" stay so the learner can read the answer; a save error stays to offer a retry.
+  const correctSaved = attempt.savedOutcome === 'completed';
+  const onCorrectNext = useEffectEvent(() => props.onCorrectNext(index + 1, attempt.score));
+  useEffect(() => {
+    if (correctSaved && !isLast) onCorrectNext();
+  }, [correctSaved, isLast]);
+
+  // Reached by a correct answer: play once, after a short pause.
+  const autoPlayed = useRef(false);
+  const playFirst = useEffectEvent(() => play('full'));
+  useEffect(() => {
+    if (!props.autoPlay || !canPlay || autoPlayed.current) return;
+    const t = setTimeout(() => {
+      if (!autoPlayed.current) playFirst();
+    }, AUTO_PLAY_DELAY_MS);
+    return () => clearTimeout(t);
+  }, [props.autoPlay, canPlay]);
+
   // Focus follows the task: the input while practising, the "next" button once finished.
   useEffect(() => {
     if (done) mainRef.current?.focus();
@@ -151,7 +185,14 @@ export function Practice(props: PracticeProps) {
 
   function play(kind: 'full' | 'slow') {
     if (!player.controller) return;
-    player.controller.playSentence(segment, kind === 'slow' ? slowRate : rate);
+    // A play by the learner before the pause ends replaces the automatic one.
+    autoPlayed.current = true;
+    const speed = kind === 'slow' ? rate2 : rate;
+    if (rangeNarrowed) {
+      playRange(speed);
+      return;
+    }
+    player.controller.playSentence(segment, speed);
     const before = attempt.hintLevel;
     if (attempt.registerPlay(kind) > before) {
       // New level: the panel is computed from the current text at once (H-04).
@@ -166,12 +207,12 @@ export function Practice(props: PracticeProps) {
     answerRef.current?.focus();
   }
 
-  function playRange() {
+  function playRange(speed = rate) {
     if (!player.controller) return;
     const played = player.controller.playRange(
       segment,
       { fromS: segment.start + range.from, toS: segment.start + range.to },
-      rate,
+      speed,
     );
     attempt.registerRangePlay(played);
   }
@@ -245,77 +286,115 @@ export function Practice(props: PracticeProps) {
         <h2 id={`${answerId}-title`} className={styles.position}>
           Câu {index + 1} / {total}
         </h2>
-        <span className={styles.spacer} />
-        <button
-          type="button"
-          className={styles.pill}
-          onClick={() => props.onGo(index - 1)}
-          disabled={index === 0}
-        >
-          ↑ Câu trước
-        </button>
-        <button type="button" className={styles.pill} onClick={() => props.onGo(index + 1)} disabled={isLast}>
-          ↓ Câu sau
-        </button>
-      </div>
-
-      <div className={styles.controls}>
-        <button
-          type="button"
-          className={`${styles.play} ${player.playing ? styles.playing : ''}`}
-          aria-label="Nghe lại câu"
-          title="Nghe lại câu (Tab)"
-          aria-keyshortcuts="Tab"
+        <TimeBar
+          duration={duration}
+          range={range}
+          minLength={props.minRangeS}
+          onChange={setRange}
           disabled={!canPlay}
-          onClick={() => {
-            play('full');
-            if (!done) answerRef.current?.focus();
-          }}
-        >
-          ▶
-        </button>
-        <button
-          type="button"
-          className={styles.pill}
-          title="Nghe chậm (Shift+Tab)"
-          aria-keyshortcuts="Shift+Tab"
-          disabled={!canPlay}
-          onClick={() => {
-            play('slow');
-            if (!done) answerRef.current?.focus();
-          }}
-        >
-          Nghe chậm {speedLabel(slowRate)}
-        </button>
-        <label className={styles.speed}>
-          Tốc độ
-          <select value={String(rate)} onChange={(e) => props.onRateChange(Number(e.target.value))}>
-            {player.speeds.map((s) => (
-              <option key={s} value={String(s)}>
-                {speedLabel(s)}
-              </option>
-            ))}
-          </select>
-        </label>
-        <span className={styles.spacer} />
-        <button
-          type="button"
-          className={styles.pill}
-          aria-pressed={props.videoHidden}
-          onClick={props.onToggleVideo}
-        >
-          Ẩn video
-        </button>
+        />
+        <div role="toolbar" aria-label="Điều khiển phát" className={styles.controlRow}>
+          <span className={styles.speedGroup}>
+            <button
+              type="button"
+              className={`${styles.play} ${player.playing ? styles.playing : ''}`}
+              aria-label="Nghe lại câu"
+              title={rangeNarrowed ? 'Nghe đoạn đã chọn (Tab)' : 'Nghe lại câu (Tab)'}
+              aria-keyshortcuts="Tab"
+              disabled={!canPlay}
+              onClick={() => {
+                play('full');
+                if (!done) answerRef.current?.focus();
+              }}
+            >
+              <PlayIcon />
+            </button>
+            <select
+              className={styles.speedSelect}
+              aria-label="Tốc độ chính"
+              title="Tốc độ chính (nút phát, Tab)"
+              value={String(rate)}
+              onChange={(e) => props.onRateChange(Number(e.target.value))}
+            >
+              {player.speeds.map((s) => (
+                <option key={s} value={String(s)}>
+                  {speedLabel(s)}
+                </option>
+              ))}
+            </select>
+          </span>
+          <span className={styles.speedGroup}>
+            <button
+              type="button"
+              className={styles.iconButton}
+              aria-label="Nghe ở tốc độ phụ"
+              title={`Nghe ở tốc độ phụ ${speedLabel(rate2)} (Shift+Tab)`}
+              aria-keyshortcuts="Shift+Tab"
+              disabled={!canPlay}
+              onClick={() => {
+                play('slow');
+                if (!done) answerRef.current?.focus();
+              }}
+            >
+              <PlaySecondaryIcon />
+            </button>
+            <select
+              className={styles.speedSelect}
+              aria-label="Tốc độ phụ"
+              title="Tốc độ phụ (Shift+Tab)"
+              value={String(rate2)}
+              onChange={(e) => props.onRate2Change(Number(e.target.value))}
+            >
+              {player.speeds.map((s) => (
+                <option key={s} value={String(s)}>
+                  {speedLabel(s)}
+                </option>
+              ))}
+            </select>
+          </span>
+          <button
+            type="button"
+            className={styles.iconButton}
+            aria-label="Câu trước"
+            title="Câu trước (Alt+↑)"
+            onClick={() => props.onGo(index - 1)}
+            disabled={index === 0}
+          >
+            <PreviousIcon />
+          </button>
+          <button
+            type="button"
+            className={styles.iconButton}
+            aria-label="Câu sau"
+            title="Câu sau (Alt+↓)"
+            onClick={() => props.onGo(index + 1)}
+            disabled={isLast}
+          >
+            <NextIcon />
+          </button>
+          <button
+            type="button"
+            className={styles.iconButton}
+            aria-label="Chọn lại cả câu"
+            title={rangeNarrowed ? 'Đang nghe đoạn đã chọn. Bấm để chọn lại cả câu' : 'Đang chọn cả câu'}
+            data-active={rangeNarrowed}
+            disabled={!rangeNarrowed}
+            onClick={() => setRange({ from: 0, to: round1(duration) })}
+          >
+            <FullRangeIcon />
+          </button>
+          <button
+            type="button"
+            className={styles.iconButton}
+            aria-label="Ẩn video"
+            title="Ẩn video"
+            aria-pressed={props.videoHidden}
+            onClick={props.onToggleVideo}
+          >
+            <HideVideoIcon />
+          </button>
+        </div>
       </div>
-
-      <TimeBar
-        duration={duration}
-        range={range}
-        minLength={props.minRangeS}
-        onChange={setRange}
-        onPlay={playRange}
-        disabled={!canPlay}
-      />
 
       <HintRow
         properNouns={segment.properNouns}
@@ -424,6 +503,10 @@ export function Practice(props: PracticeProps) {
               </>
             ) : notice === 'empty' ? (
               <p className="hint">Hãy gõ những gì bạn nghe được trước.</p>
+            ) : props.arrivalNote && !text ? (
+              <p role="status" aria-label="Kết quả câu trước" className={styles.arrival}>
+                ✅ {props.arrivalNote}
+              </p>
             ) : (
               <p className="hint">
                 {attempt.loading

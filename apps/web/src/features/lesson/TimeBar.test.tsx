@@ -1,13 +1,13 @@
 import { useState } from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { TimeBar } from './TimeBar';
 import type { RelativeRange } from './TimeBar';
 
-function Harness({ duration = 4, initial = { from: 0, to: 4 }, onPlay = vi.fn() }) {
+function Harness({ duration = 4, initial = { from: 0, to: 4 } }) {
   const [range, setRange] = useState<RelativeRange>(initial);
-  return <TimeBar duration={duration} range={range} minLength={0.5} onChange={setRange} onPlay={onPlay} />;
+  return <TimeBar duration={duration} range={range} minLength={0.5} onChange={setRange} />;
 }
 
 const start = () => screen.getByRole('slider', { name: 'Bắt đầu đoạn' });
@@ -19,7 +19,9 @@ describe('TimeBar (FR-023, T074)', () => {
     expect(start()).toHaveAttribute('aria-valuenow', '0');
     expect(end()).toHaveAttribute('aria-valuenow', '4');
     expect(end()).toHaveAttribute('aria-valuetext', '4,0 giây');
-    expect(screen.getByText('0,0 s – 4,0 s')).toBeInTheDocument();
+    // No start–end text: times show only in a tooltip while a handle moves (#20261210-104042).
+    expect(screen.queryByText(/ s – /)).not.toBeInTheDocument();
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
     // No words and no word count (FR-023).
     expect(screen.queryByText(/từ/)).not.toBeInTheDocument();
   });
@@ -68,14 +70,47 @@ describe('TimeBar (FR-023, T074)', () => {
     expect(end()).toHaveAttribute('aria-valuenow', '2');
   });
 
-  it('plays the selected range and can reset to the whole sentence', async () => {
+  it('has no buttons: play and reset live in the control row (#20261210-104042)', () => {
+    render(<Harness initial={{ from: 1, to: 2 }} />);
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('shows the time of the dragged handle in a tooltip that moves with it (#20261210-104042)', () => {
+    render(<Harness />);
+    const track = screen.getByTestId('timebar-track');
+    vi.spyOn(track, 'getBoundingClientRect').mockReturnValue({
+      left: 100,
+      width: 400,
+      top: 0,
+      height: 10,
+      right: 500,
+      bottom: 10,
+      x: 100,
+      y: 0,
+      toJSON: () => ({}),
+    });
+    fireEvent.pointerDown(start(), { clientX: 100, pointerId: 1 });
+    fireEvent.pointerMove(start(), { clientX: 200, pointerId: 1 });
+    const tip = screen.getByRole('tooltip');
+    expect(tip).toHaveTextContent('1,0 s');
+    expect(start()).toContainElement(tip);
+    fireEvent.pointerUp(start(), { clientX: 200, pointerId: 1 });
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+
+    fireEvent.pointerDown(end(), { clientX: 500, pointerId: 2 });
+    fireEvent.pointerMove(end(), { clientX: 400, pointerId: 2 });
+    expect(end()).toContainElement(screen.getByRole('tooltip'));
+    expect(screen.getByRole('tooltip')).toHaveTextContent('3,0 s');
+    fireEvent.pointerUp(end(), { clientX: 400, pointerId: 2 });
+  });
+
+  it('shows the tooltip while a handle moves with the keyboard, hides it on blur', async () => {
     const user = userEvent.setup();
-    const onPlay = vi.fn();
-    render(<Harness initial={{ from: 1, to: 2 }} onPlay={onPlay} />);
-    await user.click(screen.getByRole('button', { name: 'Nghe đoạn đã chọn' }));
-    expect(onPlay).toHaveBeenCalledOnce();
-    await user.click(screen.getByRole('button', { name: 'Cả câu' }));
-    expect(start()).toHaveAttribute('aria-valuenow', '0');
-    expect(end()).toHaveAttribute('aria-valuenow', '4');
+    render(<Harness />);
+    start().focus();
+    await user.keyboard('{ArrowRight}');
+    expect(screen.getByRole('tooltip')).toHaveTextContent('0,1 s');
+    act(() => start().blur());
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
   });
 });

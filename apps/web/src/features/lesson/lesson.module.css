@@ -1,4 +1,4 @@
-/* Lesson page (US2). Layout follows prototype v6.2: sentence list | practice | shortcuts.
+/* Lesson page (US2). Two columns since #20261210-104042: practice | shortcuts + sentence list.
    Colours use the app's light theme with the prototype's accent colours. */
 
 .page {
@@ -24,20 +24,28 @@
 
 .layout {
   display: grid;
-  grid-template-columns: minmax(200px, 240px) minmax(0, 1fr) minmax(200px, 240px);
+  grid-template-columns: minmax(0, 1fr) minmax(220px, 280px);
   gap: 16px;
   align-items: start;
 }
 
-/* Below 1280px the shortcut panel moves under the sentence list. */
-@media (max-width: 1279px) {
-  .layout {
-    grid-template-columns: minmax(190px, 220px) minmax(0, 1fr);
-  }
+/* Right column: shortcuts on top, the sentence list fills the rest of the window height. */
+.side {
+  position: sticky;
+  top: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  /* The column starts below the app header and page title; it must end inside the window. */
+  max-height: calc(100vh - 160px);
+  min-height: 0;
+}
 
-  .side {
-    grid-column: 1;
-  }
+.side > nav {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 160px;
 }
 
 .card {
@@ -64,6 +72,8 @@
 }
 
 .position {
+  /* No global h2 margins (24px top, 12px bottom): centred with the control row. */
+  margin: 0;
   font-weight: 600;
 }
 
@@ -72,7 +82,9 @@
 .playerWrap {
   position: relative;
   width: 100%;
-  max-width: 720px;
+  /* At most a third of the window height, so the answer and hints stay in view (#20261210-104042). */
+  max-width: min(720px, 60vh);
+  align-self: center;
   aspect-ratio: 16 / 9;
   background: #000;
   border-radius: 12px;
@@ -132,14 +144,76 @@
 }
 
 .play {
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
   border: none;
+  border-radius: var(--radius) 0 0 var(--radius);
   background: var(--color-green);
   color: #fff;
-  font-size: 1.125rem;
   cursor: pointer;
+}
+
+/* ---------- Control row (#20261210-104042) ---------- */
+
+.controlRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+/* A play button joined with its speed select. */
+.speedGroup {
+  display: inline-flex;
+  align-items: stretch;
+}
+
+.speedGroup .iconButton {
+  border-radius: var(--radius) 0 0 var(--radius);
+}
+
+.speedSelect {
+  height: 36px;
+  border: 1px solid var(--color-line);
+  border-left: none;
+  border-radius: 0 var(--radius) var(--radius) 0;
+  padding: 0 4px;
+  background: var(--color-panel);
+  color: var(--color-text);
+  font-size: 0.8125rem;
+}
+
+.iconButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius);
+  background: var(--color-panel);
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+.iconButton:hover:not(:disabled) {
+  border-color: var(--color-muted);
+}
+
+.iconButton:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.iconButton[aria-pressed='true'],
+.iconButton[data-active='true'] {
+  border-color: var(--color-green);
+  background: #15803d1a;
+  color: var(--color-green);
 }
 
 .play:disabled {
@@ -175,48 +249,41 @@
   color: var(--color-green);
 }
 
-.speed {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 0.8125rem;
-}
-
-.speed select {
-  border: 1px solid var(--color-line);
-  border-radius: 6px;
-  padding: 4px;
-  background: var(--color-panel);
-  color: var(--color-text);
-}
-
 .spacer {
   flex: 1;
 }
 
 /* ---------- Time bar ---------- */
 
+/* In the control row, between the sentence title and the buttons (#20261210-104042). */
 .timebar {
-  max-width: 720px;
+  flex: 1 1 160px;
+  min-width: 120px;
 }
 
-.timebarHead {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 8px;
-  font-size: 0.8125rem;
-}
-
-.timebarValue {
-  font-family: 'JetBrains Mono', ui-monospace, monospace;
+/* The handle's time, above it, only while it moves. */
+.handleTip {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--color-text);
+  color: var(--color-panel);
+  font:
+    0.75rem 'JetBrains Mono',
+    ui-monospace,
+    monospace;
+  white-space: nowrap;
+  pointer-events: none;
 }
 
 .track {
   position: relative;
+  flex: 1;
   height: 12px;
-  margin: 10px 9px;
+  margin: 6px 9px;
   border-radius: 6px;
   background: var(--color-hover);
   border: 1px solid var(--color-line);
@@ -285,7 +352,7 @@
 .answer {
   display: block;
   width: 100%;
-  min-height: 96px;
+  min-height: 72px;
   resize: vertical;
   border: none;
   background: transparent;
@@ -335,6 +402,12 @@
   background: var(--color-panel);
   padding: 12px 14px;
   transition: opacity 0.2s;
+}
+
+.arrival {
+  margin: 0;
+  color: var(--color-green);
+  font-weight: 600;
 }
 
 .stale {
@@ -419,13 +492,15 @@
 /* ---------- Outline ---------- */
 
 .outlineList {
+  position: relative; /* items' offsetTop is measured from the list (auto scroll) */
   list-style: none;
   margin: 0;
   padding: 0;
   display: flex;
   flex-direction: column;
   gap: 6px;
-  max-height: calc(100vh - 260px);
+  flex: 1;
+  min-height: 0;
   overflow: auto;
 }
 

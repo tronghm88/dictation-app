@@ -24,15 +24,19 @@ test('desktop dictation: check, skip, correct the answer, resume in a new browse
   await expect(counter(page)).toHaveText('nghe lại 0 lần / kiểm tra 0 lần');
   await answerBox(page).fill('I am twenty');
   await answerBox(page).press('Enter');
-  await expect(result(page).getByText('Chính xác!')).toBeVisible();
-  await expect(result(page).getByText('Tôi 20 tuổi.')).toBeVisible();
   await expect.poll(() => backend.finishes.length).toBe(1);
   expect(backend.finishes[0]).toMatchObject({ outcome: 'completed', firstSubmitText: 'I am twenty' });
 
-  // Enter again → next sentence.
-  await page.keyboard.press('Enter');
+  // Correct → the next sentence opens by itself and plays after 1 s (#20261210-104042).
   await expect(page.getByText('Câu 2 / 3')).toBeVisible();
+  await expect(page.getByRole('status', { name: 'Kết quả câu trước' })).toHaveText(
+    '✅ Câu 1 chính xác · 100 điểm',
+  );
   await expect.poll(() => backend.currentSegmentIdx).toBe(1);
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { __ytCalls: string[] }).__ytCalls))
+    .toContain('seek 2.80');
+  await expect(counter(page)).toHaveText('nghe lại 0 lần / kiểm tra 0 lần');
 
   // Sentence 2: skip, then correct the answer to 6 words.
   await page.getByRole('button', { name: 'Bỏ qua' }).click();
@@ -48,14 +52,15 @@ test('desktop dictation: check, skip, correct the answer, resume in a new browse
   await page.getByRole('button', { name: 'Làm lại câu này' }).click();
   await answerBox(page).fill('she sells shells on the shore');
   await answerBox(page).press('Enter');
-  await expect(result(page).getByText('Chính xác!')).toBeVisible();
 
-  // Sentence 3: two replays and one wrong check, then leave.
-  await page.keyboard.press('Enter');
+  // Sentence 3 (reached by the correct answer): the automatic play is its first play;
+  // then two replays and one wrong check, then leave.
   await expect(page.getByText('Câu 3 / 3')).toBeVisible();
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { __ytCalls: string[] }).__ytCalls))
+    .toContain('seek 5.80');
   await page.getByRole('button', { name: 'Nghe lại câu' }).click();
   await answerBox(page).focus();
-  await page.keyboard.press('Tab');
   await page.keyboard.press('Tab');
   await expect(counter(page)).toHaveText('nghe lại 2 lần / kiểm tra 0 lần');
   await answerBox(page).fill('the whether is');
@@ -107,8 +112,6 @@ test('scores after reload; restart lesson starts a new pass and keeps old attemp
   await expect(page.getByText('Câu 1 / 3')).toBeVisible();
   await answerBox(page).fill('I am twenty');
   await answerBox(page).press('Enter');
-  await expect(result(page).getByText('Chính xác!')).toBeVisible();
-  await page.getByRole('button', { name: 'Tiếp theo ⏎' }).click();
   await expect(page.getByText('Câu 2 / 3')).toBeVisible();
   await page.getByRole('button', { name: 'Bỏ qua', exact: true }).click();
   await expect(result(page).getByText('Đã bỏ qua')).toBeVisible();
