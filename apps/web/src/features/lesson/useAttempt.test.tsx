@@ -257,6 +257,32 @@ describe('useAttempt — resume (FR-032b)', () => {
     expect(last.timeSpentMs).toBeLessThan(17_000 + SAVE_INTERVAL_MS * 2);
   });
 
+  it('continues the saved hintsUsed list of the open attempt (new entries are appended)', async () => {
+    const saved = [{ level: 1, at: '2026-12-10T08:00:00.000Z' }];
+    const { fetch, hook } = setup(
+      {},
+      { status: 'in_progress', initial: attempt({ replaysFull: 7, hintLevel: 1, hintsUsed: saved }) },
+    );
+    act(() => hook.result.current.registerPlay('full')); // replay 8 -> level 2 unlocks
+    await settle(SAVE_INTERVAL_MS);
+    const last = bodyOf(calls(fetch, 'PATCH', '/attempts/att-1').at(-1)) as { hintsUsed: unknown[] };
+    expect(last.hintsUsed).toHaveLength(2);
+    expect(last.hintsUsed[0]).toEqual(saved[0]);
+    expect(last.hintsUsed[1]).toMatchObject({ level: 2 });
+  });
+
+  it('continues the saved hintsUsed list of an attempt loaded with POST /attempts (200)', async () => {
+    const saved = [{ level: 1, at: '2026-12-10T08:00:00.000Z' }];
+    const { fetch, hook } = setup(
+      { 'POST /attempts': [json(200, attempt({ replaysFull: 7, hintLevel: 1, hintsUsed: saved }))] },
+      { status: 'in_progress' },
+    );
+    act(() => hook.result.current.registerPlay('full'));
+    await settle(SAVE_INTERVAL_MS);
+    const last = bodyOf(calls(fetch, 'PATCH', '/attempts/att-1').at(-1)) as { hintsUsed: unknown[] };
+    expect(last.hintsUsed[0]).toEqual(saved[0]);
+  });
+
   it('loads the in-progress attempt of another sentence with POST /attempts (200)', async () => {
     const { hook } = setup(
       { 'POST /attempts': [json(200, attempt({ replaysFull: 4, submits: 1, hintLevel: 0 }))] },
@@ -529,7 +555,9 @@ describe('useAttempt — hint ladder (US3, T088)', () => {
 
   it('shows the full sentence only at level 4: outcome revealed, score 0', async () => {
     const { fetch, hook, onStatusChange } = setup({
-      'POST /attempts/att-1/finish': [json(200, { score: 0, firstSubmitAccuracy: null, lessonCompleted: false })],
+      'POST /attempts/att-1/finish': [
+        json(200, { score: 0, firstSubmitAccuracy: null, lessonCompleted: false }),
+      ],
     });
     await replay(hook, 13);
     act(() => hook.result.current.showFullSentence());

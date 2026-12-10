@@ -7,7 +7,7 @@ export interface TimeRange {
 
 /**
  * `AttemptProgress` of the public contract. Never contains typed text (clarification Q3).
- * `partialRanges` and `timeSpentMs` are returned so a resumed attempt continues them (FR-032b).
+ * `partialRanges`, `hintsUsed` and `timeSpentMs` are returned so a resumed attempt continues them (FR-032b).
  */
 export interface AttemptProgressDto {
   id: string;
@@ -19,6 +19,7 @@ export interface AttemptProgressDto {
   submits: number;
   hintLevel: number;
   revealedWordIdx: number[];
+  hintsUsed: HintUse[];
   timeSpentMs: number;
 }
 
@@ -33,6 +34,7 @@ export function toAttemptProgress(a: SegmentAttempt): AttemptProgressDto {
     submits: a.submits,
     hintLevel: a.hintLevel,
     revealedWordIdx: a.revealedWordIdx,
+    hintsUsed: Array.isArray(a.hintsUsed) ? (a.hintsUsed as unknown as HintUse[]) : [],
     timeSpentMs: a.timeSpentMs,
   };
 }

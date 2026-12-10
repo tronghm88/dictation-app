@@ -1179,8 +1179,17 @@ export interface components {
             submits?: number;
             hintLevel?: number;
             revealedWordIdx?: number[];
+            /** @description Hints used so far (unlocked levels and revealed words); a resumed attempt continues this list */
+            hintsUsed?: components["schemas"]["HintUse"][];
             /** @description Time spent saved so far; a resumed attempt continues from it */
             timeSpentMs?: number;
+        };
+        /** @description An unlocked hint level ({level, at}) or a word revealed at a level ({level, wordIdx, at}) */
+        HintUse: {
+            level?: number;
+            wordIdx?: number;
+            /** Format: date-time */
+            at?: string;
         };
         AttemptProgressUpdate: {
             replaysFull?: number;
@@ -1189,7 +1198,7 @@ export interface components {
             submits?: number;
             hintLevel?: number;
             revealedWordIdx?: number[];
-            hintsUsed?: Record<string, never>[];
+            hintsUsed?: components["schemas"]["HintUse"][];
             timeSpentMs?: number;
         };
         AttemptFinish: {

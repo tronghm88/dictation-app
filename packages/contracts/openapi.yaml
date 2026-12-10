@@ -361,7 +361,16 @@ components:
         submits: { type: integer }
         hintLevel: { type: integer, minimum: 0, maximum: 4 }
         revealedWordIdx: { type: array, items: { type: integer } }
+        hintsUsed: { type: array, description: Hints used so far (unlocked levels and revealed words); a resumed attempt continues this list, items: { $ref: '#/components/schemas/HintUse' } }
         timeSpentMs: { type: integer, minimum: 0, description: Time spent saved so far; a resumed attempt continues from it }
+    HintUse:
+      type: object
+      additionalProperties: false
+      description: An unlocked hint level ({level, at}) or a word revealed at a level ({level, wordIdx, at})
+      properties:
+        level: { type: integer, minimum: 0, maximum: 4 }
+        wordIdx: { type: integer, minimum: 0 }
+        at: { type: string, format: date-time }
     AttemptProgressUpdate:
       type: object
       additionalProperties: false
@@ -372,7 +381,7 @@ components:
         submits: { type: integer, minimum: 0 }
         hintLevel: { type: integer, minimum: 0, maximum: 4 }
         revealedWordIdx: { type: array, items: { type: integer, minimum: 0 } }
-        hintsUsed: { type: array, items: { type: object } }
+        hintsUsed: { type: array, maxItems: 500, items: { $ref: '#/components/schemas/HintUse' } }
         timeSpentMs: { type: integer, minimum: 0 }
     AttemptFinish:
       type: object

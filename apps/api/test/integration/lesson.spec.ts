@@ -166,6 +166,7 @@ describe('lesson (US2)', () => {
         submits: 3,
         hintLevel: 2,
         revealedWordIdx: [1],
+        hintsUsed: [{ level: 1 }],
         timeSpentMs: 42000,
       },
     });

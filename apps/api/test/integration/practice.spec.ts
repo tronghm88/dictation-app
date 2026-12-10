@@ -96,6 +96,7 @@ describe('practice: sessions, attempts and progress (US2)', () => {
         submits: 0,
         hintLevel: 0,
         revealedWordIdx: [],
+        hintsUsed: [],
         timeSpentMs: 0,
       });
     });
@@ -110,6 +111,7 @@ describe('practice: sessions, attempts and progress (US2)', () => {
         hintLevel: 2,
         revealedWordIdx: [3],
         partialRanges: ranges,
+        hintsUsed: [{ level: 1, at: '2026-12-10T08:00:00.000Z' }, { level: 2, wordIdx: 3, at: '2026-12-10T08:01:00.000Z' }],
         timeSpentMs: 31000,
       }).expect(204);
 
@@ -121,7 +123,11 @@ describe('practice: sessions, attempts and progress (US2)', () => {
       expect(again.body).toMatchObject({ id: first.body.id, replaysFull: 9, submits: 2, hintLevel: 2, revealedWordIdx: [3] });
       // time spent and replayed ranges come back too, so the next save continues them
       expect(again.body).toMatchObject({ partialRanges: ranges, timeSpentMs: 31000 });
-      expect(again.body).not.toHaveProperty('hintsUsed');
+      // hints used come back too, so a resumed client continues the list instead of losing it
+      expect(again.body.hintsUsed).toEqual([
+        { level: 1, at: '2026-12-10T08:00:00.000Z' },
+        { level: 2, wordIdx: 3, at: '2026-12-10T08:01:00.000Z' },
+      ]);
       expect(await testPrisma().segmentAttempt.count()).toBe(1);
     });
 

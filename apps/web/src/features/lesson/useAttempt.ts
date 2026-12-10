@@ -35,6 +35,15 @@ interface HintUse {
   at: string;
 }
 
+/** Saved `hintsUsed` from the api; items without a level or time are not ours and are dropped. */
+function toHintUses(saved: AttemptProgress['hintsUsed']): HintUse[] {
+  return (saved ?? []).flatMap((h) =>
+    h.level === undefined || h.at === undefined
+      ? []
+      : [{ level: h.level, at: h.at, ...(h.wordIdx === undefined ? {} : { wordIdx: h.wordIdx }) }],
+  );
+}
+
 type Outcome = 'completed' | 'skipped' | 'revealed';
 type HintLevel = 0 | 1 | 2 | 3 | 4;
 export type CheckOutcome = 'empty' | 'incorrect' | 'correct' | 'done';
@@ -132,6 +141,7 @@ class AttemptStore {
     if (resume) {
       this.attemptId = initial.id ?? null;
       this.partialRanges = (initial.partialRanges ?? []).slice(0, MAX_RANGES);
+      this.hintsUsed = toHintUses(initial.hintsUsed).slice(0, MAX_HINTS_USED);
       this.savedTimeMs = Math.max(0, initial.timeSpentMs ?? 0);
     }
     // A resumed sentence was already heard, so its next play is a replay.
@@ -207,6 +217,7 @@ class AttemptStore {
   private merge(server: AttemptProgress) {
     const v = this.view;
     this.partialRanges = [...(server.partialRanges ?? []), ...this.partialRanges].slice(0, MAX_RANGES);
+    this.hintsUsed = [...toHintUses(server.hintsUsed), ...this.hintsUsed].slice(0, MAX_HINTS_USED);
     this.savedTimeMs = Math.max(0, server.timeSpentMs ?? 0);
     const hadLocal = v.replaysFull + v.replaysPartial + v.submits + v.revealedWordIdx.length > 0;
     const wasNone = v.status === 'none';
@@ -228,15 +239,11 @@ class AttemptStore {
     }
   }
 
-  /**
-   * Progress body. The generated contract types `hintsUsed` items as empty objects
-   * (`{type: object}`); the api accepts exactly `{level?, wordIdx?, at?}`, which `HintUse` follows.
-   */
+  /** Progress body (contract `AttemptProgressUpdate`; `hintsUsed` items are `HintUse`). */
   private progress(): Required<AttemptProgressUpdate> {
     const v = this.view;
-    const hintsUsed: HintUse[] = this.hintsUsed.map((h) => ({ ...h }));
     return {
-      hintsUsed: hintsUsed as unknown as Required<AttemptProgressUpdate>['hintsUsed'],
+      hintsUsed: this.hintsUsed.map((h) => ({ ...h })),
       replaysFull: v.replaysFull,
       replaysPartial: v.replaysPartial,
       partialRanges: [...this.partialRanges],

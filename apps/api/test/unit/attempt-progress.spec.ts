@@ -58,7 +58,7 @@ describe('toAttemptProgress (FR-032b: resume continues time and ranges)', () => 
     endedAt: null,
   };
 
-  it('returns time spent and replayed ranges with the counts, and nothing else', () => {
+  it('returns time spent, replayed ranges and hints used with the counts, and nothing else', () => {
     expect(toAttemptProgress(row)).toEqual({
       id: row.id,
       segmentId: row.segmentId,
@@ -69,6 +69,7 @@ describe('toAttemptProgress (FR-032b: resume continues time and ranges)', () => 
       submits: 3,
       hintLevel: 2,
       revealedWordIdx: [1],
+      hintsUsed: [{ level: 1 }],
       timeSpentMs: 42000,
     });
   });
