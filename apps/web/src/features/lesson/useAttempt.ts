@@ -5,10 +5,12 @@
 // - Grades locally on Enter with @dictation/grading (FR-034), then finishes the attempt.
 // - Resumes the open attempt, continuing its saved time and replayed ranges; redo starts a new
 //   attempt with counts at 0.
-// Hint level and revealed words are kept and sent as they are; the hint ladder (US3) adds the
-// rules that change them.
+// - Hint ladder (US3, T088): full and slow replays unlock levels with `hintLevelForReplays`
+//   (range replays do not count, owner decision); words can be revealed from level 1; "show full
+//   sentence" at level 4 finishes with outcome `revealed`. Every unlocked level and revealed word
+//   is recorded in `hintsUsed` (FR-048).
 import { useCallback, useEffect, useLayoutEffect, useState, useSyncExternalStore } from 'react';
-import { checkAnswer, normalizeTokens, sentenceScore } from '@dictation/grading';
+import { checkAnswer, hintLevelForReplays, normalizeTokens, sentenceScore } from '@dictation/grading';
 import type { GradingConfig } from '@dictation/grading';
 import { isApiError } from '../../api';
 import type { ApiClient, AttemptProgress, AttemptProgressUpdate, TimeRange } from '../../api';
@@ -22,8 +24,16 @@ export const SAVE_PROGRESS_ERROR =
   'Không lưu được tiến độ. Bạn vẫn có thể tiếp tục làm câu này; ứng dụng sẽ thử lưu lại.';
 export const SAVE_RESULT_ERROR = 'Không lưu được kết quả câu này. Hãy kiểm tra kết nối rồi thử lại.';
 
-/** Array limit of the PATCH /attempts body. */
+/** Array limits of the PATCH /attempts body. */
 const MAX_RANGES = 500;
+const MAX_HINTS_USED = 500;
+
+/** One `hintsUsed` item: an unlocked level, or a word revealed at a level (api accepts only these keys). */
+interface HintUse {
+  level: number;
+  wordIdx?: number;
+  at: string;
+}
 
 type Outcome = 'completed' | 'skipped' | 'revealed';
 type HintLevel = 0 | 1 | 2 | 3 | 4;
@@ -64,10 +74,15 @@ export interface UseAttemptOptions {
 }
 
 export interface UseAttemptResult extends AttemptView {
-  registerPlay(kind: PlayKind): void;
+  /** Counts a play; returns the hint level after it (higher when a level just unlocked). */
+  registerPlay(kind: PlayKind): number;
   registerRangePlay(range: TimeRange): void;
   check(text: string): CheckOutcome;
   skip(): void;
+  /** Shows one word of the sentence (level ≥ 1, H-08); the index is a normalised token index. */
+  revealWord(wordIdx: number): void;
+  /** "Xem cả câu" (level 4): finishes with outcome `revealed` and score 0. */
+  showFullSentence(): void;
   redo(): void;
   retrySave(): void;
 }
@@ -84,6 +99,7 @@ class AttemptStore {
   private creating: Promise<string | null> | null = null;
   private firstPlayed: boolean;
   private partialRanges: TimeRange[] = [];
+  private hintsUsed: HintUse[] = [];
   /** Time already saved for this attempt (resume), added to the time spent on this device. */
   private savedTimeMs = 0;
   private firstSubmitText: string | null = null;
@@ -108,7 +124,7 @@ class AttemptStore {
       replaysFull: resume ? (initial.replaysFull ?? 0) : 0,
       replaysPartial: resume ? (initial.replaysPartial ?? 0) : 0,
       submits: resume ? (initial.submits ?? 0) : 0,
-      hintLevel: resume ? clampLevel(initial.hintLevel ?? 0) : 0,
+      hintLevel: resume ? this.levelFor(initial.replaysFull ?? 0, initial.hintLevel ?? 0) : 0,
       revealedWordIdx: resume ? [...(initial.revealedWordIdx ?? [])] : [],
       score: !resume && isDone(status) ? initialScore : null,
       saveError: null,
@@ -120,6 +136,12 @@ class AttemptStore {
     }
     // A resumed sentence was already heard, so its next play is a replay.
     this.firstPlayed = status === 'in_progress' || Boolean(resume);
+  }
+
+  /** The saved level, or the level of the replay count when higher (levels never go down). */
+  private levelFor(replays: number, saved: number): HintLevel {
+    const n = Number.isInteger(replays) && replays >= 0 ? replays : 0;
+    return Math.max(clampLevel(saved), hintLevelForReplays(n, this.deps.grading)) as HintLevel;
   }
 
   setDeps(deps: Deps) {
@@ -186,15 +208,16 @@ class AttemptStore {
     const v = this.view;
     this.partialRanges = [...(server.partialRanges ?? []), ...this.partialRanges].slice(0, MAX_RANGES);
     this.savedTimeMs = Math.max(0, server.timeSpentMs ?? 0);
-    const hadLocal = v.replaysFull + v.replaysPartial + v.submits > 0;
+    const hadLocal = v.replaysFull + v.replaysPartial + v.submits + v.revealedWordIdx.length > 0;
     const wasNone = v.status === 'none';
+    const replaysFull = v.replaysFull + (server.replaysFull ?? 0);
     this.set({
       loading: false,
       status: isDone(v.status) ? v.status : 'in_progress',
-      replaysFull: v.replaysFull + (server.replaysFull ?? 0),
+      replaysFull,
       replaysPartial: v.replaysPartial + (server.replaysPartial ?? 0),
       submits: v.submits + (server.submits ?? 0),
-      hintLevel: Math.max(v.hintLevel, clampLevel(server.hintLevel ?? 0)),
+      hintLevel: Math.max(v.hintLevel, this.levelFor(replaysFull, server.hintLevel ?? 0)),
       revealedWordIdx: [...new Set([...(server.revealedWordIdx ?? []), ...v.revealedWordIdx])],
       saveError: v.saveError === SAVE_PROGRESS_ERROR ? null : v.saveError,
     });
@@ -205,9 +228,15 @@ class AttemptStore {
     }
   }
 
-  private progress(): Required<Omit<AttemptProgressUpdate, 'hintsUsed'>> {
+  /**
+   * Progress body. The generated contract types `hintsUsed` items as empty objects
+   * (`{type: object}`); the api accepts exactly `{level?, wordIdx?, at?}`, which `HintUse` follows.
+   */
+  private progress(): Required<AttemptProgressUpdate> {
     const v = this.view;
+    const hintsUsed: HintUse[] = this.hintsUsed.map((h) => ({ ...h }));
     return {
+      hintsUsed: hintsUsed as unknown as Required<AttemptProgressUpdate>['hintsUsed'],
       replaysFull: v.replaysFull,
       replaysPartial: v.replaysPartial,
       partialRanges: [...this.partialRanges],
@@ -304,16 +333,26 @@ class AttemptStore {
     if (changed) this.deps.onScoreChange?.(this.deps.segment.id, score);
   }
 
-  registerPlay(_kind: PlayKind) {
-    if (isDone(this.view.status)) return; // listening again to a finished sentence
+  private recordHint(use: Omit<HintUse, 'at'>) {
+    if (this.hintsUsed.length < MAX_HINTS_USED) this.hintsUsed.push({ ...use, at: new Date().toISOString() });
+  }
+
+  registerPlay(_kind: PlayKind): number {
+    // Listening again to a finished sentence changes nothing.
+    if (isDone(this.view.status)) return this.view.hintLevel;
     if (!this.firstPlayed) {
       this.firstPlayed = true;
       this.touch();
       void this.ensureAttempt();
-      return;
+      return this.view.hintLevel;
     }
-    this.set({ replaysFull: this.view.replaysFull + 1 });
+    const replaysFull = this.view.replaysFull + 1;
+    const before = this.view.hintLevel;
+    const hintLevel = Math.max(before, hintLevelForReplays(replaysFull, this.deps.grading));
+    for (let level = before + 1; level <= hintLevel; level++) this.recordHint({ level });
+    this.set({ replaysFull, hintLevel });
     this.markDirty();
+    return hintLevel;
   }
 
   registerRangePlay(range: TimeRange) {
@@ -361,6 +400,25 @@ class AttemptStore {
     return 'correct';
   }
 
+  revealWord(wordIdx: number) {
+    const v = this.view;
+    if (isDone(v.status) || v.hintLevel < 1) return;
+    const count = normalizeTokens(expectedText(this.deps.segment)).length;
+    if (!Number.isInteger(wordIdx) || wordIdx < 0 || wordIdx >= count) return;
+    if (v.revealedWordIdx.includes(wordIdx)) return;
+    this.recordHint({ level: v.hintLevel, wordIdx });
+    this.set({ revealedWordIdx: [...v.revealedWordIdx, wordIdx] });
+    this.markDirty();
+  }
+
+  showFullSentence() {
+    if (isDone(this.view.status) || this.view.hintLevel < 4) return;
+    this.set({ status: 'revealed' });
+    this.setScore(0);
+    this.deps.onStatusChange(this.deps.segment.id, 'revealed');
+    void this.finish('revealed');
+  }
+
   skip() {
     if (isDone(this.view.status)) return;
     this.set({ status: 'skipped' });
@@ -376,6 +434,7 @@ class AttemptStore {
     this.creating = null;
     this.firstPlayed = false;
     this.partialRanges = [];
+    this.hintsUsed = [];
     this.savedTimeMs = 0;
     this.firstSubmitText = null;
     this.dirty = false;
@@ -443,6 +502,8 @@ export function useAttempt(options: UseAttemptOptions): UseAttemptResult {
     registerRangePlay: useCallback((range: TimeRange) => store.registerRangePlay(range), [store]),
     check: useCallback((text: string) => store.check(text), [store]),
     skip: useCallback(() => store.skip(), [store]),
+    revealWord: useCallback((wordIdx: number) => store.revealWord(wordIdx), [store]),
+    showFullSentence: useCallback(() => store.showFullSentence(), [store]),
     redo: useCallback(() => store.redo(), [store]),
     retrySave: useCallback(() => store.retrySave(), [store]),
   };

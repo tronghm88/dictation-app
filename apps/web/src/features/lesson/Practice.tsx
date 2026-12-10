@@ -1,9 +1,11 @@
-import { useEffect, useEffectEvent, useId, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useId, useMemo, useRef, useState } from 'react';
+import { checkAnswer, normalizeTokens } from '@dictation/grading';
 import type { GradingConfig } from '@dictation/grading';
 import type { ApiClient, AttemptProgress } from '../../api';
 import type { PlayerController } from '../../player/player-controller';
 import { expectedText, isDone } from './lessonModel';
 import type { Segment, SegmentStatus } from './lessonModel';
+import { HintPanel, HintRow, toHintLevel } from './HintPanel';
 import { CorrectAnswerForm, ReportForm } from './SentenceActions';
 import { shortcutFor, targetKind } from './shortcuts';
 import type { ShortcutAction } from './shortcuts';
@@ -15,11 +17,8 @@ import styles from './lesson.module.css';
 /** "Nghe chậm" speed (prototype v6.2); the lowest offered speed when 0.75x is not available. */
 export const SLOW_RATE = 0.75;
 
-/**
- * Colour of the replay number per unlocked hint level (H-02): green → light yellow → yellow →
- * dark yellow → red, darkened for the light theme. The hint ladder (US3) changes the level.
- */
-export const REPLAY_LEVEL_COLORS = ['#15803d', '#a16207', '#b45309', '#c2410c', '#b91c1c'] as const;
+/** How long "Đã mở thêm gợi ý" stays on screen after a level unlocks (H-02). */
+export const UNLOCK_MESSAGE_MS = 4000;
 
 export interface PracticePlayer {
   controller: PlayerController | null;
@@ -100,6 +99,9 @@ export function Practice(props: PracticeProps) {
   const [message, setMessage] = useState<string | null>(null);
   const duration = Math.max(0, segment.end - segment.start);
   const [range, setRange] = useState<RelativeRange>({ from: 0, to: round1(duration) });
+  /** Text the hint panel is computed from: set on Enter and when a level unlocks (H-04). */
+  const [hintText, setHintText] = useState('');
+  const [unlocked, setUnlocked] = useState(0);
 
   const attempt = useAttempt({
     api,
@@ -118,6 +120,29 @@ export function Practice(props: PracticeProps) {
   const isLast = index >= total - 1;
   const slowRate = player.speeds.includes(SLOW_RATE) ? SLOW_RATE : Math.min(...player.speeds);
   const canPlay = player.ready && player.controller !== null;
+  const level = toHintLevel(attempt.hintLevel);
+  const expected = expectedText(segment);
+  const tokens = useMemo(() => normalizeTokens(expected), [expected]);
+  const hints = useMemo(
+    () =>
+      level >= 1
+        ? checkAnswer({
+            expected,
+            typed: hintText,
+            hintLevel: level,
+            revealedWordIdx: attempt.revealedWordIdx,
+            config: grading,
+          })
+        : null,
+    [level, expected, hintText, attempt.revealedWordIdx, grading],
+  );
+
+  // "Đã mở thêm gợi ý" is shown for a few seconds after a level unlocks.
+  useEffect(() => {
+    if (unlocked === 0) return;
+    const t = setTimeout(() => setUnlocked(0), UNLOCK_MESSAGE_MS);
+    return () => clearTimeout(t);
+  }, [unlocked]);
 
   // Focus follows the task: the input while practising, the "next" button once finished.
   useEffect(() => {
@@ -128,7 +153,18 @@ export function Practice(props: PracticeProps) {
   function play(kind: 'full' | 'slow') {
     if (!player.controller) return;
     player.controller.playSentence(segment, kind === 'slow' ? slowRate : rate);
-    attempt.registerPlay(kind);
+    const before = attempt.hintLevel;
+    if (attempt.registerPlay(kind) > before) {
+      // New level: the panel is computed from the current text at once (H-04).
+      setHintText(text);
+      setStale(false);
+      setUnlocked((n) => n + 1);
+    }
+  }
+
+  function reveal(wordIdx: number) {
+    attempt.revealWord(wordIdx);
+    answerRef.current?.focus();
   }
 
   function playRange() {
@@ -150,6 +186,7 @@ export function Practice(props: PracticeProps) {
     if (outcome === 'empty') setNotice('empty');
     else if (outcome === 'incorrect') {
       setNotice('incorrect');
+      setHintText(text);
       setStale(false);
     } else setNotice(null);
   }
@@ -157,6 +194,9 @@ export function Practice(props: PracticeProps) {
   function redo() {
     attempt.redo();
     setText('');
+    setHintText('');
+    setStale(false);
+    setUnlocked(0);
     setNotice(null);
     setPanel(null);
     setMessage(null);
@@ -199,16 +239,6 @@ export function Practice(props: PracticeProps) {
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
   }, []);
-
-  const counts = (
-    <p className={styles.counts} data-testid="attempt-counts">
-      nghe lại{' '}
-      <b style={{ color: REPLAY_LEVEL_COLORS[Math.min(4, Math.max(0, attempt.hintLevel))] }}>
-        {attempt.replaysFull}
-      </b>{' '}
-      lần / kiểm tra <b>{attempt.submits}</b> lần
-    </p>
-  );
 
   return (
     <section className={styles.practice} aria-labelledby={`${answerId}-title`}>
@@ -288,11 +318,13 @@ export function Practice(props: PracticeProps) {
         disabled={!canPlay}
       />
 
-      <div className={styles.hintRow}>
-        {/* Proper-noun chips and the hint panel are added by the hint ladder (US3). */}
-        <span className={styles.spacer} />
-        {counts}
-      </div>
+      <HintRow
+        properNouns={segment.properNouns}
+        replays={attempt.replaysFull}
+        submits={attempt.submits}
+        level={level}
+        unlocked={unlocked > 0 && !done}
+      />
 
       <div className={styles.inputWrap}>
         <label htmlFor={answerId} className={styles.visuallyHidden}>
@@ -313,7 +345,7 @@ export function Practice(props: PracticeProps) {
           aria-keyshortcuts="Enter Tab Shift+Tab"
           onChange={(e) => {
             setText(e.target.value);
-            if (notice === 'incorrect') setStale(true);
+            if (notice === 'incorrect' || (level >= 1 && e.target.value !== hintText)) setStale(true);
             if (notice === 'empty') setNotice(null);
           }}
         />
@@ -329,6 +361,16 @@ export function Practice(props: PracticeProps) {
           Báo lỗi
         </button>
         <span className={styles.spacer} />
+        {!done && (
+          <button
+            type="button"
+            className={styles.pill}
+            onClick={() => attempt.showFullSentence()}
+            disabled={attempt.loading || level < 4}
+          >
+            Xem cả câu
+          </button>
+        )}
         {!done && (
           <button
             type="button"
@@ -365,7 +407,13 @@ export function Practice(props: PracticeProps) {
             {message}
           </p>
         )}
-        {!done && (
+        {!done && hints && (
+          <>
+            {notice === 'empty' && <p className="hint">Hãy gõ những gì bạn nghe được trước.</p>}
+            <HintPanel level={level} tokens={tokens} result={hints} stale={stale} onReveal={reveal} />
+          </>
+        )}
+        {!done && !hints && (
           <div className={`${styles.feedback} ${stale ? styles.stale : ''}`}>
             {notice === 'incorrect' ? (
               <>
