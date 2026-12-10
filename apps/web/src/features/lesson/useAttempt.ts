@@ -69,6 +69,8 @@ export interface AttemptView {
   /** Local score at once, then the score computed by the api. */
   score: number | null;
   saveError: string | null;
+  /** The outcome the api saved for this sentence since it was opened here (auto-advance). */
+  savedOutcome: Outcome | null;
 }
 
 export interface UseAttemptOptions {
@@ -152,6 +154,7 @@ class AttemptStore {
       revealedWordIdx: resume ? inSentence(initial.revealedWordIdx ?? [], wordCount(deps.segment)) : [],
       score: !resume && isDone(status) ? initialScore : null,
       saveError: null,
+      savedOutcome: null,
     };
     if (resume) {
       this.attemptId = initial.id ?? null;
@@ -349,7 +352,7 @@ class AttemptStore {
         body: { outcome, firstSubmitText: this.firstSubmitText, finalProgress: this.progress() },
       });
       this.setScore(result.score ?? this.view.score);
-      this.set({ saveError: null });
+      this.set({ saveError: null, savedOutcome: outcome });
       if (result.lessonCompleted) this.deps.onLessonCompleted?.();
     } catch {
       this.pendingOutcome = outcome;
@@ -481,6 +484,7 @@ class AttemptStore {
       hintLevel: 0,
       revealedWordIdx: [],
       saveError: null,
+      savedOutcome: null,
     });
     this.setScore(null);
     this.deps.onStatusChange(this.deps.segment.id, 'in_progress');

@@ -9,7 +9,7 @@ import { DesktopOnly, useIsDictationCapable } from './DesktopOnly';
 import { isDone, toLessonData } from './lessonModel';
 import type { LessonData, Segment, SegmentStatus } from './lessonModel';
 import { Outline } from './Outline';
-import { Practice } from './Practice';
+import { Practice, SLOW_RATE } from './Practice';
 import { ShortcutHelp } from './ShortcutHelp';
 import { useLessonProgress, useLessonSession } from './useAttempt';
 import styles from './lesson.module.css';
@@ -109,8 +109,12 @@ function LessonView({ data, onRestart }: { data: LessonData; onRestart(): Promis
   /** The open attempt of the lesson response is used only for the first sentence shown. */
   const [openAttemptUsed, setOpenAttemptUsed] = useState(false);
   const [rate, setRate] = useState(1);
+  const [rate2, setRate2] = useState(SLOW_RATE);
   const [videoHidden, setVideoHidden] = useState(false);
   const [lessonDone, setLessonDone] = useState(false);
+  /** Sentence reached by a correct answer: it plays by itself (#20261210-104042). */
+  const [autoPlayIdx, setAutoPlayIdx] = useState<number | null>(null);
+  const [arrival, setArrival] = useState<{ idx: number; note: string } | null>(null);
 
   const { attachHost, ...player } = usePlayer(data.youtubeId, data.player);
   const session = useLessonSession(api, videoId);
@@ -125,9 +129,21 @@ function LessonView({ data, onRestart }: { data: LessonData; onRestart(): Promis
       player.controller?.stop();
       setOpenAttemptUsed(true);
       setCurrentIdx(idx);
+      setAutoPlayIdx(null);
+      setArrival(null);
       saveCurrent(idx);
     },
     [segments.length, currentIdx, player.controller, saveCurrent],
+  );
+
+  const correctNext = useCallback(
+    (idx: number, score: number | null) => {
+      if (idx < 0 || idx >= segments.length) return;
+      go(idx);
+      setAutoPlayIdx(idx);
+      setArrival({ idx, note: `Câu ${idx} chính xác${score !== null ? ` · ${score} điểm` : ''}` });
+    },
+    [go, segments.length],
   );
 
   const onStatusChange = useCallback((segmentId: string, next: SegmentStatus) => {
@@ -211,16 +227,6 @@ function LessonView({ data, onRestart }: { data: LessonData; onRestart(): Promis
         </p>
       )}
       <div className={styles.layout}>
-        <Outline
-          segments={segments}
-          statuses={statuses}
-          scores={scores}
-          currentIdx={currentIdx}
-          onSelect={go}
-          onRedo={redoAt}
-          onRestart={restart}
-          restarting={restarting}
-        />
         <div className={styles.practice}>
           <div className={styles.playerWrap}>
             <div className={styles.playerHost} ref={attachHost} />
@@ -262,16 +268,33 @@ function LessonView({ data, onRestart }: { data: LessonData; onRestart(): Promis
             }}
             rate={player.speeds.includes(rate) ? rate : 1}
             onRateChange={setRate}
+            rate2={player.speeds.includes(rate2) ? rate2 : Math.min(...player.speeds)}
+            onRate2Change={setRate2}
             videoHidden={videoHidden}
             onToggleVideo={() => setVideoHidden((v) => !v)}
             onStatusChange={onStatusChange}
             onLessonCompleted={() => setLessonDone(true)}
             onScoreChange={onScoreChange}
             onGo={go}
+            onCorrectNext={correctNext}
+            autoPlay={autoPlayIdx === currentIdx}
+            arrivalNote={arrival?.idx === currentIdx ? arrival.note : null}
             onSegmentUpdated={onSegmentUpdated}
           />
         </div>
-        <ShortcutHelp />
+        <div className={styles.side} data-testid="lesson-side">
+          <ShortcutHelp />
+          <Outline
+            segments={segments}
+            statuses={statuses}
+            scores={scores}
+            currentIdx={currentIdx}
+            onSelect={go}
+            onRedo={redoAt}
+            onRestart={restart}
+            restarting={restarting}
+          />
+        </div>
       </div>
     </section>
   );

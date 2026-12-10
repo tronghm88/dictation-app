@@ -71,8 +71,8 @@ describe('targetKind', () => {
 describe('SHORTCUTS help list', () => {
   it('lists every action with its keys in Vietnamese', () => {
     expect(SHORTCUTS.map((s) => [s.label, s.keys])).toEqual([
-      ['Nghe lại câu', 'Tab'],
-      ['Nghe chậm', 'Shift+Tab'],
+      ['Nghe lại câu (tốc độ chính)', 'Tab'],
+      ['Nghe ở tốc độ phụ', 'Shift+Tab'],
       ['Nghe đoạn đã chọn', 'Alt+R'],
       ['Kiểm tra / Tiếp theo', 'Enter'],
       ['Xuống dòng', 'Shift+Enter'],

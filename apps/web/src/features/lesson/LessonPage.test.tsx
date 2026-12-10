@@ -127,9 +127,11 @@ describe('LessonPage layout (T075)', () => {
   it('shows the player, controls, time bar, counter, input and shortcut help', async () => {
     await openLesson();
     expect(screen.getByText('Câu 1 / 2')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Nghe chậm 0.75x' })).toBeInTheDocument();
-    expect(screen.getByRole('combobox', { name: 'Tốc độ' })).toHaveValue('1');
-    expect(within(screen.getByRole('combobox', { name: 'Tốc độ' })).getAllByRole('option')).toHaveLength(3);
+    expect(screen.getByRole('combobox', { name: 'Tốc độ chính' })).toHaveValue('1');
+    expect(screen.getByRole('combobox', { name: 'Tốc độ phụ' })).toHaveValue('0.75');
+    expect(
+      within(screen.getByRole('combobox', { name: 'Tốc độ chính' })).getAllByRole('option'),
+    ).toHaveLength(3);
     expect(screen.getByRole('group', { name: 'Đoạn cần nghe lại' })).toBeInTheDocument();
     expect(screen.getByTestId('attempt-counts')).toHaveTextContent('nghe lại 0 lần / kiểm tra 0 lần');
     expect(answerBox()).toHaveValue('');
@@ -138,6 +140,41 @@ describe('LessonPage layout (T075)', () => {
     expect(screen.getByTestId('caption-cover')).toBeInTheDocument();
     // No translation before completion.
     expect(screen.queryByText('Tôi 20 tuổi.')).not.toBeInTheDocument();
+  });
+
+  it('puts every playback control in one row, in order (#20261210-104042)', async () => {
+    await openLesson();
+    const row = screen.getByRole('toolbar', { name: 'Điều khiển phát' });
+    const names = [...row.querySelectorAll('button, select')].map((el) => el.getAttribute('aria-label'));
+    expect(names).toEqual([
+      'Nghe lại câu',
+      'Tốc độ chính',
+      'Nghe ở tốc độ phụ',
+      'Tốc độ phụ',
+      'Câu trước',
+      'Câu sau',
+      'Chọn lại cả câu',
+      'Ẩn video',
+    ]);
+    // The time bar has no buttons of its own any more.
+    const timebar = screen.getByRole('group', { name: 'Đoạn cần nghe lại' });
+    expect(within(timebar).queryByRole('button')).toBeNull();
+    // It sits in the same row, between the sentence title and the buttons.
+    const title = screen.getByRole('heading', { name: 'Câu 1 / 2' });
+    expect(timebar.parentElement).toBe(row.parentElement);
+    expect(title.parentElement).toBe(row.parentElement);
+    expect(title.compareDocumentPosition(timebar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(timebar.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('shows the sentence list in the right column under the shortcuts (#20261210-104042)', async () => {
+    await openLesson();
+    const side = screen.getByTestId('lesson-side');
+    const help = within(side).getByRole('complementary', { name: 'Phím tắt' });
+    const outline = within(side).getByRole('navigation', { name: 'Các câu trong bài' });
+    expect(help.compareDocumentPosition(outline) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const practice = screen.getByRole('textbox', { name: 'Câu bạn nghe được' });
+    expect(practice.compareDocumentPosition(side) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('hides the video with a toggle', async () => {
@@ -187,27 +224,56 @@ describe('LessonPage practice (US2)', () => {
     expect(screen.getByTestId('attempt-counts')).toHaveTextContent('kiểm tra 0 lần');
   });
 
-  it('completes on a normalised match: translation, faded low-confidence word, then Enter goes next', async () => {
+  it('a correct answer moves to the next sentence and plays it after 1 s (#20261210-104042)', async () => {
     const user = userEvent.setup();
     const { fetch } = await openLesson();
     await user.type(answerBox(), 'i am TWENTY years old!{Enter}');
-    expect(await screen.findByText('Chính xác!')).toBeInTheDocument();
-    expect(screen.getByText('Tôi 20 tuổi.')).toBeInTheDocument();
-    expect(screen.getByText('old.')).toHaveClass(/lowConfidence/);
-    expect(screen.queryByTestId('caption-cover')).not.toBeInTheDocument();
-    expect(answerBox()).toBeDisabled();
     await waitFor(() => expect(calls(fetch, 'POST', '/attempts/att-1/finish')).toHaveLength(1));
-    expect(await screen.findByText('100')).toBeInTheDocument();
-
-    const next = screen.getByRole('button', { name: 'Tiếp theo ⏎' });
-    expect(next).toHaveFocus();
-    await user.keyboard('{Enter}');
+    // Moves on as soon as the result is saved; the previous result is announced.
     expect(await screen.findByText('Câu 2 / 2')).toBeInTheDocument();
+    expect(screen.getByRole('status', { name: 'Kết quả câu trước' })).toHaveTextContent(
+      'Câu 1 chính xác · 100 điểm',
+    );
+    expect(answerBox()).toHaveValue('');
+    expect(answerBox()).toBeEnabled();
     await waitFor(() => expect(calls(fetch, 'PUT', `/progress/${VIDEO}`)).toHaveLength(1));
     expect(JSON.parse(String(calls(fetch, 'PUT', `/progress/${VIDEO}`)[0]?.[1].body))).toEqual({
       currentSegmentIdx: 1,
     });
-    expect(answerBox()).toHaveValue('');
+    // Sentence 2 (3–5 s) plays by itself after about 1 s, as its first (uncounted) play.
+    expect(fakePlayer.calls).not.toContain('seek 2.80');
+    await waitFor(() => expect(fakePlayer.calls).toContain('seek 2.80'), { timeout: 2000 });
+    expect(screen.getByTestId('attempt-counts')).toHaveTextContent('nghe lại 0 lần / kiểm tra 0 lần');
+
+    // The finished sentence keeps its result: translation and faded low-confidence word.
+    const outline = screen.getByRole('navigation', { name: 'Các câu trong bài' });
+    await user.click(within(within(outline).getAllByRole('listitem')[0]!).getAllByRole('button')[0]!);
+    const result = await screen.findByTestId('sentence-result');
+    expect(within(result).getByText('Chính xác!')).toBeInTheDocument();
+    expect(within(result).getByText('Tôi 20 tuổi.')).toBeInTheDocument();
+    expect(within(result).getByText('old.')).toHaveClass(/lowConfidence/);
+    expect(screen.queryByTestId('caption-cover')).not.toBeInTheDocument();
+  });
+
+  it('a play by the learner within 1 s replaces the automatic play (#20261210-104042)', async () => {
+    const user = userEvent.setup();
+    await openLesson();
+    await user.type(answerBox(), 'i am twenty years old{Enter}');
+    expect(await screen.findByText('Câu 2 / 2')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Nghe lại câu' }));
+    await new Promise((r) => setTimeout(r, 1300));
+    expect(fakePlayer.calls.filter((c) => c === 'seek 2.80')).toHaveLength(1);
+    expect(screen.getByTestId('attempt-counts')).toHaveTextContent('nghe lại 0 lần / kiểm tra 0 lần');
+  });
+
+  it('stays on the sentence when the result cannot be saved (#20261210-104042)', async () => {
+    const user = userEvent.setup();
+    await openLesson(backend({ 'POST /attempts/att-1/finish': [problem(503, 'Down')] }));
+    await user.type(answerBox(), 'i am twenty years old{Enter}');
+    expect(await screen.findByText('Chính xác!')).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Thử lưu lại' })).toBeInTheDocument();
+    expect(screen.getByText('Câu 1 / 2')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Tiếp theo ⏎' })).toHaveFocus();
   });
 
   it('goes to the previous / next sentence with Alt+↑ / Alt+↓', async () => {
@@ -360,13 +426,61 @@ describe('LessonPage practice (US2)', () => {
     expect(calls(fetch, 'GET', `/videos/${VIDEO}/lesson`)).toHaveLength(1);
   });
 
-  it('plays the selected time range (FR-023)', async () => {
+  it('plays the selected time range with Alt+R (FR-023)', async () => {
     const user = userEvent.setup();
     await openLesson();
     screen.getByRole('slider', { name: 'Bắt đầu đoạn' }).focus();
     await user.keyboard('{Shift>}{ArrowRight}{/Shift}');
-    await user.click(screen.getByRole('button', { name: 'Nghe đoạn đã chọn' }));
+    await user.keyboard('{Alt>}r{/Alt}');
     expect(fakePlayer.calls).toContain('seek 1.30');
+  });
+
+  it('plays at the primary and the secondary speed (#20261210-104042)', async () => {
+    const user = userEvent.setup();
+    await openLesson();
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Tốc độ chính' }), '0.75');
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Tốc độ phụ' }), '0.5');
+    fakePlayer.calls = [];
+    await user.click(screen.getByRole('button', { name: 'Nghe lại câu' }));
+    expect(fakePlayer.calls).toContain('rate 0.75');
+    fakePlayer.calls = [];
+    await user.keyboard('{Shift>}{Tab}{/Shift}');
+    expect(fakePlayer.calls).toContain('rate 0.5');
+    fakePlayer.calls = [];
+    await user.click(screen.getByRole('button', { name: 'Nghe ở tốc độ phụ' }));
+    expect(fakePlayer.calls).toContain('rate 0.5');
+    expect(screen.getByTestId('attempt-counts')).toHaveTextContent('nghe lại 2 lần / kiểm tra 0 lần');
+  });
+
+  it('range mode: a narrowed range is played by play and Tab and is reset by one button (#20261210-104042)', async () => {
+    const user = userEvent.setup();
+    await openLesson();
+    const reset = () => screen.getByRole('button', { name: 'Chọn lại cả câu' });
+    await user.click(screen.getByRole('button', { name: 'Nghe lại câu' })); // first play: not counted
+    expect(reset()).toBeDisabled();
+    expect(reset()).toHaveAttribute('data-active', 'false');
+
+    screen.getByRole('slider', { name: 'Bắt đầu đoạn' }).focus();
+    await user.keyboard('{Shift>}{ArrowRight}{/Shift}');
+    expect(reset()).toBeEnabled();
+    expect(reset()).toHaveAttribute('data-active', 'true');
+    fakePlayer.calls = [];
+    await user.click(screen.getByRole('button', { name: 'Nghe lại câu' }));
+    expect(fakePlayer.calls).toContain('seek 1.30');
+    answerBox().focus();
+    fakePlayer.calls = [];
+    await user.keyboard('{Tab}');
+    expect(fakePlayer.calls).toContain('seek 1.30');
+    // Range plays do not count toward the hint ladder.
+    expect(screen.getByTestId('attempt-counts')).toHaveTextContent('nghe lại 0 lần / kiểm tra 0 lần');
+
+    await user.click(reset());
+    expect(screen.getByRole('slider', { name: 'Bắt đầu đoạn' })).toHaveAttribute('aria-valuenow', '0');
+    expect(reset()).toHaveAttribute('data-active', 'false');
+    fakePlayer.calls = [];
+    await user.click(screen.getByRole('button', { name: 'Nghe lại câu' }));
+    expect(fakePlayer.calls).toContain('seek 0.80');
+    expect(screen.getByTestId('attempt-counts')).toHaveTextContent('nghe lại 1 lần / kiểm tra 0 lần');
   });
 });
 

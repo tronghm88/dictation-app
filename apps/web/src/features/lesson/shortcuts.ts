@@ -26,8 +26,8 @@ export interface ShortcutHelpItem {
 
 /** Shown in the on-screen help panel, in this order. */
 export const SHORTCUTS: readonly ShortcutHelpItem[] = [
-  { label: 'Nghe lại câu', keys: 'Tab' },
-  { label: 'Nghe chậm', keys: 'Shift+Tab' },
+  { label: 'Nghe lại câu (tốc độ chính)', keys: 'Tab' },
+  { label: 'Nghe ở tốc độ phụ', keys: 'Shift+Tab' },
   { label: 'Nghe đoạn đã chọn', keys: 'Alt+R' },
   { label: 'Kiểm tra / Tiếp theo', keys: 'Enter' },
   { label: 'Xuống dòng', keys: 'Shift+Enter' },

@@ -98,3 +98,51 @@ describe('Outline (T079)', () => {
     expect(props.onRestart).toHaveBeenCalledOnce();
   });
 });
+
+describe('Outline auto scroll (#20261210-104042)', () => {
+  it('scrolls the list so the current sentence is in the middle', () => {
+    const scrollTo = vi.fn();
+    const restore = [
+      [
+        'offsetTop',
+        function (this: HTMLElement) {
+          return this.tagName === 'LI' ? [...(this.parentElement?.children ?? [])].indexOf(this) * 50 : 0;
+        },
+      ],
+      [
+        'offsetHeight',
+        function (this: HTMLElement) {
+          return this.tagName === 'LI' ? 50 : 0;
+        },
+      ],
+      [
+        'clientHeight',
+        function (this: HTMLElement) {
+          return this.tagName === 'OL' ? 100 : 0;
+        },
+      ],
+    ].map(([name, get]) => {
+      const before = Object.getOwnPropertyDescriptor(HTMLElement.prototype, name as string);
+      Object.defineProperty(HTMLElement.prototype, name as string, {
+        configurable: true,
+        get: get as () => number,
+      });
+      return () => before && Object.defineProperty(HTMLElement.prototype, name as string, before);
+    });
+    const original = HTMLElement.prototype.scrollTo;
+    HTMLElement.prototype.scrollTo = scrollTo as unknown as typeof HTMLElement.prototype.scrollTo;
+    try {
+      const props = { onSelect: vi.fn(), onRedo: vi.fn(), onRestart: vi.fn() };
+      const { rerender } = render(
+        <Outline segments={segments} statuses={{}} scores={{}} currentIdx={2} {...props} />,
+      );
+      // Item 3 starts at 100 px; (100 - 50) / 2 = 25 px above it keeps it centred.
+      expect(scrollTo).toHaveBeenLastCalledWith(expect.objectContaining({ top: 75 }));
+      rerender(<Outline segments={segments} statuses={{}} scores={{}} currentIdx={0} {...props} />);
+      expect(scrollTo).toHaveBeenLastCalledWith(expect.objectContaining({ top: 0 }));
+    } finally {
+      HTMLElement.prototype.scrollTo = original;
+      restore.forEach((r) => r());
+    }
+  });
+});

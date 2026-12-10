@@ -166,7 +166,9 @@ the right hints, colours and messages appear, using the acceptance criteria in P
 **Acceptance Scenarios**:
 
 1. **Given** a new sentence, **When** it plays for the first time, **Then** the replay count stays
-   at 0; each later replay (full sentence or slow speed) adds 1. [H-01]
+   at 0; each later replay of the whole sentence (at the primary or the secondary speed) adds 1;
+   range plays do not. [H-01] (changed 2026-12-10, #20261210-104042; was: "each later replay
+   (full sentence or slow speed) adds 1")
 2. **Given** level 0, **When** the learner presses Enter, **Then** they see only "correct" or
    "incorrect", and proper-noun hint chips are visible. [H-03, H-09]
 3. **Given** level 1 is unlocked, **When** the learner types "professor whit" and presses Enter,
@@ -397,13 +399,37 @@ completed lesson, one with neither) and check the streak and heatmap.
 - **FR-022**: *(Removed 2026-12-05)* The app MUST NOT auto-repeat the current sentence; the
   learner replays manually. [PRD F-06 removed by owner decision]
 - **FR-023**: Learners MUST be able to select a time range inside the current sentence on its
-  time bar and play only that range, with the same automatic stop as a full sentence. The time
-  bar MUST NOT show words or the number of words while the sentence is not completed. Replay of
-  a range MUST NOT depend on word timings. [F-07, changed by clarification 2026-12-05]
-- **FR-024**: Learners MUST be able to choose a playback speed between 0.5x and 1x, limited to
-  the speeds the player supports. [F-08]
-- **FR-025**: The system MUST provide keyboard shortcuts for replaying the sentence, replaying
-  the selected range, previous/next sentence and checking. [F-09]
+  time bar and play only that range, with the same automatic stop as a full sentence, using
+  play, Tab, Shift+Tab or Alt+R while the range is narrowed. The time bar MUST NOT show words or
+  the number of words while the sentence is not completed. Replay of a range MUST NOT depend on
+  word timings. [F-07, changed by clarification 2026-12-05] (changed 2026-12-10,
+  #20261210-104042; was: "…and play only that range, with the same automatic stop as a full
+  sentence." with separate "Cả câu" and "Nghe đoạn đã chọn" buttons)
+- **FR-023a**: When the selected range is shorter than the whole sentence, the reset-range
+  button MUST be highlighted and play (either speed), Tab and Shift+Tab MUST play the range;
+  these are range plays and do not count toward the hint ladder or the score. The reset-range
+  button MUST set the range back to the whole sentence. (added 2026-12-10, #20261210-104042)
+- **FR-024**: Learners MUST be able to choose two playback speeds between 0.5x and 1x, limited
+  to the speeds the player supports: a primary speed (default 1x) used by play and Tab, and a
+  secondary speed (default 0.75x, or the lowest supported speed) used by Shift+Tab and the
+  secondary play button. Both stay for the rest of the lesson page. [F-08] (changed 2026-12-10,
+  #20261210-104042; was: "Learners MUST be able to choose a playback speed between 0.5x and 1x,
+  limited to the speeds the player supports.")
+- **FR-025**: The system MUST provide keyboard shortcuts for replaying the sentence at the
+  primary speed (Tab), replaying at the secondary speed (Shift+Tab), replaying the selected
+  range, previous/next sentence and checking. Cmd+Tab is not used: macOS keeps it for switching
+  apps. [F-09] (changed 2026-12-10, #20261210-104042; was: "The system MUST provide keyboard
+  shortcuts for replaying the sentence, replaying the selected range, previous/next sentence and
+  checking.")
+- **FR-025a**: The lesson page MUST have two desktop columns: the practice column, and a right
+  column with the shortcut panel on top and the sentence list under it. The sentence list MUST
+  fill the rest of the window height and scroll by itself so the current sentence is in the
+  middle of the list. The playback controls MUST be one row of icon buttons, in this order: play
+  at primary speed, primary speed, play at secondary speed, secondary speed, previous sentence,
+  next sentence, reset time range, hide video; previous/next use horizontal arrows. The time bar
+  MUST sit in that row between the sentence title and the buttons, without start/end time text;
+  while a handle is dragged or moved with the keyboard, a tooltip above it MUST show its time and
+  move with it. (added 2026-12-10, #20261210-104042)
 - **FR-026**: Before comparing, the system MUST normalise case, punctuation (including curly
   vs straight apostrophes), numbers (20 = twenty) and British/American spelling. Contractions
   MUST NOT be expanded: "I'm" and "I am" are different answers, because a contraction sounds
@@ -451,6 +477,14 @@ completed lesson, one with neither) and check the streak and heatmap.
   when a level unlocks, and show "More hints unlocked"; it MUST NOT show progress bars,
   percentages, level names or remaining counts. [H-02]
 - **FR-045**: Checking MUST happen only on Enter (Shift+Enter adds a new line). [H-03]
+- **FR-045a**: When Enter gives a correct answer and its result is saved, the app MUST open the
+  next sentence at once and play it by itself after 1 s, as its first (uncounted) play; a play by
+  the learner within that second replaces the automatic one. The next sentence MUST show "Câu n
+  chính xác · x điểm" until the learner types. Skip and "Xem cả câu" MUST stay on the sentence so
+  its answer can be read; a failed save MUST stay with the retry button; the last sentence MUST
+  stay. A finished sentence's result (translation, faded words) is shown when it is opened from
+  the sentence list (US2 scenario 4). (added 2026-12-10, #20261210-104042; was: the result stayed
+  on screen and a second Enter moved on)
 - **FR-046**: The hint area MUST follow rules H-04 to H-09 of the PRD (update timing, ordered
   matching, near-miss words, any-position words, single-word reveal, proper-noun chips).
 - **FR-047**: Each sentence MUST get a score of 100 − 3 × replays − 10 × revealed words, minimum

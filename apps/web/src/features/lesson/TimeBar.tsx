@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import type { KeyboardEvent, PointerEvent } from 'react';
 import styles from './lesson.module.css';
 
@@ -15,7 +15,6 @@ interface TimeBarProps {
   /** Minimum range length (`player.minRangeS`). */
   minLength: number;
   onChange(range: RelativeRange): void;
-  onPlay(): void;
   disabled?: boolean;
 }
 
@@ -31,10 +30,13 @@ const secondsText = (v: number) =>
 /**
  * The sentence time bar with two handles (FR-023, clarification Q4). It shows only times: no
  * words and no word count. Handles work with pointer drag and with the keyboard (slider role).
+ * A handle's time shows in a tooltip above it only while it moves (#20261210-104042).
  */
-export function TimeBar({ duration, range, minLength, onChange, onPlay, disabled }: TimeBarProps) {
+export function TimeBar({ duration, range, minLength, onChange, disabled }: TimeBarProps) {
   const trackRef = useRef<HTMLDivElement>(null);
   const dragging = useRef<Handle | null>(null);
+  /** The handle whose time tooltip is shown: while it is dragged or moved with the keyboard. */
+  const [active, setActive] = useState<Handle | null>(null);
   const gap = Math.min(minLength, duration);
 
   function setHandle(handle: Handle, value: number) {
@@ -63,12 +65,14 @@ export function TimeBar({ duration, range, minLength, onChange, onPlay, disabled
     else if (e.key === 'End') next = duration;
     if (next === null || e.altKey || e.ctrlKey || e.metaKey) return;
     e.preventDefault();
+    setActive(handle);
     setHandle(handle, next);
   }
 
   function onPointerDown(handle: Handle, e: PointerEvent<HTMLDivElement>) {
     if (disabled) return;
     dragging.current = handle;
+    setActive(handle);
     if (typeof e.currentTarget.setPointerCapture === 'function')
       e.currentTarget.setPointerCapture(e.pointerId);
     e.currentTarget.focus();
@@ -80,6 +84,7 @@ export function TimeBar({ duration, range, minLength, onChange, onPlay, disabled
 
   function onPointerUp() {
     dragging.current = null;
+    setActive(null);
   }
 
   const pct = (v: number) => (duration > 0 ? `${(v / duration) * 100}%` : '0%');
@@ -101,36 +106,18 @@ export function TimeBar({ duration, range, minLength, onChange, onPlay, disabled
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerUp}
-    />
+      onBlur={() => setActive((a) => (a === which ? null : a))}
+    >
+      {active === which && (
+        <span role="tooltip" className={styles.handleTip}>
+          {secondsText(range[which])} s
+        </span>
+      )}
+    </div>
   );
 
   return (
     <div className={styles.timebar} role="group" aria-label="Đoạn cần nghe lại">
-      <div className={styles.timebarHead}>
-        <span className="hint">Đoạn nghe lại</span>
-        <span className={styles.timebarValue}>
-          {secondsText(range.from)} s – {secondsText(range.to)} s
-        </span>
-        <span className={styles.spacer} />
-        <button
-          type="button"
-          className={styles.pill}
-          onClick={() => onChange({ from: 0, to: round1(duration) })}
-          disabled={disabled}
-        >
-          Cả câu
-        </button>
-        <button
-          type="button"
-          className={styles.pill}
-          onClick={onPlay}
-          disabled={disabled}
-          aria-keyshortcuts="Alt+R"
-          title="Nghe đoạn đã chọn (Alt+R)"
-        >
-          Nghe đoạn đã chọn
-        </button>
-      </div>
       <div className={styles.track} ref={trackRef} data-testid="timebar-track">
         <div
           className={styles.selected}
