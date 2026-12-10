@@ -1,10 +1,11 @@
 // Hint ladder UI (US3, T087; PRD §4.4 H-02..H-09; prototype v6.2).
 // - HintRow: proper-noun chips (H-09), the "Đã mở thêm gợi ý" message and the counter
 //   "nghe lại N lần / kiểm tra Y lần" whose replay number is coloured by the unlocked level (H-02).
-// - HintPanel: one slot per normalised expected token (level ≥ 1). Slot states come from
+// - HintPanel: one slot per original word of the sentence (level ≥ 1; owner decision 2026-12-10),
+//   with its punctuation drawn outside the slot ("Doug." → slot "Doug" + "."). Slots come from
 //   `checkAnswer` of @dictation/grading; this file only draws them.
 // The learner never sees thresholds, level names or progress (FR-042, FR-044).
-import type { CharMark, CheckResult, HintLevel, SlotState } from '@dictation/grading';
+import type { CharMark, CheckResult, HintLevel, WordSlot } from '@dictation/grading';
 import styles from './lesson.module.css';
 
 export type { HintLevel };
@@ -94,8 +95,7 @@ function NearMiss({ marks, typed }: { marks: readonly CharMark[]; typed: string 
 
 export interface HintPanelProps {
   level: HintLevel;
-  /** Normalised expected tokens (`normalizeTokens`); slot `i` is token `i`. */
-  tokens: readonly string[];
+  /** Slot `i` is original word `i` of the sentence (`displayWords`). */
   result: Pick<CheckResult, 'slots' | 'firstLetters'>;
   /** The text changed after the last check (H-04). */
   stale: boolean;
@@ -103,10 +103,10 @@ export interface HintPanelProps {
 }
 
 /** Word slots of the sentence (level ≥ 1): placeholders, filled words, near misses, reveals. */
-export function HintPanel({ level, tokens, result, stale, onReveal }: HintPanelProps) {
+export function HintPanel({ level, result, stale, onReveal }: HintPanelProps) {
   const canReveal = level >= 1;
 
-  const renderSlot = (s: SlotState, i: number) => {
+  const renderSlot = (s: WordSlot, i: number) => {
     const common = { 'data-slot': s.kind, 'data-slot-index': i };
     switch (s.kind) {
       case 'correct':
@@ -138,8 +138,7 @@ export function HintPanel({ level, tokens, result, stale, onReveal }: HintPanelP
           </span>
         );
       case 'empty': {
-        const token = tokens[i] ?? '';
-        const len = [...token].length;
+        const len = s.length;
         const first = level >= 3 ? (result.firstLetters?.[i] ?? '') : '';
         const text = first + '_'.repeat(Math.max(0, len - [...first].length));
         if (!canReveal) {
@@ -149,7 +148,7 @@ export function HintPanel({ level, tokens, result, stale, onReveal }: HintPanelP
             </span>
           );
         }
-        const name = `Hiện từ số ${i + 1} (${len} chữ cái${first ? `, bắt đầu bằng "${first}"` : ''})`;
+        const name = `Hiện từ số ${i + 1} (${len} ký tự${first ? `, bắt đầu bằng "${first}"` : ''})`;
         return (
           <button
             {...common}
@@ -182,11 +181,13 @@ export function HintPanel({ level, tokens, result, stale, onReveal }: HintPanelP
           </>
         )}
       </p>
-      <p className={styles.skeleton}>
+      <p className={styles.skeleton} data-testid="hint-words">
         {result.slots.map((s, i) => (
           <span key={i}>
             {i > 0 && ' '}
+            {s.before}
             {renderSlot(s, i)}
+            {s.after}
           </span>
         ))}
       </p>

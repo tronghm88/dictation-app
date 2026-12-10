@@ -207,7 +207,7 @@ tokens appear in order in the normalised `edited_text` (`packages/grading`).
 | partial_ranges | jsonb **[changed]** | `[{from_s, to_s}]` time ranges, not word ranges |
 | submits | int | checks (Enter) |
 | hint_level | smallint 0–4 **[new]** | restored on resume (FR-032b) |
-| revealed_word_idx | int[] **[new]** | restored on resume |
+| revealed_word_idx | int[] **[new]** | indexes of the ORIGINAL words of `coalesce(edited_text, text)` (`displayWords` of `packages/grading`: whitespace-separated words with a letter or digit), not normalised tokens (owner decision 2026-12-10); the api refuses an index outside the sentence (422) and drops stored ones on the next save; restored on resume; the score counts them |
 | hints_used | jsonb | `[{level, at}]` and reveals (F-14) |
 | time_spent_ms | int | |
 | first_submit_accuracy | real null | 0–1 |

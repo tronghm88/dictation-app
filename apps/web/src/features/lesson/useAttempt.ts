@@ -8,9 +8,17 @@
 // - Hint ladder (US3, T088): full and slow replays unlock levels with `hintLevelForReplays`
 //   (range replays do not count, owner decision); words can be revealed from level 1; "show full
 //   sentence" at level 4 finishes with outcome `revealed`. Every unlocked level and revealed word
-//   is recorded in `hintsUsed` (FR-048).
+//   is recorded in `hintsUsed` (FR-048). Revealed words are ORIGINAL word indexes of the expected
+//   text (`displayWords`); saved indexes outside the sentence (old token indexes, words removed by
+//   a correction) are dropped, so they are not shown, saved or scored.
 import { useCallback, useEffect, useLayoutEffect, useState, useSyncExternalStore } from 'react';
-import { checkAnswer, hintLevelForReplays, normalizeTokens, sentenceScore } from '@dictation/grading';
+import {
+  checkAnswer,
+  displayWords,
+  hintLevelForReplays,
+  normalizeTokens,
+  sentenceScore,
+} from '@dictation/grading';
 import type { GradingConfig } from '@dictation/grading';
 import { isApiError } from '../../api';
 import type { ApiClient, AttemptProgress, AttemptProgressUpdate, TimeRange } from '../../api';
@@ -88,7 +96,7 @@ export interface UseAttemptResult extends AttemptView {
   registerRangePlay(range: TimeRange): void;
   check(text: string): CheckOutcome;
   skip(): void;
-  /** Shows one word of the sentence (level ≥ 1, H-08); the index is a normalised token index. */
+  /** Shows one word of the sentence (level ≥ 1, H-08); the index is an original word index (`displayWords`). */
   revealWord(wordIdx: number): void;
   /** "Xem cả câu" (level 4): finishes with outcome `revealed` and score 0. */
   showFullSentence(): void;
@@ -99,6 +107,13 @@ export interface UseAttemptResult extends AttemptView {
 type Deps = Omit<UseAttemptOptions, 'status' | 'initial' | 'initialScore'>;
 
 const clampLevel = (n: number): HintLevel => Math.min(4, Math.max(0, Math.trunc(n))) as HintLevel;
+
+/** Number of original words of the expected answer: the range of `revealedWordIdx`. */
+const wordCount = (segment: Segment): number => displayWords(expectedText(segment)).length;
+
+/** Distinct revealed word indexes that are words of the sentence. */
+const inSentence = (idx: readonly number[], count: number): number[] =>
+  [...new Set(idx)].filter((i) => Number.isInteger(i) && i >= 0 && i < count);
 
 /** Holds the attempt outside React so timers and network calls always see the latest values. */
 class AttemptStore {
@@ -134,7 +149,7 @@ class AttemptStore {
       replaysPartial: resume ? (initial.replaysPartial ?? 0) : 0,
       submits: resume ? (initial.submits ?? 0) : 0,
       hintLevel: resume ? this.levelFor(initial.replaysFull ?? 0, initial.hintLevel ?? 0) : 0,
-      revealedWordIdx: resume ? [...(initial.revealedWordIdx ?? [])] : [],
+      revealedWordIdx: resume ? inSentence(initial.revealedWordIdx ?? [], wordCount(deps.segment)) : [],
       score: !resume && isDone(status) ? initialScore : null,
       saveError: null,
     };
@@ -229,7 +244,10 @@ class AttemptStore {
       replaysPartial: v.replaysPartial + (server.replaysPartial ?? 0),
       submits: v.submits + (server.submits ?? 0),
       hintLevel: Math.max(v.hintLevel, this.levelFor(replaysFull, server.hintLevel ?? 0)),
-      revealedWordIdx: [...new Set([...(server.revealedWordIdx ?? []), ...v.revealedWordIdx])],
+      revealedWordIdx: inSentence(
+        [...(server.revealedWordIdx ?? []), ...v.revealedWordIdx],
+        wordCount(this.deps.segment),
+      ),
       saveError: v.saveError === SAVE_PROGRESS_ERROR ? null : v.saveError,
     });
     if (wasNone) this.deps.onStatusChange(this.deps.segment.id, 'in_progress');
@@ -249,9 +267,14 @@ class AttemptStore {
       partialRanges: [...this.partialRanges],
       submits: v.submits,
       hintLevel: v.hintLevel,
-      revealedWordIdx: [...v.revealedWordIdx],
+      revealedWordIdx: this.revealed(),
       timeSpentMs: this.savedTimeMs + Math.max(0, Date.now() - this.openedAt),
     };
+  }
+
+  /** Revealed word indexes still inside the sentence (the answer may have been corrected since). */
+  private revealed(): number[] {
+    return inSentence(this.view.revealedWordIdx, wordCount(this.deps.segment));
   }
 
   /** The first interaction makes a new sentence "in progress" at once (outline status). */
@@ -387,7 +410,7 @@ class AttemptStore {
       expected: expectedText(segment),
       typed: text,
       hintLevel: clampLevel(v.hintLevel),
-      revealedWordIdx: v.revealedWordIdx,
+      revealedWordIdx: this.revealed(),
       config: grading,
     });
     const submits = v.submits + 1;
@@ -397,7 +420,7 @@ class AttemptStore {
       return 'incorrect';
     }
     const score = sentenceScore(
-      { outcome: 'completed', replays: v.replaysFull, revealedWords: v.revealedWordIdx.length },
+      { outcome: 'completed', replays: v.replaysFull, revealedWords: this.revealed().length },
       grading,
     );
     this.set({ submits, status: 'completed' });
@@ -410,7 +433,7 @@ class AttemptStore {
   revealWord(wordIdx: number) {
     const v = this.view;
     if (isDone(v.status) || v.hintLevel < 1) return;
-    const count = normalizeTokens(expectedText(this.deps.segment)).length;
+    const count = wordCount(this.deps.segment);
     if (!Number.isInteger(wordIdx) || wordIdx < 0 || wordIdx >= count) return;
     if (v.revealedWordIdx.includes(wordIdx)) return;
     this.recordHint({ level: v.hintLevel, wordIdx });

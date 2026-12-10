@@ -64,8 +64,11 @@ export type StoredProgress = Required<ProgressUpdate>;
  * grows (counts, hint level, time spent, revealed words, replayed ranges, hints used), so a late
  * or repeated save — for example from a tab left open on another computer — never undoes newer
  * progress: counts take the maximum, revealed words the union, and lists the longer one.
+ * `revealedWordIdx` are indexes of the original words of the expected text
+ * (`displayWords(coalesce(editedText, text))`); indexes `>= wordCount` (for example token
+ * indexes saved before 2026-12-10, or words removed by a correction) are dropped.
  */
-export function mergeProgress(current: StoredProgress, update: ProgressUpdate): StoredProgress {
+export function mergeProgress(current: StoredProgress, update: ProgressUpdate, wordCount: number): StoredProgress {
   const max = (a: number, b: number | undefined) => (b === undefined ? a : Math.max(a, b));
   const longer = <T>(a: T[], b: T[] | undefined) => (b !== undefined && b.length >= a.length ? b : a);
   return {
@@ -74,7 +77,9 @@ export function mergeProgress(current: StoredProgress, update: ProgressUpdate): 
     submits: max(current.submits, update.submits),
     hintLevel: max(current.hintLevel, update.hintLevel),
     timeSpentMs: max(current.timeSpentMs, update.timeSpentMs),
-    revealedWordIdx: [...new Set([...current.revealedWordIdx, ...(update.revealedWordIdx ?? [])])].sort((a, b) => a - b),
+    revealedWordIdx: [...new Set([...current.revealedWordIdx, ...(update.revealedWordIdx ?? [])])]
+      .filter((i) => i >= 0 && i < wordCount)
+      .sort((a, b) => a - b),
     partialRanges: longer(current.partialRanges, update.partialRanges),
     hintsUsed: longer(current.hintsUsed, update.hintsUsed),
   };

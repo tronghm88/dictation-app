@@ -677,6 +677,15 @@ export interface paths {
                     };
                     content?: never;
                 };
+                /** @description A revealedWordIdx is outside the original words of the sentence (code revealed_word_out_of_range) */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
             };
         };
         trace?: never;
@@ -713,6 +722,15 @@ export interface paths {
                     };
                     content: {
                         "application/json": components["schemas"]["AttemptResult"];
+                    };
+                };
+                /** @description A finalProgress.revealedWordIdx is outside the original words of the sentence (code revealed_word_out_of_range) */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
             };
@@ -1178,6 +1196,7 @@ export interface components {
             partialRanges?: components["schemas"]["TimeRange"][];
             submits?: number;
             hintLevel?: number;
+            /** @description Indexes of the ORIGINAL words of coalesce(editedText, text) (whitespace-separated words that contain a letter or digit; a punctuation-only word is not counted), not normalised tokens. Owner decision 2026-12-10. Stored indexes outside the sentence are ignored. */
             revealedWordIdx?: number[];
             /** @description Hints used so far (unlocked levels and revealed words); a resumed attempt continues this list */
             hintsUsed?: components["schemas"]["HintUse"][];
@@ -1197,6 +1216,7 @@ export interface components {
             partialRanges?: components["schemas"]["TimeRange"][];
             submits?: number;
             hintLevel?: number;
+            /** @description Indexes of the ORIGINAL words of coalesce(editedText, text) (whitespace-separated words that contain a letter or digit; a punctuation-only word is not counted), not normalised tokens. Owner decision 2026-12-10. An index outside the sentence is refused (422). */
             revealedWordIdx?: number[];
             hintsUsed?: components["schemas"]["HintUse"][];
             timeSpentMs?: number;

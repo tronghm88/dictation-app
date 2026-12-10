@@ -1,8 +1,10 @@
 // Answer checking (F-12, F-13, FR-027, FR-028; contracts/grading-lib.md).
 // Level 0 gives exact match, accuracy and per-word states from an LCS alignment; levels 1–4 add
-// hint slots (H-05..H-08): one slot per normalised expected token.
+// hint slots (H-05..H-08). Grading is token-based; slots are one per ORIGINAL word of the
+// sentence (`displayWords`, owner decision 2026-12-10), built from the token results.
 import type { GradingConfig } from './config';
 import { normalizeTokens } from './normalize';
+import { type DisplayWord, displayWords } from './words';
 
 export type CharMark = { kind: 'ok' } | { kind: 'wrong' } | { kind: 'missing' }; // '‸'
 
@@ -18,6 +20,22 @@ export type SlotState =
   | { kind: 'nearMiss'; typed: string; marks: CharMark[] }
   | { kind: 'revealed'; word: string }; // shown in blue (H-08)
 
+/** Where a slot sits in the sentence: the punctuation drawn around it and its size. */
+export interface WordFrame {
+  /** Punctuation drawn before the slot (e.g. `"`, `(`), never inside it. */
+  before: string;
+  /** Punctuation drawn after the slot (e.g. `.`, `,"`), never inside it. */
+  after: string;
+  /** Characters of the original word (placeholder size): `I'm` → 3, `20` → 2. */
+  length: number;
+}
+
+/**
+ * One slot per original word. `word` of `correct` / `anyPosition` / `revealed` is the original
+ * word as written (`Doug`, `I'm`, `20`); `empty` carries only its frame, never word content.
+ */
+export type WordSlot = SlotState & WordFrame;
+
 /** One step of the word alignment (FR-027). Indexes point into the normalised token lists. */
 export type WordDiff =
   | { state: 'correct' | 'wrong'; expected: string; typed: string; expectedIndex: number; typedIndex: number }
@@ -29,6 +47,7 @@ export interface CheckInput {
   expected: string;
   typed: string;
   hintLevel: 0 | 1 | 2 | 3 | 4;
+  /** Indexes of ORIGINAL words (`displayWords(expected)`); invalid ones are ignored. */
   revealedWordIdx: number[];
   config: GradingConfig;
 }
@@ -37,11 +56,11 @@ export interface CheckResult {
   /** 100% after normalisation (F-13): same tokens, same order, nothing extra. */
   isExactMatch: boolean;
   /**
-   * One per normalised expected token (`normalizeTokens(expected)`); words are the normalised
-   * tokens. Level 0 callers show only `isExactMatch`.
+   * One per original word of `expected` (`displayWords(expected)`). Level 0 callers show only
+   * `isExactMatch`.
    */
-  slots: SlotState[];
-  /** Level ≥ 3: first letter of every normalised expected token (same length as `slots`). */
+  slots: WordSlot[];
+  /** Level ≥ 3: first character of every original word, without leading punctuation (same length as `slots`). */
   firstLetters?: string[];
   /** 0..1, matched tokens / expected tokens. */
   accuracy: number;
@@ -208,7 +227,8 @@ function orderedPairs<A, B>(a: readonly A[], b: readonly B[], match: (x: A, y: B
 }
 
 /**
- * Hint slots for levels 1–4 (H-05..H-07). Order of rules:
+ * Token states for levels 1–4 (H-05..H-07), one per normalised expected token; `checkAnswer`
+ * groups them into word slots. Order of rules:
  * 1. ordered `correct` words from the LCS alignment (`words`);
  * 2. level ≥ 2: every other typed token, in typed order, fills the earliest free expected slot
  *    with the same token as `anyPosition` (so a repeated word shows at most as often as typed);
@@ -267,43 +287,62 @@ function hintSlots(
 }
 
 /**
+ * Slot of one original word from the states of its tokens: `correct` when every token is an
+ * ordered match; `anyPosition` when every token is matched and at least one only by any position;
+ * `nearMiss` only for a word of one token; otherwise `empty` (a partly matched word shows nothing).
+ */
+function wordState(word: DisplayWord, tokens: readonly SlotState[]): SlotState {
+  const states = word.tokenIdx.map((k) => tokens[k] ?? { kind: 'empty' as const });
+  if (states.every((t) => t.kind === 'correct')) return { kind: 'correct', word: word.text, ordered: true };
+  if (states.every((t) => t.kind === 'correct' || t.kind === 'anyPosition')) {
+    return { kind: 'anyPosition', word: word.text };
+  }
+  const only = states.length === 1 ? states[0] : undefined;
+  if (only?.kind === 'nearMiss') return only;
+  return { kind: 'empty' };
+}
+
+/**
  * Checks a typed answer against the expected sentence. `isExactMatch`, `accuracy` and `words`
- * do not depend on the hint level. `slots` has one entry per normalised expected token:
+ * are token-based and do not depend on the hint level. `slots` has one entry per original word
+ * (`displayWords(expected)`), built from token states:
  * level 0 → ordered matches only; level 1 → ordered matches and near-misses (H-05, H-06);
  * level ≥ 2 → also any-position matches with repeat limits (H-07); level ≥ 3 → `firstLetters`.
  * Level 4 returns the same as level 3: "show full sentence" is an action of the caller, not a
- * slot state. Revealed words (`revealedWordIdx`, token indexes) show as `revealed` at every level
- * unless the slot is already `correct` / `anyPosition`; out-of-range indexes are ignored.
+ * slot state. Revealed words (`revealedWordIdx`, original word indexes) show as `revealed` at
+ * every level unless the slot is already `correct` / `anyPosition`; invalid indexes are ignored.
  */
 export function checkAnswer(input: CheckInput): CheckResult {
   const expected = normalizeTokens(input.expected);
   const typed = normalizeTokens(input.typed);
   const words = alignTokens(expected, typed);
+  const frame = displayWords(input.expected);
 
   let matched = 0;
   for (const w of words) if (w.state === 'correct') matched++;
 
-  let slots: SlotState[];
+  let tokenSlots: SlotState[];
   if (input.hintLevel >= 1) {
-    slots = hintSlots(expected, typed, words, input.hintLevel, input.config);
+    tokenSlots = hintSlots(expected, typed, words, input.hintLevel, input.config);
   } else {
-    slots = expected.map(() => ({ kind: 'empty' }));
+    tokenSlots = expected.map(() => ({ kind: 'empty' }));
     for (const w of words) {
-      if (w.state === 'correct') slots[w.expectedIndex] = { kind: 'correct', word: w.expected, ordered: true };
+      if (w.state === 'correct') tokenSlots[w.expectedIndex] = { kind: 'correct', word: w.expected, ordered: true };
     }
   }
 
-  for (const idx of input.revealedWordIdx) {
-    const slot = slots[idx];
-    const word = expected[idx];
-    if (!Number.isInteger(idx) || slot === undefined || word === undefined) continue;
-    if (slot.kind === 'correct' || slot.kind === 'anyPosition') continue;
-    slots[idx] = { kind: 'revealed', word };
-  }
+  const revealed = new Set(input.revealedWordIdx.filter((i) => Number.isInteger(i) && i >= 0 && i < frame.length));
+  const slots: WordSlot[] = frame.map((w, i) => {
+    let state = wordState(w, tokenSlots);
+    if (revealed.has(i) && state.kind !== 'correct' && state.kind !== 'anyPosition') {
+      state = { kind: 'revealed', word: w.text };
+    }
+    return { ...state, before: w.before, after: w.after, length: [...w.text].length };
+  });
 
   const isExactMatch = expected.length === typed.length && matched === expected.length;
   const accuracy = expected.length === 0 ? (typed.length === 0 ? 1 : 0) : matched / expected.length;
   const result: CheckResult = { isExactMatch, slots, accuracy, words };
-  if (input.hintLevel >= 3) result.firstLetters = expected.map((token) => [...token][0] ?? '');
+  if (input.hintLevel >= 3) result.firstLetters = frame.map((w) => [...w.text][0] ?? '');
   return result;
 }

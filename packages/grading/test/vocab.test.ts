@@ -13,7 +13,8 @@ describe('vocabStillMatches (FR-030a)', () => {
 
   it('compares normalised tokens (case, punctuation, contractions, spelling, numbers)', () => {
     expect(vocabStillMatches('Colour', 'What a color!')).toBe(true);
-    expect(vocabStillMatches('I am', "Yes, I'm here.")).toBe(true);
+    expect(vocabStillMatches("I'm", 'Yes, I’m here.')).toBe(true);
+    expect(vocabStillMatches('I am', "Yes, I'm here.")).toBe(false);
     expect(vocabStillMatches('twenty one', 'She is 21.')).toBe(true);
   });
 

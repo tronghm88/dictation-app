@@ -1,11 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { checkAnswer, defaultGradingConfig } from '../src';
-import type { CheckInput, SlotState } from '../src';
+import type { CheckInput, SlotState, WordSlot } from '../src';
 
 const PROFESSOR = 'Professor Whitmore had promised to finish the report before the conference in Lisbon.';
 
 const check = (expected: string, typed: string, extra: Partial<CheckInput> = {}) =>
   checkAnswer({ expected, typed, hintLevel: 1, revealedWordIdx: [], config: defaultGradingConfig, ...extra });
+
+/** The slot state without its word frame (before / after / length). */
+const stateOf = (slot: WordSlot | undefined) => {
+  if (!slot) return slot;
+  const { before: _b, after: _a, length: _l, ...state } = slot;
+  return state;
+};
 
 const kinds = (slots: SlotState[]) => slots.map((s) => s.kind);
 
@@ -13,7 +20,7 @@ describe('checkAnswer at level 1: ordered matching (H-05, H-08)', () => {
   it('"professor whit" fills only slot 0; every other slot is empty, not wrong (spec US3 scenario 3)', () => {
     const { slots } = check(PROFESSOR, 'professor whit');
     expect(slots).toHaveLength(13);
-    expect(slots[0]).toEqual({ kind: 'correct', word: 'professor', ordered: true });
+    expect(stateOf(slots[0])).toEqual({ kind: 'correct', word: 'Professor', ordered: true });
     expect(slots.slice(1).every((s) => s.kind === 'empty')).toBe(true);
   });
 
@@ -42,15 +49,16 @@ describe('checkAnswer at level 1: ordered matching (H-05, H-08)', () => {
 
   it('shows revealed words, but a typed correct word wins over a reveal', () => {
     const { slots } = check('where do you think we are', 'where', { revealedWordIdx: [0, 2] });
-    expect(slots[0]).toEqual({ kind: 'correct', word: 'where', ordered: true });
-    expect(slots[2]).toEqual({ kind: 'revealed', word: 'you' });
-    expect(slots[1]).toEqual({ kind: 'empty' });
+    expect(stateOf(slots[0])).toEqual({ kind: 'correct', word: 'where', ordered: true });
+    expect(stateOf(slots[2])).toEqual({ kind: 'revealed', word: 'you' });
+    expect(stateOf(slots[1])).toEqual({ kind: 'empty' });
   });
 
-  it('shows revealed words at every level, using the normalised token', () => {
+  it('shows revealed words at every level, using the original word', () => {
     for (const hintLevel of [0, 1, 2, 3, 4] as const) {
-      const { slots } = check("I'm here", '', { hintLevel, revealedWordIdx: [1] });
-      expect(slots[1]).toEqual({ kind: 'revealed', word: 'am' });
+      const { slots } = check("I'm here at 20.", '', { hintLevel, revealedWordIdx: [0, 3] });
+      expect(stateOf(slots[0])).toEqual({ kind: 'revealed', word: "I'm" });
+      expect(stateOf(slots[3])).toEqual({ kind: 'revealed', word: '20' });
     }
   });
 

@@ -14,16 +14,16 @@ describe('mergeProgress (FR-032b: saved progress only grows within an attempt)',
   };
 
   it('keeps stored values for fields the update does not send', () => {
-    expect(mergeProgress(stored, {})).toEqual(stored);
+    expect(mergeProgress(stored, {}, 10)).toEqual(stored);
   });
 
   it('takes higher counts and the union of revealed words, sorted', () => {
-    const m = mergeProgress(stored, { replaysFull: 11, submits: 1, hintLevel: 3, revealedWordIdx: [0, 4], timeSpentMs: 7000 });
+    const m = mergeProgress(stored, { replaysFull: 11, submits: 1, hintLevel: 3, revealedWordIdx: [0, 4], timeSpentMs: 7000 }, 10);
     expect(m).toMatchObject({ replaysFull: 11, submits: 3, hintLevel: 3, revealedWordIdx: [0, 1, 4], timeSpentMs: 7000 });
   });
 
   it('never lowers counts from a late save', () => {
-    const m = mergeProgress(stored, { replaysFull: 4, replaysPartial: 0, hintLevel: 1, timeSpentMs: 10 });
+    const m = mergeProgress(stored, { replaysFull: 4, replaysPartial: 0, hintLevel: 1, timeSpentMs: 10 }, 10);
     expect(m).toMatchObject({ replaysFull: 9, replaysPartial: 2, hintLevel: 2, timeSpentMs: 5000 });
   });
 
@@ -32,9 +32,14 @@ describe('mergeProgress (FR-032b: saved progress only grows within an attempt)',
       { fromS: 1, toS: 2 },
       { fromS: 1.5, toS: 2.5 },
     ];
-    expect(mergeProgress(stored, { partialRanges: longer }).partialRanges).toEqual(longer);
-    expect(mergeProgress(stored, { partialRanges: [] }).partialRanges).toEqual(stored.partialRanges);
-    expect(mergeProgress(stored, { hintsUsed: [{ level: 1 }, { level: 2 }] }).hintsUsed).toHaveLength(2);
+    expect(mergeProgress(stored, { partialRanges: longer }, 10).partialRanges).toEqual(longer);
+    expect(mergeProgress(stored, { partialRanges: [] }, 10).partialRanges).toEqual(stored.partialRanges);
+    expect(mergeProgress(stored, { hintsUsed: [{ level: 1 }, { level: 2 }] }, 10).hintsUsed).toHaveLength(2);
+  });
+
+  it('drops revealed word indexes outside the sentence words (e.g. old token indexes)', () => {
+    expect(mergeProgress(stored, { revealedWordIdx: [2, 3] }, 4).revealedWordIdx).toEqual([1, 2, 3]);
+    expect(mergeProgress({ ...stored, revealedWordIdx: [0, 7, 12] }, {}, 3).revealedWordIdx).toEqual([0]);
   });
 });
 

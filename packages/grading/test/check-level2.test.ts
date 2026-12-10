@@ -1,12 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import { checkAnswer, defaultGradingConfig, normalizeTokens } from '../src';
-import type { CheckInput, SlotState } from '../src';
+import type { CheckInput, SlotState, WordSlot } from '../src';
 
 // Three "the" (token indexes 2, 7 and 11).
 const MARIA = "Maria was the only person who believed the strange story about the captain's ship.";
 
 const check = (expected: string, typed: string, extra: Partial<CheckInput> = {}) =>
   checkAnswer({ expected, typed, hintLevel: 2, revealedWordIdx: [], config: defaultGradingConfig, ...extra });
+
+/** The slot state without its word frame (before / after / length). */
+const stateOf = (slot: WordSlot | undefined) => {
+  if (!slot) return slot;
+  const { before: _b, after: _a, length: _l, ...state } = slot;
+  return state;
+};
 
 const shown = (slots: SlotState[]) =>
   slots.flatMap((s, i) => (s.kind === 'correct' || s.kind === 'anyPosition' ? [{ i, word: s.word }] : []));
@@ -47,9 +54,9 @@ describe('checkAnswer at level 2: any-position matching (H-07)', () => {
   it('puts a repeated leftover word at its earliest free position', () => {
     // "mat" is the in-order match; "the" is left over and goes to index 0, not 4.
     const { slots } = check('the cat sat on the mat', 'mat the');
-    expect(slots[5]).toEqual({ kind: 'correct', word: 'mat', ordered: true });
-    expect(slots[0]).toEqual({ kind: 'anyPosition', word: 'the' });
-    expect(slots[4]).toEqual({ kind: 'empty' });
+    expect(stateOf(slots[5])).toEqual({ kind: 'correct', word: 'mat', ordered: true });
+    expect(stateOf(slots[0])).toEqual({ kind: 'anyPosition', word: 'the' });
+    expect(stateOf(slots[4])).toEqual({ kind: 'empty' });
   });
 
   it('never shows a word more times than it was typed', () => {

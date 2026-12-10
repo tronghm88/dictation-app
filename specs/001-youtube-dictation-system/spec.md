@@ -57,6 +57,20 @@ library nếu cần."
   type of video to suggest). The backend renders the final text in the learner's language from
   templates and fills in numbers from the input.
 
+### Session 2026-12-10 (owner decisions during implementation)
+
+- Q: Are contractions normalised before comparing ("I'm" = "I am")? → A: No. A contraction
+  sounds different, and recognising it by ear is part of the practice. "I'm" and "I am" are
+  different answers in both directions (FR-026, US2 scenario 3). Supersedes PRD F-11 on this point.
+- Q: What does the hint word frame show? → A: One slot per original word of the sentence, sized
+  and shown as written (capitals, apostrophes, digits); punctuation stays outside the slot.
+  Grading still compares normalised tokens. `revealedWordIdx` counts original words.
+- Q: Can a word of 1–2 letters be a near-miss? → A: No (`nearMiss.minWordLen = 3`): typing "in"
+  for "on" is hearing another word, and the mark would give the short word away (prototype v6.2).
+- Q: Do partial (time-range) replays count toward the hint ladder or the score, and is the
+  first play of a resumed sentence a replay? → A: Range replays do not count; the first play of
+  a resumed sentence counts as a replay (kept as implemented).
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Add a YouTube video and get a ready lesson (Priority: P1)
@@ -110,8 +124,10 @@ or computer at the right sentence.
 2. **Given** a sentence is being practised, **When** the learner selects a time range on the
    sentence's time bar (for example 3.2 s to 5.0 s), **Then** only that range plays. The time bar
    shows no words and no word count. [F-07, changed by clarification 2026-12-05]
-3. **Given** the expected answer is "I am 20", **When** the learner types "I'm twenty" and
-   presses Enter, **Then** the sentence is marked correct. [F-11, H-03]
+3. **Given** the expected answer is "I'm 20", **When** the learner types "I'm twenty" and
+   presses Enter, **Then** the sentence is marked correct; typing "I am twenty" is **not**
+   correct, because recognising a contraction by ear is part of the practice. [F-11, H-03,
+   changed by owner decision 2026-12-10]
 4. **Given** a completed sentence, **When** it is shown, **Then** the translation, subtitles and
    low-confidence words (shown faded) become visible. [F-17, H-03, H-10]
 5. **Given** the expected answer is wrong, **When** the learner corrects it, even to a different
@@ -388,8 +404,11 @@ completed lesson, one with neither) and check the streak and heatmap.
   the speeds the player supports. [F-08]
 - **FR-025**: The system MUST provide keyboard shortcuts for replaying the sentence, replaying
   the selected range, previous/next sentence and checking. [F-09]
-- **FR-026**: Before comparing, the system MUST normalise case, punctuation, contractions
-  (I'm = I am), numbers (20 = twenty) and British/American spelling. [F-11]
+- **FR-026**: Before comparing, the system MUST normalise case, punctuation (including curly
+  vs straight apostrophes), numbers (20 = twenty) and British/American spelling. Contractions
+  MUST NOT be expanded: "I'm" and "I am" are different answers, because a contraction sounds
+  different and recognising it is part of listening practice. [F-11, changed by owner decision
+  2026-12-10; PRD F-11 and its acceptance criterion "I'm twenty" = "I am 20" are superseded]
 - **FR-027**: The system MUST compare the answer word by word and mark words as correct, wrong,
   missing or extra. [F-12]
 - **FR-028**: A sentence MUST be completed only when the answer matches 100% after

@@ -64,7 +64,7 @@ test('hint ladder: levels by replays, colours, hints, reveal, show full sentence
   await expect(replayNumber(page)).toHaveCSS('color', LEVEL_RGB[1] ?? '');
   await expect(unlockMessage(page)).toBeVisible();
   await expectNoLevelInfo(page);
-  await expect(slot(page, 0)).toHaveText('maria');
+  await expect(slot(page, 0)).toHaveText('Maria'); // the original word, as written
   await expect(slot(page, 1)).toHaveText('was');
   await expect(slot(page, 2)).toHaveText('___');
   await expect(slot(page, 2)).toHaveAttribute('data-slot', 'empty');
@@ -146,6 +146,40 @@ test('hint ladder: levels by replays, colours, hints, reveal, show full sentence
     { level: 2, wordIdx: 1, at: expect.any(String) as unknown },
   ]);
   await expect(page.getByRole('navigation', { name: 'Các câu trong bài' })).toContainText('Xem đáp án');
+  await context.close();
+});
+
+test('the word frame shows the original words: one slot per word, punctuation outside, reveal by word index', async ({
+  browser,
+}) => {
+  const backend = new FakeBackend([seg(1, 1, 4, "Hi, I'm Doug. I'm 20 and I live in Zambia.", 'Chào, tôi là Doug…')]);
+  const context = await browser.newContext({ ...devices['Desktop Chrome'] });
+  await prepare(context, backend);
+  const page = await context.newPage();
+  await page.goto(lessonUrl);
+  await expect(page.getByText('Câu 1 / 1')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Nghe lại câu' }).click();
+  await replayTo(page, 5);
+  const words = page.getByTestId('hint-words');
+  await expect(panel(page).locator('[data-slot-index]')).toHaveCount(10);
+  await expect(words).toHaveText("__, ___ ____. ___ __ ___ _ ____ __ ______.");
+
+  // A contraction is one word and must be typed as a contraction; digits show as written.
+  await answerBox(page).fill('hi i am doug');
+  await answerBox(page).press('Enter');
+  await expect(slot(page, 0)).toHaveText('Hi');
+  await expect(slot(page, 1)).toHaveAttribute('data-slot', 'empty');
+  await answerBox(page).fill("hi i'm doug i'm twenty");
+  await answerBox(page).press('Enter');
+  await expect(words).toHaveText("Hi, I'm Doug. I'm 20 ___ _ ____ __ ______.");
+  await expect(slot(page, 2)).toHaveText('Doug'); // the full stop is outside the slot
+
+  // Reveal "Zambia" (word 9; it was token 11 before 2026-12-10).
+  await slot(page, 9).click();
+  await expect(slot(page, 9)).toHaveAttribute('data-slot', 'revealed');
+  await expect(slot(page, 9)).toHaveText('Zambia');
+  await expect.poll(() => backend.attempts[0]?.revealedWordIdx ?? [], { timeout: 5000 }).toEqual([9]);
   await context.close();
 });
 

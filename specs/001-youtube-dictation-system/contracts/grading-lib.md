@@ -15,7 +15,19 @@ export const defaultGradingConfig: GradingConfig;
 
 // normalize.ts — F-11
 export function normalizeTokens(text: string): string[];
-// "I'm twenty!" -> ["i","am","twenty"];  "I am 20" -> ["i","am","twenty"]
+// lower case; punctuation removed except in-word apostrophes (’ ‘ ʼ become '); numbers 0–999 999,
+// ordinals and simple decimals as words; British -> American spelling. Contractions are KEPT as
+// one token (owner decision 2026-12-10): hearing a contraction is part of the practice.
+// "I'm twenty!" -> ["i'm","twenty"];  "I’m 20" -> ["i'm","twenty"];  "I am 20" -> ["i","am","twenty"]
+
+// words.ts — hint word frame (owner decision 2026-12-10)
+export interface DisplayWord {
+  text: string;        // the word as written, without punctuation around it: "I'm", "20", "Doug"
+  before: string;      // punctuation drawn before the slot, e.g. '"', '('
+  after: string;       // punctuation drawn after the slot, e.g. '.', ',"'
+  tokenIdx: number[];  // indexes into normalizeTokens(text) of the tokens of this word (>= 1)
+}
+export function displayWords(text: string): DisplayWord[];
 
 // diff.ts — F-12, H-05, H-06, H-07
 export type SlotState =
@@ -24,19 +36,21 @@ export type SlotState =
   | { kind: 'anyPosition'; word: string }              // level ≥ 2, dotted underline
   | { kind: 'nearMiss'; typed: string; marks: CharMark[] } // yellow, no correct letters revealed
   | { kind: 'revealed'; word: string };                // shown in blue (H-08)
+export interface WordFrame { before: string; after: string; length: number } // length = characters of the original word
+export type WordSlot = SlotState & WordFrame;          // one per original word
 export type CharMark = { kind: 'ok' } | { kind: 'wrong' } | { kind: 'missing' }; // '‸'
 
 export interface CheckInput {
   expected: string;          // coalesce(editedText, text)
   typed: string;
   hintLevel: 0 | 1 | 2 | 3 | 4;
-  revealedWordIdx: number[];
+  revealedWordIdx: number[];  // ORIGINAL word indexes (displayWords(expected)); invalid ones ignored
   config: GradingConfig;
 }
 export interface CheckResult {
   isExactMatch: boolean;     // 100% after normalisation (F-13)
-  slots: SlotState[];        // one per normalised expected token; level 0 callers show only isExactMatch
-  firstLetters?: string[];   // level ≥ 3, one per normalised expected token
+  slots: WordSlot[];         // one per ORIGINAL word (displayWords(expected)); level 0 callers show only isExactMatch
+  firstLetters?: string[];   // level ≥ 3, first character of each original word (no leading punctuation)
   accuracy: number;          // 0..1, matched tokens / expected tokens
   words: WordDiff[];         // word-by-word alignment in sentence order (FR-027)
 }
@@ -73,11 +87,45 @@ export function vocabStillMatches(itemText: string, expectedText: string): boole
 
 ## Hint slots (`checkAnswer`, levels 0–4)
 
-**Slots are normalised tokens.** There is one slot per token of `normalizeTokens(expected)`, so
-`"I'm 20"` has three slots (`i`, `am`, `twenty`). `revealedWordIdx`, `slots[i]` and
-`firstLetters[i]` all use these token indexes (the api stores `revealedWordIdx` the same way).
-The web draws each placeholder with the length of its token and shows correct, any-position and
-revealed words as the normalised token (lower case, contractions expanded, numbers as words).
+**Slots are the original words of the sentence** (owner decision 2026-12-10; this replaces the
+earlier "one slot per normalised token" rule). Grading stays token-based: `isExactMatch`,
+`accuracy` and `words` use `normalizeTokens`. Only the slot layer changes.
+
+- **Words**: `displayWords(expected)` splits the text on whitespace. Each word keeps its text
+  as written (`text`: capitals, apostrophes, digits), the punctuation around it (`before` /
+  `after`), and the indexes of the tokens it produces (`tokenIdx`). A punctuation-only word
+  (`—`, `…`) has no token and no slot: it is added to the `after` of the word before it (or to
+  the `before` of the next word at the start of the sentence).
+- **Invariant (tested)**: the `tokenIdx` of all words, in order, are `0 .. n-1` for
+  `n = normalizeTokens(expected).length` (fixtures with hyphens, contractions, numbers,
+  ordinals, decimals, UK spelling, punctuation-only words, combining marks). This holds because
+  `normalizeTokens` never joins or splits across whitespace. If it ever breaks, `displayWords`
+  falls back to one word per token, shown as the token (the old behaviour), so indexes stay valid.
+- Example: `"Hi, I'm Doug. I'm 20 and I live in Zambia."` has 10 words and 10 slots
+  (`Hi` + `,`, `I'm`, `Doug` + `.`, `I'm`, `20`, `and`, `I`, `live`, `in`, `Zambia` + `.`);
+  `"a well-known man"` has 3 words, `well-known` gives 2 tokens.
+- `revealedWordIdx`, `slots[i]` and `firstLetters[i]` use these **original word indexes**
+  everywhere (grading input, api storage and validation, web). The api refuses an index
+  `>= displayWords(coalesce(editedText, text)).length` (422 `revealed_word_out_of_range`) and
+  drops stored out-of-range indexes (e.g. token indexes saved before this change) on the next
+  save; the web ignores them; the score counts the valid ones.
+- `lowConfidenceWordIdx` (F-17) are positions of ASR words in `text`, joined with single spaces
+  by the worker, so they are whitespace-word positions of `text`. They line up with
+  `displayWords(text)` unless `text` contains a punctuation-only ASR word (not counted by
+  `displayWords`), and they never refer to `editedText`. The two lists are used independently.
+- The web draws each slot with `before`, then the slot, then `after` (`Doug` in the slot, `.`
+  outside, as in the prototype). An empty slot is `length` underscores (`I'm` → `___`,
+  `20` → `__`); at level ≥ 3 the first one is `firstLetters[i]` (`2_`).
+
+Word state from its token states (computed as in the table below):
+
+| Word slot | Rule |
+|---|---|
+| `correct` (`word` = original text) | every token of the word is an ordered match |
+| `anyPosition` (`word` = original text) | every token is matched and at least one only by any position (level ≥ 2) |
+| `nearMiss` (`typed`, `marks` of the token) | the word has exactly one token and that token is a near-miss |
+| `empty` | anything else, including a word with only some tokens matched: no partial content is shown |
+| `revealed` (`word` = original text) | the word index is in `revealedWordIdx` and the word is not `correct` / `anyPosition` |
 
 `isExactMatch`, `accuracy` and `words` never depend on the hint level. `slots` are built in this
 order:
@@ -87,10 +135,10 @@ order:
 | 0 | ordered `correct` from the LCS alignment; everything else `empty` (callers show only `isExactMatch`) |
 | 1 | ordered `correct` (H-05) + `nearMiss` (H-06); untyped and unmatched slots stay `empty`, never wrong |
 | 2 | level 1 + `anyPosition` (H-07): each typed token not used in the ordered match fills, in typed order, the earliest free slot with the same token, so a repeated word shows at most as many times as it was typed. Exact any-position matches are found before near-misses. |
-| 3 | level 2 + `firstLetters` (first letter of each token) |
+| 3 | level 2 + `firstLetters` (first character of each original word) |
 | 4 | same result as level 3; "Xem cả câu" is a caller action (outcome `revealed`, score 0), not a slot state |
 
-- **Near-miss (H-06)**: only between two ordered matches (the gap they belong to), so nothing
+- **Near-miss (H-06)** (computed per token, shown only for a word of one token): only between two ordered matches (the gap they belong to), so nothing
   after the last typed word is compared. In each gap the free typed and expected tokens are
   paired in order, longest pairing. A pair is a near-miss when
   `1 ≤ distance ≤ limit` (Levenshtein, by letters), where `limit` is `shortMaxDistance` if the
@@ -99,17 +147,19 @@ order:
 - **CharMark**: the marks run over the learner's own `typed` token. `ok` and `wrong` each use the
   next typed letter (an extra typed letter is `wrong`); `missing` is a `‸` that uses no letter.
   So the web renders the typed letters plus `‸`, and never letters the learner did not type.
-- **Revealed (H-08)**: each valid index in `revealedWordIdx` becomes `{ kind: 'revealed' }` at
-  every level, unless that slot is already `correct` or `anyPosition`; a reveal wins over a
-  near-miss. Indexes outside the sentence are ignored. A revealed word still has to be typed:
+- **Revealed (H-08)**: each valid original word index in `revealedWordIdx` becomes
+  `{ kind: 'revealed', word }` at every level, unless that word is already `correct` or
+  `anyPosition`; a reveal wins over a near-miss and over a partly matched word. Indexes outside
+  the sentence are ignored. A revealed word still has to be typed:
   it does not change `isExactMatch` or `accuracy`.
 
 ## Required named tests (from PRD §4 acceptance criteria and spec)
 
 | Test | Function |
 |---|---|
-| `"I'm twenty"` matches `"I am 20"` | `checkAnswer` |
-| level 1, `"professor whit"` → only slot 0 correct, others `empty` | `checkAnswer` |
+| `"I'm twenty"` matches `"I'm 20"`; `"I'm twenty"` does not match `"I am 20"` and the reverse; don't / won't / can't / it's / we'll vs full forms; `I’m` (curly) matches `I'm` | `checkAnswer`, `normalizeTokens` |
+| `"Hi, I'm Doug. I'm 20 and I live in Zambia."` → 10 word slots; `tokenIdx` of all words = `normalizeTokens` indexes for every fixture | `displayWords`, `checkAnswer` |
+| level 1, `"professor whit"` → only slot 0 correct (`Professor`), others `empty` | `checkAnswer` |
 | level 2, three "the": `"story ship person the"` → 4 words shown; add one "the" → exactly 2 "the" | `checkAnswer` |
 | thresholds 5/8/11/14 map to levels 1/2/3/4 | `hintLevelForReplays` |
 | near-miss: ≤ 5 letters distance 1, longer 2; wrong letter marked, `‸` for missing, correct letters not revealed | `checkAnswer` |

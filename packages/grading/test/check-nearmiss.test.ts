@@ -1,9 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { checkAnswer, defaultGradingConfig, mergeGradingConfig } from '../src';
-import type { CharMark, CheckInput, SlotState } from '../src';
+import type { CharMark, CheckInput, SlotState, WordSlot } from '../src';
 
 const check = (expected: string, typed: string, extra: Partial<CheckInput> = {}) =>
   checkAnswer({ expected, typed, hintLevel: 1, revealedWordIdx: [], config: defaultGradingConfig, ...extra });
+
+/** The slot state without its word frame (before / after / length). */
+const stateOf = (slot: WordSlot | undefined) => {
+  if (!slot) return slot;
+  const { before: _b, after: _a, length: _l, ...state } = slot;
+  return state;
+};
 
 const ok: CharMark = { kind: 'ok' };
 const wrong: CharMark = { kind: 'wrong' };
@@ -26,12 +33,12 @@ function render(slot: SlotState | undefined): string {
 describe('near-miss marks (H-06)', () => {
   it('marks a wrong letter in a short word (distance 1, ≤ 5 letters)', () => {
     const { slots } = check('the cat sat', 'the cot sat');
-    expect(slots[1]).toEqual({ kind: 'nearMiss', typed: 'cot', marks: [ok, wrong, ok] });
+    expect(stateOf(slots[1])).toEqual({ kind: 'nearMiss', typed: 'cot', marks: [ok, wrong, ok] });
   });
 
   it('marks a missing letter with ‸ and never reveals it', () => {
     const { slots } = check('I will receive it', 'I will recive it');
-    expect(slots[2]).toEqual({ kind: 'nearMiss', typed: 'recive', marks: [ok, ok, ok, missing, ok, ok, ok] });
+    expect(stateOf(slots[2])).toEqual({ kind: 'nearMiss', typed: 'recive', marks: [ok, ok, ok, missing, ok, ok, ok] });
     expect(render(slots[2])).toBe('rec‸ive');
   });
 
@@ -101,7 +108,7 @@ describe('near-miss marks (H-06)', () => {
   });
 
   it('a revealed word is shown as revealed, not as a near-miss', () => {
-    expect(check('the cat sat', 'the cot sat', { revealedWordIdx: [1] }).slots[1]).toEqual({
+    expect(stateOf(check('the cat sat', 'the cot sat', { revealedWordIdx: [1] }).slots[1])).toEqual({
       kind: 'revealed',
       word: 'cat',
     });
@@ -110,21 +117,21 @@ describe('near-miss marks (H-06)', () => {
   it('prefers an exact any-position match over a near-miss at level 2', () => {
     // "the" typed after "sat" is not in order; at level 2 it fills slot 0 and is not a near-miss of "then".
     const { slots } = check('the cat sat then', 'cat sat the', { hintLevel: 2 });
-    expect(slots[0]).toEqual({ kind: 'anyPosition', word: 'the' });
-    expect(slots[3]).toEqual({ kind: 'empty' });
+    expect(stateOf(slots[0])).toEqual({ kind: 'anyPosition', word: 'the' });
+    expect(stateOf(slots[3])).toEqual({ kind: 'empty' });
   });
 
   it('is still a near-miss at level 1 when the exact word is not allowed out of order', () => {
     const { slots } = check('the cat sat then', 'cat sat the');
-    expect(slots[0]).toEqual({ kind: 'empty' });
+    expect(stateOf(slots[0])).toEqual({ kind: 'empty' });
     expect(render(slots[3])).toBe('the‸');
   });
 });
 
 describe('first letters (level 3 and 4)', () => {
-  it('gives the first letter of every expected token at level 3', () => {
+  it('gives the first character of every original word at level 3', () => {
     const r = check("Daniel's dog isn't 20", 'x', { hintLevel: 3 });
-    expect(r.firstLetters).toEqual(['d', 'd', 'i', 'n', 't']);
+    expect(r.firstLetters).toEqual(['D', 'd', 'i', '2']);
     expect(r.firstLetters).toHaveLength(r.slots.length);
   });
 

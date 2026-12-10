@@ -190,7 +190,7 @@ describe('LessonPage practice (US2)', () => {
   it('completes on a normalised match: translation, faded low-confidence word, then Enter goes next', async () => {
     const user = userEvent.setup();
     const { fetch } = await openLesson();
-    await user.type(answerBox(), "I'm twenty years old{Enter}");
+    await user.type(answerBox(), 'i am TWENTY years old!{Enter}');
     expect(await screen.findByText('Chính xác!')).toBeInTheDocument();
     expect(screen.getByText('Tôi 20 tuổi.')).toBeInTheDocument();
     expect(screen.getByText('old.')).toHaveClass(/lowConfidence/);

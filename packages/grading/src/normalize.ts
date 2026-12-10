@@ -1,15 +1,12 @@
 // Text normalisation before comparing answers (F-11, FR-026, research R10).
-// Pure: no I/O. The word lists are bundled JSON files (see data/SOURCES.md).
-import contractionsData from '../data/contractions.json';
+// Pure: no I/O. The word list is a bundled JSON file (see data/SOURCES.md).
+// Contractions are kept as one token (owner decision 2026-12-10): "I'm" ≠ "I am".
 import ukUsData from '../data/uk-us.json';
 
 /** Largest whole number written as words; larger numbers stay as digits. */
 export const MAX_NUMBER_AS_WORDS = 999_999;
 
 // Maps (not plain objects) so that words like "constructor" never hit Object.prototype.
-const CONTRACTIONS: ReadonlyMap<string, readonly string[]> = new Map(
-  Object.entries(contractionsData as Record<string, string>).map(([k, v]) => [k, v.split(' ')]),
-);
 const UK_TO_US: ReadonlyMap<string, string> = new Map(Object.entries(ukUsData as Record<string, string>));
 
 const ONES = [
@@ -81,9 +78,10 @@ function numberToWords(intPart: string, decimals: string | undefined, ordinalSuf
 }
 
 /**
- * Splits text into comparable tokens: lower case, punctuation removed (in-word apostrophes kept),
- * contractions expanded, numbers 0–999 999 and ordinals written as words, British spelling mapped
- * to American. `"I'm twenty!"` and `"I am 20"` both give `["i", "am", "twenty"]`.
+ * Splits text into comparable tokens: lower case, punctuation removed (in-word apostrophes kept,
+ * curly ones made straight), numbers 0–999 999 and ordinals written as words, British spelling
+ * mapped to American. Contractions stay one token: `"I’m twenty!"` and `"I'm 20"` both give
+ * `["i'm", "twenty"]`, while `"I am 20"` gives `["i", "am", "twenty"]`.
  */
 export function normalizeTokens(text: string): string[] {
   const prepared = text
@@ -97,9 +95,7 @@ export function normalizeTokens(text: string): string[] {
   for (const raw of prepared.split(/[^\p{L}\p{N}']+/u)) {
     const word = raw.replace(/^'+|'+$/g, '');
     if (!word) continue;
-    for (const part of CONTRACTIONS.get(word) ?? [word]) {
-      tokens.push(UK_TO_US.get(part) ?? part);
-    }
+    tokens.push(UK_TO_US.get(word) ?? word);
   }
   return tokens;
 }

@@ -307,6 +307,16 @@ describe('useAttempt — check, finish, skip, redo (FR-028, FR-029, FR-032a)', (
     expect(hook.result.current.submits).toBe(0);
   });
 
+  it('does not accept a contraction for the full form (owner decision 2026-12-10)', async () => {
+    const { hook } = setup({});
+    let outcome = '';
+    act(() => {
+      outcome = hook.result.current.check("I'm twenty");
+    });
+    expect(outcome).toBe('incorrect');
+    await settle();
+  });
+
   it('marks a wrong answer incorrect and counts the check', async () => {
     const { hook } = setup({});
     let outcome = '';
@@ -329,7 +339,7 @@ describe('useAttempt — check, finish, skip, redo (FR-028, FR-029, FR-032a)', (
     });
     let outcome = '';
     act(() => {
-      outcome = hook.result.current.check("I'm twenty");
+      outcome = hook.result.current.check('i am TWENTY!');
     });
     expect(outcome).toBe('correct');
     expect(hook.result.current.status).toBe('completed');
@@ -534,7 +544,7 @@ describe('useAttempt — hint ladder (US3, T088)', () => {
   it('a revealed word must still be typed; the score counts revealed words (H-11)', async () => {
     const { fetch, hook } = setup({});
     await replay(hook, 5);
-    act(() => hook.result.current.revealWord(2)); // "twenty"
+    act(() => hook.result.current.revealWord(2)); // "20"
     let outcome = '';
     act(() => {
       outcome = hook.result.current.check('I am');
@@ -592,6 +602,48 @@ describe('useAttempt — hint ladder (US3, T088)', () => {
     );
     await settle();
     expect(hook.result.current.hintLevel).toBe(2);
+  });
+
+  it('reveals by original word index: "I am 21." has 3 words (4 tokens)', async () => {
+    const { fetch, hook } = setup({}, { seg: { ...segment, editedText: 'I am 21.' } });
+    await replay(hook, 5);
+    act(() => hook.result.current.revealWord(3));
+    expect(hook.result.current.revealedWordIdx).toEqual([]);
+    act(() => hook.result.current.revealWord(2));
+    expect(hook.result.current.revealedWordIdx).toEqual([2]);
+    await settle(SAVE_INTERVAL_MS);
+    expect(bodyOf(calls(fetch, 'PATCH', '/attempts/att-1').at(-1)).revealedWordIdx).toEqual([2]);
+  });
+
+  it('ignores saved indexes outside the sentence words (old token indexes): not shown, saved or scored', async () => {
+    const { fetch, hook } = setup(
+      {},
+      {
+        status: 'in_progress',
+        initial: attempt({ replaysFull: 5, hintLevel: 1, revealedWordIdx: [1, 3, 5] }),
+      },
+    );
+    expect(hook.result.current.revealedWordIdx).toEqual([1]);
+    act(() => {
+      hook.result.current.registerPlay('full');
+    });
+    await settle(SAVE_INTERVAL_MS);
+    expect(bodyOf(calls(fetch, 'PATCH', '/attempts/att-1').at(-1)).revealedWordIdx).toEqual([1]);
+    act(() => {
+      hook.result.current.check('I am 20');
+    });
+    // 100 − 3 × 6 − 10 × 1
+    expect(hook.result.current.score).toBe(72);
+    await settle();
+  });
+
+  it('ignores out-of-range indexes from the server attempt when it is loaded later', async () => {
+    const { hook } = setup(
+      { 'POST /attempts': [json(200, attempt({ replaysFull: 5, hintLevel: 1, revealedWordIdx: [0, 7] }))] },
+      { status: 'in_progress' },
+    );
+    await settle();
+    expect(hook.result.current.revealedWordIdx).toEqual([0]);
   });
 
   it('redo starts again at level 0 with no revealed words (FR-032a)', async () => {

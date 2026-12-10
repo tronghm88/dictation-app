@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useId, useMemo, useRef, useState } from 'react';
-import { checkAnswer, normalizeTokens } from '@dictation/grading';
+import { checkAnswer } from '@dictation/grading';
 import type { GradingConfig } from '@dictation/grading';
 import type { ApiClient, AttemptProgress } from '../../api';
 import type { PlayerController } from '../../player/player-controller';
@@ -122,7 +122,6 @@ export function Practice(props: PracticeProps) {
   const canPlay = player.ready && player.controller !== null;
   const level = toHintLevel(attempt.hintLevel);
   const expected = expectedText(segment);
-  const tokens = useMemo(() => normalizeTokens(expected), [expected]);
   const hints = useMemo(
     () =>
       level >= 1
@@ -410,7 +409,7 @@ export function Practice(props: PracticeProps) {
         {!done && hints && (
           <>
             {notice === 'empty' && <p className="hint">Hãy gõ những gì bạn nghe được trước.</p>}
-            <HintPanel level={level} tokens={tokens} result={hints} stale={stale} onReveal={reveal} />
+            <HintPanel level={level} result={hints} stale={stale} onReveal={reveal} />
           </>
         )}
         {!done && !hints && (

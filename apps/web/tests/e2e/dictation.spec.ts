@@ -15,18 +15,19 @@ test('desktop dictation: check, skip, correct the answer, resume in a new browse
   // Captions are off in the player (H-10).
   await expect(page.getByTestId('yt-stub')).toHaveAttribute('data-vars', /"cc_load_policy":0/);
 
-  // Sentence 1: play (first play is not counted), type "I'm twenty", Enter → correct.
+  // Sentence 1: play (first play is not counted), type "I am twenty", Enter → correct.
+  // (Contractions are kept since 2026-12-10, so "I'm twenty" would not match "I am 20.")
   await page.getByRole('button', { name: 'Nghe lại câu' }).click();
   await expect
     .poll(() => page.evaluate(() => (window as unknown as { __ytCalls: string[] }).__ytCalls))
     .toContain('seek 0.80');
   await expect(counter(page)).toHaveText('nghe lại 0 lần / kiểm tra 0 lần');
-  await answerBox(page).fill("I'm twenty");
+  await answerBox(page).fill('I am twenty');
   await answerBox(page).press('Enter');
   await expect(result(page).getByText('Chính xác!')).toBeVisible();
   await expect(result(page).getByText('Tôi 20 tuổi.')).toBeVisible();
   await expect.poll(() => backend.finishes.length).toBe(1);
-  expect(backend.finishes[0]).toMatchObject({ outcome: 'completed', firstSubmitText: "I'm twenty" });
+  expect(backend.finishes[0]).toMatchObject({ outcome: 'completed', firstSubmitText: 'I am twenty' });
 
   // Enter again → next sentence.
   await page.keyboard.press('Enter');
@@ -104,7 +105,7 @@ test('scores after reload; restart lesson starts a new pass and keeps old attemp
 
   // Finish the lesson: sentence 1 correct, sentences 2 and 3 skipped.
   await expect(page.getByText('Câu 1 / 3')).toBeVisible();
-  await answerBox(page).fill("I'm twenty");
+  await answerBox(page).fill('I am twenty');
   await answerBox(page).press('Enter');
   await expect(result(page).getByText('Chính xác!')).toBeVisible();
   await page.getByRole('button', { name: 'Tiếp theo ⏎' }).click();

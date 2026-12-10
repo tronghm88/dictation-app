@@ -180,8 +180,10 @@ it depends on library versions or hardware behaviour that this plan cannot confi
 
 ## R10. Grading algorithms in `packages/grading` — Chosen
 
-- **Normalisation (F-11)**: lowercase; strip punctuation except in-word apostrophes; expand
-  contractions from a fixed table (`I'm → I am`, `won't → will not`, …); numbers to words
+- **Normalisation (F-11)**: lowercase; strip punctuation except in-word apostrophes (curly
+  apostrophes become `'`); contractions are **kept as one token** (`I'm` ≠ `I am`; owner decision
+  2026-12-10 — hearing a contraction is part of the practice; this replaces the earlier
+  expansion table); numbers to words
   with an in-house converter (0–999 999, ordinals, simple decimals) — no dependency, test-first;
   British→American spelling from a bundled word list (**Verify** licence of the list chosen).
 - **Diff (F-12, H-05)**: token-level alignment that maximises in-order matches (LCS), with
@@ -346,7 +348,7 @@ as JSON; the backend renders the text (spec Clarifications, FR-066a–c).
 
 - **Decision**:
   - `packages/grading`: Vitest unit tests written first; every PRD §4 acceptance criterion that
-    is pure logic is a named test (for example `"I'm twenty" matches "I am 20"`).
+    is pure logic is a named test (for example `"I'm twenty" matches "I'm 20"` but not `"I am 20"`).
   - `apps/api`: Jest (NestJS default) unit tests + integration tests against a real Postgres
     started by Testcontainers; contract tests validate responses against the OpenAPI document
     and ingest payloads against the JSON Schemas.

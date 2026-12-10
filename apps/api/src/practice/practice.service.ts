@@ -1,4 +1,4 @@
-import { checkAnswer, sentenceScore } from '@dictation/grading';
+import { checkAnswer, displayWords, sentenceScore } from '@dictation/grading';
 import { Inject, Injectable } from '@nestjs/common';
 import type { Prisma, SegmentAttempt } from '@prisma/client';
 import { uuidv7 } from 'uuidv7';
@@ -35,6 +35,23 @@ export interface AttemptResultDto {
 
 const notFound = (what: 'session' | 'attempt' | 'video') =>
   new ProblemException(404, { code: `${what}_not_found`, detail: `${what[0]!.toUpperCase()}${what.slice(1)} not found` });
+
+/**
+ * Number of original words of the expected text: `revealedWordIdx` indexes these words
+ * (`displayWords`, owner decision 2026-12-10), not normalised tokens.
+ */
+const wordCount = (segment: { text: string; editedText: string | null }): number =>
+  displayWords(segment.editedText ?? segment.text).length;
+
+/** 422 when a sent revealed word index is not a word of the expected text. */
+function assertRevealedInRange(update: ProgressUpdate | undefined, count: number): void {
+  const bad = update?.revealedWordIdx?.find((i) => i >= count);
+  if (bad === undefined) return;
+  throw new ProblemException(422, {
+    code: 'revealed_word_out_of_range',
+    detail: `Revealed word index ${bad} is outside the sentence (${count} words)`,
+  });
+}
 
 /** Accuracy is stored as `real`; 4 decimals keep the stored and the returned value equal. */
 const round4 = (n: number): number => Math.round(n * 10_000) / 10_000;
@@ -164,7 +181,13 @@ export class PracticeService {
     await this.prisma.$transaction(async (tx) => {
       const attempt = await this.lockAttempt(tx, userId, attemptId);
       if (attempt.status !== 'in_progress') throw attemptFinished();
-      const merged = mergeProgress(PracticeService.stored(attempt), update);
+      const segment = await tx.segment.findUniqueOrThrow({
+        where: { id: attempt.segmentId },
+        select: { text: true, editedText: true },
+      });
+      const count = wordCount(segment);
+      assertRevealedInRange(update, count);
+      const merged = mergeProgress(PracticeService.stored(attempt), update, count);
       await tx.segmentAttempt.update({ where: { id: attempt.id }, data: PracticeService.progressData(merged) });
     });
   }
@@ -193,7 +216,9 @@ export class PracticeService {
 
       const user = await tx.user.findUniqueOrThrow({ where: { id: requireUserId(userId) }, select: { settings: true } });
       const config = effectiveLearnerConfig(user.settings, this.config.defaults);
-      const progress = mergeProgress(PracticeService.stored(attempt), input.finalProgress ?? {});
+      const count = wordCount(segment);
+      assertRevealedInRange(input.finalProgress, count);
+      const progress = mergeProgress(PracticeService.stored(attempt), input.finalProgress ?? {}, count);
       // Partial (time-range) replays are not counted in the score (H-01, H-11).
       const score = sentenceScore(
         { outcome: input.outcome, replays: progress.replaysFull, revealedWords: progress.revealedWordIdx.length },

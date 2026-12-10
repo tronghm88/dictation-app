@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { normalizeTokens } from '../src';
 
 describe('normalizeTokens (F-11, FR-026)', () => {
-  it('treats "I\'m twenty!" the same as "I am 20" (spec US2 scenario 3)', () => {
-    expect(normalizeTokens("I'm twenty!")).toEqual(['i', 'am', 'twenty']);
+  it('treats "I\'m twenty!" the same as "I\'m 20", but not as "I am 20" (spec US2 scenario 3)', () => {
+    expect(normalizeTokens("I'm twenty!")).toEqual(["i'm", 'twenty']);
+    expect(normalizeTokens("I'm 20")).toEqual(["i'm", 'twenty']);
     expect(normalizeTokens('I am 20')).toEqual(['i', 'am', 'twenty']);
   });
 
@@ -44,21 +45,31 @@ describe('normalizeTokens (F-11, FR-026)', () => {
     });
   });
 
-  describe('contractions', () => {
+  describe('contractions are kept as one token (owner decision 2026-12-10)', () => {
     it.each([
-      ["I'm", ['i', 'am']],
-      ["won't", ['will', 'not']],
-      ["can't", ['can', 'not']],
-      ['cannot', ['can', 'not']],
-      ["They're", ['they', 'are']],
-      ["it's", ['it', 'is']],
-      ['I’ve', ['i', 'have']],
-    ])('expands %s', (input, expected) => {
+      ["I'm", ["i'm"]],
+      ["won't", ["won't"]],
+      ["can't", ["can't"]],
+      ["don't", ["don't"]],
+      ["it's", ["it's"]],
+      ["we'll", ["we'll"]],
+      ["They're", ["they're"]],
+      ["I'd", ["i'd"]],
+      ['cannot', ['cannot']],
+    ])('keeps %s', (input, expected) => {
       expect(normalizeTokens(input)).toEqual(expected);
     });
 
-    it('matches the contracted and the full form', () => {
-      expect(normalizeTokens("We don't know")).toEqual(normalizeTokens('we do not know'));
+    it('turns curly and modifier apostrophes into a straight one', () => {
+      expect(normalizeTokens('I’ve')).toEqual(["i've"]);
+      expect(normalizeTokens('don‘t')).toEqual(["don't"]);
+      expect(normalizeTokens('itʼs')).toEqual(["it's"]);
+      expect(normalizeTokens('I’m here')).toEqual(normalizeTokens("I'm here"));
+    });
+
+    it('does not match the contracted and the full form, in either direction', () => {
+      expect(normalizeTokens("We don't know")).not.toEqual(normalizeTokens('we do not know'));
+      expect(normalizeTokens('I will not go')).not.toEqual(normalizeTokens("I won't go"));
     });
   });
 

@@ -173,6 +173,7 @@ paths:
       responses:
         '204': { description: Saved }
         '409': { description: Attempt already finished }
+        '422': { description: 'A revealedWordIdx is outside the original words of the sentence (code revealed_word_out_of_range)', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
   /attempts/{id}/finish:
     post:
       summary: Finish an attempt. The api recomputes score and word errors with packages/grading.
@@ -182,6 +183,7 @@ paths:
         content: { application/json: { schema: { $ref: '#/components/schemas/AttemptFinish' } } }
       responses:
         '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/AttemptResult' } } } }
+        '422': { description: 'A finalProgress.revealedWordIdx is outside the original words of the sentence (code revealed_word_out_of_range)', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
 
   /progress/{videoId}:
     put:
@@ -360,7 +362,7 @@ components:
         partialRanges: { type: array, description: Replayed time ranges saved so far; a resumed attempt continues this list, items: { $ref: '#/components/schemas/TimeRange' } }
         submits: { type: integer }
         hintLevel: { type: integer, minimum: 0, maximum: 4 }
-        revealedWordIdx: { type: array, items: { type: integer } }
+        revealedWordIdx: { type: array, description: 'Indexes of the ORIGINAL words of coalesce(editedText, text) (whitespace-separated words that contain a letter or digit; a punctuation-only word is not counted), not normalised tokens. Owner decision 2026-12-10. Stored indexes outside the sentence are ignored.', items: { type: integer } }
         hintsUsed: { type: array, description: Hints used so far (unlocked levels and revealed words); a resumed attempt continues this list, items: { $ref: '#/components/schemas/HintUse' } }
         timeSpentMs: { type: integer, minimum: 0, description: Time spent saved so far; a resumed attempt continues from it }
     HintUse:
@@ -380,7 +382,7 @@ components:
         partialRanges: { type: array, items: { $ref: '#/components/schemas/TimeRange' } }
         submits: { type: integer, minimum: 0 }
         hintLevel: { type: integer, minimum: 0, maximum: 4 }
-        revealedWordIdx: { type: array, items: { type: integer, minimum: 0 } }
+        revealedWordIdx: { type: array, description: 'Indexes of the ORIGINAL words of coalesce(editedText, text) (whitespace-separated words that contain a letter or digit; a punctuation-only word is not counted), not normalised tokens. Owner decision 2026-12-10. An index outside the sentence is refused (422).', items: { type: integer, minimum: 0 } }
         hintsUsed: { type: array, maxItems: 500, items: { $ref: '#/components/schemas/HintUse' } }
         timeSpentMs: { type: integer, minimum: 0 }
     AttemptFinish:

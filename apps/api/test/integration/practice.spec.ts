@@ -144,7 +144,7 @@ describe('practice: sessions, attempts and progress (US2)', () => {
       const first = await startAttempt(accessToken, sessionId, segmentIds[0]!);
       await finish(accessToken, first.body.id, {
         outcome: 'completed',
-        firstSubmitText: "I'm twenty",
+        firstSubmitText: 'I am twenty',
         finalProgress: { replaysFull: 2, submits: 1 },
       }).expect(200);
       const before = await testPrisma().segmentAttempt.findUniqueOrThrow({ where: { id: first.body.id } });
@@ -242,6 +242,29 @@ describe('practice: sessions, attempts and progress (US2)', () => {
       expect(row).toMatchObject({ replaysFull: 9, submits: 4, hintLevel: 2, revealedWordIdx: [1, 2, 4] });
     });
 
+    it('422 for a revealed word index outside the original words of the expected text; nothing is stored', async () => {
+      const { accessToken, sessionId, segmentIds } = await setup();
+      // "I am 21." has 3 original words but 4 tokens (i am twenty one): indexes are word indexes.
+      await testPrisma().segment.update({ where: { id: segmentIds[0]! }, data: { editedText: 'I am 21.' } });
+      const a = await startAttempt(accessToken, sessionId, segmentIds[0]!);
+      const res = await patchAttempt(accessToken, a.body.id, { replaysFull: 2, revealedWordIdx: [1, 3] });
+      expect(res.status).toBe(422);
+      expect(res.body.code).toBe('revealed_word_out_of_range');
+      expectMatchesContract(res, 'PATCH', '/attempts/{id}');
+      const row = await testPrisma().segmentAttempt.findUniqueOrThrow({ where: { id: a.body.id } });
+      expect(row).toMatchObject({ replaysFull: 0, revealedWordIdx: [] });
+      await patchAttempt(accessToken, a.body.id, { revealedWordIdx: [2] }).expect(204);
+    });
+
+    it('drops stored out-of-range indexes (old token indexes) on the next save', async () => {
+      const { accessToken, sessionId, segmentIds } = await setup();
+      const a = await startAttempt(accessToken, sessionId, segmentIds[0]!); // "I am 20." — 3 words
+      await testPrisma().segmentAttempt.update({ where: { id: a.body.id }, data: { revealedWordIdx: [1, 5] } });
+      await patchAttempt(accessToken, a.body.id, { replaysFull: 1 }).expect(204);
+      const row = await testPrisma().segmentAttempt.findUniqueOrThrow({ where: { id: a.body.id } });
+      expect(row.revealedWordIdx).toEqual([1]);
+    });
+
     it('409 once the attempt is finished', async () => {
       const { accessToken, sessionId, segmentIds } = await setup();
       const a = await startAttempt(accessToken, sessionId, segmentIds[2]!);
@@ -268,7 +291,7 @@ describe('practice: sessions, attempts and progress (US2)', () => {
 
       const res = await finish(accessToken, a.body.id, {
         outcome: 'completed',
-        firstSubmitText: "I'm twenty!",
+        firstSubmitText: 'I am twenty!',
         finalProgress: { replaysFull: 4, replaysPartial: 3, submits: 1, revealedWordIdx: [1, 2], timeSpentMs: 9000 },
       });
       expect(res.status).toBe(200);
@@ -305,6 +328,30 @@ describe('practice: sessions, attempts and progress (US2)', () => {
         `SELECT count(*) AS n FROM segment_attempts a WHERE a::text ILIKE '%whitmann%'`,
       );
       expect(Number(hits[0]!.n)).toBe(0);
+    });
+
+    it('keeps contractions: "I\'m twenty" is not "I am 20" (owner decision 2026-12-10)', async () => {
+      const { accessToken, sessionId, segmentIds } = await setup();
+      const a = await startAttempt(accessToken, sessionId, segmentIds[0]!);
+      const res = await finish(accessToken, a.body.id, { outcome: 'completed', firstSubmitText: "I'm twenty" });
+      expect(res.body.firstSubmitAccuracy).toBeCloseTo(1 / 3, 3);
+    });
+
+    it('score counts only revealed indexes inside the original words; out-of-range ones are refused (422)', async () => {
+      const { accessToken, sessionId, segmentIds } = await setup();
+      const a = await startAttempt(accessToken, sessionId, segmentIds[0]!); // "I am 20." — 3 words
+      const bad = await finish(accessToken, a.body.id, { outcome: 'completed', finalProgress: { revealedWordIdx: [3] } });
+      expect(bad.status).toBe(422);
+      expect(bad.body.code).toBe('revealed_word_out_of_range');
+      expectMatchesContract(bad, 'POST', '/attempts/{id}/finish');
+      expect((await testPrisma().segmentAttempt.findUniqueOrThrow({ where: { id: a.body.id } })).status).toBe('in_progress');
+
+      // an old in-progress attempt that stored token indexes: the stale ones are ignored
+      await testPrisma().segmentAttempt.update({ where: { id: a.body.id }, data: { revealedWordIdx: [0, 4, 9] } });
+      const ok = await finish(accessToken, a.body.id, { outcome: 'completed', finalProgress: { revealedWordIdx: [2] } });
+      expect(ok.body.score).toBe(80);
+      const row = await testPrisma().segmentAttempt.findUniqueOrThrow({ where: { id: a.body.id } });
+      expect(row.revealedWordIdx).toEqual([0, 2]);
     });
 
     it('grades against the corrected answer when there is one (FR-030)', async () => {

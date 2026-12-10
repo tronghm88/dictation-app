@@ -9,10 +9,32 @@ const states = (words: WordDiff[]) => words.map((w) => w.state);
 
 describe('checkAnswer at level 0 (F-12, F-13, FR-027, FR-028)', () => {
   describe('exact match only', () => {
-    it('accepts "I\'m twenty" for "I am 20"', () => {
-      const r = check('I am 20', "I'm twenty");
+    it('accepts "I\'m twenty" for "I\'m 20"', () => {
+      const r = check("I'm 20", "I'm twenty");
       expect(r.isExactMatch).toBe(true);
       expect(r.accuracy).toBe(1);
+    });
+
+    it('does not accept "I\'m twenty" for "I am 20", nor "I am twenty" for "I\'m 20" (contractions are kept)', () => {
+      expect(check('I am 20', "I'm twenty").isExactMatch).toBe(false);
+      expect(check("I'm 20", 'I am twenty').isExactMatch).toBe(false);
+    });
+
+    it.each([
+      ["I don't know", 'I do not know'],
+      ["I won't go", 'I will not go'],
+      ["I can't swim", 'I can not swim'],
+      ["it's late", 'it is late'],
+      ["we'll see", 'we will see'],
+    ])('does not accept the full form for "%s", and the reverse', (contracted, full) => {
+      expect(check(contracted, full).isExactMatch).toBe(false);
+      expect(check(full, contracted).isExactMatch).toBe(false);
+      expect(check(contracted, contracted.toUpperCase()).isExactMatch).toBe(true);
+    });
+
+    it('accepts a curly apostrophe for a straight one, both ways', () => {
+      expect(check("I'm here", 'I’m here').isExactMatch).toBe(true);
+      expect(check('I’m here', "i'm here").isExactMatch).toBe(true);
     });
 
     it('ignores case, punctuation and British spelling', () => {
@@ -61,9 +83,11 @@ describe('checkAnswer at level 0 (F-12, F-13, FR-027, FR-028)', () => {
       expect(check(expected, typed).accuracy).toBeCloseTo(accuracy, 10);
     });
 
-    it('uses normalised tokens (a contraction counts as two tokens)', () => {
-      // "I'm" -> "i am": 3 expected tokens, "i" and "here" matched.
-      expect(check("I'm here", 'I here').accuracy).toBeCloseTo(2 / 3, 10);
+    it('uses normalised tokens (a number in words counts as several tokens, a contraction as one)', () => {
+      // "21" -> "twenty one": 3 expected tokens, "twenty" and "here" matched.
+      expect(check('21 here', 'twenty here').accuracy).toBeCloseTo(2 / 3, 10);
+      // "I'm" stays one token: "I" does not match it.
+      expect(check("I'm here", 'I here').accuracy).toBeCloseTo(1 / 2, 10);
     });
 
     it('is 1 when both the expected text and the answer have no tokens', () => {
@@ -75,7 +99,7 @@ describe('checkAnswer at level 0 (F-12, F-13, FR-027, FR-028)', () => {
 
   describe('word states correct / wrong / missing / extra', () => {
     it('marks every word correct for an exact answer', () => {
-      expect(states(check('I am 20', "I'm twenty").words)).toEqual(['correct', 'correct', 'correct']);
+      expect(states(check("I'm 20", "I'm twenty").words)).toEqual(['correct', 'correct']);
     });
 
     it('marks a substituted word as wrong with both sides', () => {
@@ -143,8 +167,9 @@ describe('checkAnswer at level 0 (F-12, F-13, FR-027, FR-028)', () => {
   });
 
   describe('slots', () => {
-    it('returns one slot per expected token', () => {
-      expect(check("I'm here now", 'x').slots).toHaveLength(4);
+    it('returns one slot per original word, not per token', () => {
+      expect(check("I'm here now", 'x').slots).toHaveLength(3);
+      expect(check('I was 21 then', 'x').slots).toHaveLength(4);
     });
 
     it('does not depend on the hint level for the level-0 result', () => {
