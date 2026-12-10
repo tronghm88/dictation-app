@@ -22,7 +22,7 @@ export type SlotState =
   | { kind: 'empty' }                                  // not typed yet ("chưa có"), never "wrong"
   | { kind: 'correct'; word: string; ordered: true }
   | { kind: 'anyPosition'; word: string }              // level ≥ 2, dotted underline
-  | { kind: 'nearMiss'; marks: CharMark[] }             // yellow, no correct letters revealed
+  | { kind: 'nearMiss'; typed: string; marks: CharMark[] } // yellow, no correct letters revealed
   | { kind: 'revealed'; word: string };                // shown in blue (H-08)
 export type CharMark = { kind: 'ok' } | { kind: 'wrong' } | { kind: 'missing' }; // '‸'
 
@@ -35,8 +35,8 @@ export interface CheckInput {
 }
 export interface CheckResult {
   isExactMatch: boolean;     // 100% after normalisation (F-13)
-  slots: SlotState[];        // one per expected token; level 0 callers show only isExactMatch
-  firstLetters?: string[];   // level ≥ 3
+  slots: SlotState[];        // one per normalised expected token; level 0 callers show only isExactMatch
+  firstLetters?: string[];   // level ≥ 3, one per normalised expected token
   accuracy: number;          // 0..1, matched tokens / expected tokens
   words: WordDiff[];         // word-by-word alignment in sentence order (FR-027)
 }
@@ -50,7 +50,8 @@ export function alignTokens(expected: readonly string[], typed: readonly string[
 export function checkAnswer(input: CheckInput): CheckResult;
 
 // ladder.ts — H-01, H-02
-export function hintLevelForReplays(replays: number, config: GradingConfig): 0 | 1 | 2 | 3 | 4;
+export type HintLevel = 0 | 1 | 2 | 3 | 4;
+export function hintLevelForReplays(replays: number, config: GradingConfig): HintLevel; // RangeError if not a whole number ≥ 0
 // with [5,3,3,3]: 0..4 -> 0, 5..7 -> 1, 8..10 -> 2, 11..13 -> 3, >=14 -> 4
 
 // score.ts — H-11
@@ -70,6 +71,39 @@ export function classifyErrors(expected: string, typed: string): WordError[];
 export function vocabStillMatches(itemText: string, expectedText: string): boolean;
 ```
 
+## Hint slots (`checkAnswer`, levels 0–4)
+
+**Slots are normalised tokens.** There is one slot per token of `normalizeTokens(expected)`, so
+`"I'm 20"` has three slots (`i`, `am`, `twenty`). `revealedWordIdx`, `slots[i]` and
+`firstLetters[i]` all use these token indexes (the api stores `revealedWordIdx` the same way).
+The web draws each placeholder with the length of its token and shows correct, any-position and
+revealed words as the normalised token (lower case, contractions expanded, numbers as words).
+
+`isExactMatch`, `accuracy` and `words` never depend on the hint level. `slots` are built in this
+order:
+
+| Level | Slot rules |
+|---|---|
+| 0 | ordered `correct` from the LCS alignment; everything else `empty` (callers show only `isExactMatch`) |
+| 1 | ordered `correct` (H-05) + `nearMiss` (H-06); untyped and unmatched slots stay `empty`, never wrong |
+| 2 | level 1 + `anyPosition` (H-07): each typed token not used in the ordered match fills, in typed order, the earliest free slot with the same token, so a repeated word shows at most as many times as it was typed. Exact any-position matches are found before near-misses. |
+| 3 | level 2 + `firstLetters` (first letter of each token) |
+| 4 | same result as level 3; "Xem cả câu" is a caller action (outcome `revealed`, score 0), not a slot state |
+
+- **Near-miss (H-06)**: only between two ordered matches (the gap they belong to), so nothing
+  after the last typed word is compared. In each gap the free typed and expected tokens are
+  paired in order, longest pairing. A pair is a near-miss when
+  `1 ≤ distance ≤ limit` (Levenshtein, by letters), where `limit` is `shortMaxDistance` if the
+  expected token has `≤ shortWordMaxLen` letters, else `longMaxDistance`, and the distance is
+  below the longer length (at least one letter in common, so `i` is not a near-miss of `a`).
+- **CharMark**: the marks run over the learner's own `typed` token. `ok` and `wrong` each use the
+  next typed letter (an extra typed letter is `wrong`); `missing` is a `‸` that uses no letter.
+  So the web renders the typed letters plus `‸`, and never letters the learner did not type.
+- **Revealed (H-08)**: each valid index in `revealedWordIdx` becomes `{ kind: 'revealed' }` at
+  every level, unless that slot is already `correct` or `anyPosition`; a reveal wins over a
+  near-miss. Indexes outside the sentence are ignored. A revealed word still has to be typed:
+  it does not change `isExactMatch` or `accuracy`.
+
 ## Required named tests (from PRD §4 acceptance criteria and spec)
 
 | Test | Function |
@@ -78,5 +112,6 @@ export function vocabStillMatches(itemText: string, expectedText: string): boole
 | level 1, `"professor whit"` → only slot 0 correct, others `empty` | `checkAnswer` |
 | level 2, three "the": `"story ship person the"` → 4 words shown; add one "the" → exactly 2 "the" | `checkAnswer` |
 | thresholds 5/8/11/14 map to levels 1/2/3/4 | `hintLevelForReplays` |
+| near-miss: ≤ 5 letters distance 1, longer 2; wrong letter marked, `‸` for missing, correct letters not revealed | `checkAnswer` |
 | score floor 10; skip/reveal = 0 | `sentenceScore` |
 | `recieve/receive` spelling; `go store` (for "go to the store") missing_function_word ×2; `want/wanted` inflection; `alot/a lot` word_boundary; `their/there` spelling; `cat/house` wrong_word | `classifyErrors` |

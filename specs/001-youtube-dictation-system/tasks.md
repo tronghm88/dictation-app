@@ -187,16 +187,16 @@ with the stubbed player.
 
 ### Tests for User Story 3 (write first, must fail) ⚠️
 
-- [ ] T080 [P] [US3] Write failing Vitest tests for `hintLevelForReplays` (with [5,3,3,3]: 0–4→0, 5–7→1, 8–10→2, 11–13→3, ≥14→4; custom config) in `packages/grading/test/ladder.test.ts`
-- [ ] T081 [P] [US3] Write failing Vitest tests for level 1 ordered matching: `"professor whit"` → slot 0 correct, rest `empty` (not wrong); only up to the last typed position (H-05) in `packages/grading/test/check-level1.test.ts`
-- [ ] T082 [P] [US3] Write failing Vitest tests for level 2 any-position matching with repeated words: three "the", `"story ship person the"` → 4 words; one more "the" → exactly 2 "the" (H-07) in `packages/grading/test/check-level2.test.ts`
-- [ ] T083 [P] [US3] Write failing Vitest tests for near-miss marks (≤5 letters: distance 1; longer: 2; wrong letter marked, `‸` for missing, correct letters never revealed) (H-06) and level 3 first letters in `packages/grading/test/check-nearmiss.test.ts`
+- [X] T080 [P] [US3] Write failing Vitest tests for `hintLevelForReplays` (with [5,3,3,3]: 0–4→0, 5–7→1, 8–10→2, 11–13→3, ≥14→4; custom config) in `packages/grading/test/ladder.test.ts`
+- [X] T081 [P] [US3] Write failing Vitest tests for level 1 ordered matching: `"professor whit"` → slot 0 correct, rest `empty` (not wrong); only up to the last typed position (H-05) in `packages/grading/test/check-level1.test.ts`
+- [X] T082 [P] [US3] Write failing Vitest tests for level 2 any-position matching with repeated words: three "the", `"story ship person the"` → 4 words; one more "the" → exactly 2 "the" (H-07) in `packages/grading/test/check-level2.test.ts`
+- [X] T083 [P] [US3] Write failing Vitest tests for near-miss marks (≤5 letters: distance 1; longer: 2; wrong letter marked, `‸` for missing, correct letters never revealed) (H-06) and level 3 first letters in `packages/grading/test/check-nearmiss.test.ts`
 - [ ] T084 [P] [US3] Write failing component tests for the hint panel: counter format and colour per level, "Đã mở thêm gợi ý" message, no thresholds/level names/progress shown, fade + "Enter để kiểm tra lại" after editing, eye icon on hover keeps placeholder width, click reveals in blue, in `apps/web/src/features/lesson/HintPanel.test.tsx`
 
 ### Implementation for User Story 3
 
-- [ ] T085 [US3] Implement `hintLevelForReplays` in `packages/grading/src/ladder.ts`
-- [ ] T086 [US3] Extend `checkAnswer` with level 1–4 slot states (ordered fill, any-position with repeat limits, near-miss marks, first letters, revealed words) in `packages/grading/src/diff.ts`
+- [X] T085 [US3] Implement `hintLevelForReplays` in `packages/grading/src/ladder.ts`
+- [X] T086 [US3] Extend `checkAnswer` with level 1–4 slot states (ordered fill, any-position with repeat limits, near-miss marks, first letters, revealed words) in `packages/grading/src/diff.ts`
 - [ ] T087 [US3] Implement the hint panel (placeholders by word length, slot states, proper-noun chips from `properNouns`, counter, unlock message, reveal on click, "Xem cả câu" at level 4) in `apps/web/src/features/lesson/HintPanel.tsx`
 - [ ] T088 [US3] Wire hint level, reveals and `hintsUsed` into `useAttempt` and the finish payload (score uses revealed words) in `apps/web/src/features/lesson/useAttempt.ts`
 - [ ] T089 [US3] Add hint-ladder steps to the e2e test (replay to 5/8/11/14, check colours and hints, reveal a word, show full sentence → score 0) in `apps/web/tests/e2e/hint-ladder.spec.ts`
