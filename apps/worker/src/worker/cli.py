@@ -51,6 +51,7 @@ def build_steps(config: WorkerConfig) -> PipelineSteps:
     """Real pipeline. Heavy libraries are imported only when a step first runs."""
     from worker.pipeline.align import WhisperxAligner
     from worker.pipeline.download import YtDlpDownloader
+    from worker.pipeline.phrases import SpacyPhrases
     from worker.pipeline.proper_nouns import SpacyProperNouns
     from worker.pipeline.transcribe import MlxWhisperTranscriber
     from worker.pipeline.translate import MlxLmClient
@@ -64,6 +65,7 @@ def build_steps(config: WorkerConfig) -> PipelineSteps:
         ner=SpacyProperNouns(config.spacyModel),
         llm=MlxLmClient(config.llmModel, config.llmMaxTokens),
         analyzer=SpacyAnalyzer(config.spacyModel),
+        phrases=SpacyPhrases(config.spacyModel),
     )
 
 

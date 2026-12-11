@@ -1,7 +1,7 @@
 // US2 end to end (T065): desktop dictation at hint level 0 with a stubbed YouTube player and a
 // stubbed backend (route interception), so it runs without the api and without the internet.
 import { devices, expect, test } from '@playwright/test';
-import { FakeBackend, SEG, answerBox, counter, lessonUrl, prepare, result } from './support';
+import { FakeBackend, SEG, answerBox, counter, lessonUrl, prepare, result, seg } from './support';
 
 test('desktop dictation: check, skip, correct the answer, resume in a new browser', async ({ browser }) => {
   const backend = new FakeBackend();
@@ -158,4 +158,34 @@ test('phone: shows the desktop-only message and no player or input (FR-082)', as
   await expect(page.getByRole('textbox')).toHaveCount(0);
   await expect(page.getByTestId('yt-stub')).toHaveCount(0);
   await phone.close();
+});
+
+test('@fast-20261211-165505 the padding stops at the middle of a short silence between sentences', async ({
+  browser,
+}) => {
+  // "dog," ends at 2.10 s and "it" starts at 2.18 s: with a fixed 200 ms padding sentence 1 played
+  // "it" and sentence 2 replayed the end of "dog".
+  const backend = new FakeBackend([
+    seg(1, 1, 2.1, 'I like this big dog,', 'Tôi thích con chó to này,'),
+    seg(2, 2.18, 4, 'it is my first present from my mom.', 'nó là món quà đầu tiên mẹ tặng tôi.'),
+  ]);
+  const context = await browser.newContext({ ...devices['Desktop Chrome'] });
+  await prepare(context, backend);
+  const page = await context.newPage();
+  await page.goto(lessonUrl);
+
+  await page.getByRole('button', { name: 'Nghe lại câu' }).click();
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { __ytCalls: string[] }).__ytCalls))
+    .toContain('seek 0.80'); // first sentence: full padding before it
+  await answerBox(page).fill('I like this big dog');
+  await answerBox(page).press('Enter');
+
+  // Sentence 2 plays by itself and starts at 2.14 s, not at 1.98 s.
+  await expect(page.getByText('Câu 2 / 2')).toBeVisible();
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { __ytCalls: string[] }).__ytCalls))
+    .toContain('seek 2.14');
+  const calls = await page.evaluate(() => (window as unknown as { __ytCalls: string[] }).__ytCalls);
+  expect(calls).not.toContain('seek 1.98');
 });

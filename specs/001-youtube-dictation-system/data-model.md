@@ -299,11 +299,13 @@ Defaults live in `packages/grading/src/config.ts` (learning logic, shared by web
 | `score.replayPenalty`, `score.revealPenalty`, `score.min` | 3, 10, 10 | H-11 |
 | `nearMiss.maxDistance` | ≤5 letters: 1; longer: 2 | H-06 |
 | `nearMiss.minWordLen` | 3 — words of 1–2 letters are never near-misses ("in" for "on" is another word; marking it gives the word away; as in prototype v6.2). Owner decision 2026-12-10 | H-06 |
-| `player.padMs` | 200 (150–250) | F-10 |
+| `player.padMs` | 200 (150–250); never past the middle of the silence to the neighbouring sentence (FR-021, #20261211-165505) | F-10 |
 | `player.minRangeS` | 0.5 | clarification Q4 |
 | `asr.lowConfidenceScore` | 0.3 (measured 2026-12-08 on 1170 words: 0.5 faded words in 36% of sentences, 0.3 in 13%; recheck in T012) | F-17, `apps/worker/spikes/asr_align.md` |
 | `asr.tailMinMeanScore` (worker) | 0.3 — drop a trailing sentence with a lower mean alignment score (hallucinated tail) | `apps/worker/spikes/asr_align.md` |
-| `segmentation.pauseS`, `maxWords`, `maxSeconds` | 0.6, 15, 8 | PRD §7 |
+| `segmentation.pauseS`, `maxWords`, `maxSeconds` | 0.6, 30, 15 (was 15, 8; changed 2026-12-11, #20261211-165505: owner accepts longer sentences over cuts inside a phrase) | PRD §7 |
+| `segmentation.cutPauseS` (worker) | 0.15 — among cuts of the same kind, one with this much silence wins (FR-014a, #20261211-165505) | owner decision 2026-12-11 |
+| `segmentation.tightGapS` (worker) | 0.08 — boundaries with less silence are logged (FR-014b, #20261211-165505) | owner decision 2026-12-11 |
 | `segmentation.noCutAfter` (worker) | built-in English list (articles, determiners, possessives, prepositions, "to") | `apps/worker/spikes/asr_align.md` |
 | `worker.dailyVideoLimit` | 1 | PRD §7 |
 | `jobs.stuckAfterH`, `jobs.maxAttempts` | 2, 3 | PRD §7 |

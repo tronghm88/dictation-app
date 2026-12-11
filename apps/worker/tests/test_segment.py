@@ -199,3 +199,108 @@ def test_no_cut_rule_falls_back_when_every_cut_is_blocked():
     words = make_words("the the the the the the the the the the the the the the the the the the")
     spans = split_sentences(words, DEFAULT)
     assert all(s.word_to - s.word_from + 1 <= 15 for s in spans)
+
+
+# ---- #20261211-165505: cut where the speaker pauses, without breaking the idea --------------
+
+PAUSED = SegmentationConfig(pause_s=0.6, max_words=15, max_seconds=8.0, min_words=3, cut_pause_s=0.15)
+
+
+def test_among_comma_cuts_the_one_with_a_pause_wins_over_a_more_balanced_one():
+    text = "Last summer we went to the beach, we swam all day long, and then we ate ice cream."
+    words = make_words(text, gaps={12: 0.3})  # 0.3 s of silence after "long,"
+    spans = split_sentences(words, PAUSED)
+    assert texts(spans) == [
+        "Last summer we went to the beach, we swam all day long,",
+        "and then we ate ice cream.",
+    ]
+
+
+def test_a_pause_never_beats_a_comma():
+    text = (
+        "My brother and I visited the old castle near the river, "
+        "we took many photos there of the tall towers."
+    )
+    words = make_words(text, gaps={15: 0.4})  # a pause before "there", no punctuation, no connector
+    spans = split_sentences(words, PAUSED)
+    assert texts(spans) == [
+        "My brother and I visited the old castle near the river,",
+        "we took many photos there of the tall towers.",
+    ]
+
+
+def test_among_connector_cuts_the_one_with_a_pause_wins():
+    text = (
+        "We stayed at home because it rained all day and we watched old movies "
+        "until it was very late at night."
+    )
+    # "and" is the most balanced connector cut; the 0.3 s of silence is before "until"
+    words = make_words(text, gaps={14: 0.3})
+    spans = split_sentences(words, PAUSED)
+    assert texts(spans) == [
+        "We stayed at home because it rained all day and we watched old movies",
+        "until it was very late at night.",
+    ]
+
+
+# ---- #20261211-165505: the worker checks sentence boundaries ----------------------------------
+
+
+def test_tight_boundaries_reports_short_silences_and_overlaps():
+    from worker.pipeline.segment import tight_boundaries
+
+    words = make_words("One two three. Four five six. Seven eight nine. Ten eleven twelve.", step=0.3)
+    spans = split_sentences(words, DEFAULT)
+    # make_words leaves 0.03 s between words: every boundary is tight
+    found = tight_boundaries(spans, tight_gap_s=0.08)
+    assert [b.idx for b in found] == [0, 1, 2]
+    assert found[0].gap == 0.03
+    assert (found[0].before, found[0].after) == ("three.", "Four")
+    assert tight_boundaries(spans, tight_gap_s=0.02) == []
+
+
+def test_tight_boundaries_marks_an_overlap_with_a_negative_gap():
+    from worker.pipeline.segment import SegmentSpan, tight_boundaries
+
+    spans = [
+        SegmentSpan(word_from=0, word_to=1, start=0.0, end=1.0, text="Hello there.", speech_rate=2.0),
+        SegmentSpan(word_from=2, word_to=3, start=0.9, end=2.0, text="How are", speech_rate=2.0),
+    ]
+    (b,) = tight_boundaries(spans, tight_gap_s=0.08)
+    assert b.gap == -0.1 and b.overlap
+
+
+# ---- #20261211-165505: a long sentence is not cut inside a phrase ---------------------------
+
+
+def test_long_sentence_is_cut_before_a_clause_and_not_inside_a_phrase():
+    from worker.pipeline.phrases import PhraseInfo
+
+    text = (
+        "We know it has to do with a circle-shaped pattern of the part of these mushrooms "
+        "growing under the ground."
+    )
+    words = make_words(text)
+    # the parse of this sentence (see test_phrases.py): phrases and the clause before "growing"
+    phrases = PhraseInfo(
+        inside=frozenset({3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 18}),
+        clause_starts=frozenset({1, 15}),
+    )
+    config = SegmentationConfig(pause_s=0.6, max_words=16, max_seconds=15.0, min_words=3)
+    spans = split_sentences(words, config, phrases)
+    assert texts(spans) == [
+        "We know it has to do with a circle-shaped pattern of the part of these mushrooms",
+        "growing under the ground.",
+    ]
+
+
+def test_comma_and_connector_still_come_before_a_clause_start():
+    from worker.pipeline.phrases import PhraseInfo
+
+    text = "When I was young my family lived in a small town, and we walked to school every day together."
+    words = make_words(text)
+    phrases = PhraseInfo(inside=frozenset(), clause_starts=frozenset({3}))
+    assert texts(split_sentences(words, DEFAULT, phrases)) == [
+        "When I was young my family lived in a small town,",
+        "and we walked to school every day together.",
+    ]

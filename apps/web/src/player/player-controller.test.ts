@@ -168,6 +168,59 @@ describe('player controller — sentence play (FR-021, R8)', () => {
   });
 });
 
+describe('player controller — padding stays inside the silence (FR-021, #20261211-165505)', () => {
+  it('stops at the middle of a short silence before the next sentence', () => {
+    const { player, frames, controller } = setup(200);
+    controller.playSentence({ start: 1, end: 2.1, nextStart: 2.18 });
+    frames.runFor(player, 1.25); // 0.8 + 1.25 = 2.05
+    expect(player.playing).toBe(true);
+    frames.runFor(player, 0.15); // passes 2.14, the middle of 2.10–2.18
+    expect(player.playing).toBe(false);
+    expect(player.time).toBeGreaterThanOrEqual(2.14);
+    expect(player.time).toBeLessThan(2.16);
+  });
+
+  it('starts at the middle of a short silence after the previous sentence', () => {
+    const { player, controller } = setup(200);
+    controller.playSentence({ start: 2.18, end: 4, prevEnd: 2.1 });
+    expect(player.calls).toContain('seek 2.14');
+  });
+
+  it('uses no padding on a side where the neighbour touches or overlaps', () => {
+    const touching = setup(200);
+    touching.controller.playSentence({ start: 5, end: 6, prevEnd: 5, nextStart: 6 });
+    expect(touching.player.calls).toContain('seek 5.00');
+    touching.frames.runFor(touching.player, 1.01);
+    expect(touching.player.playing).toBe(false);
+    expect(touching.player.time).toBeLessThan(6.03);
+
+    const overlapping = setup(200);
+    overlapping.controller.playSentence({ start: 5, end: 6, prevEnd: 5.1 });
+    expect(overlapping.player.calls).toContain('seek 5.00');
+  });
+
+  it('keeps the full padding when the silence is long', () => {
+    const { player, frames, controller } = setup(200);
+    controller.playSentence({ start: 10, end: 12, prevEnd: 9, nextStart: 13 });
+    expect(player.calls).toContain('seek 9.80');
+    frames.runFor(player, 2.3);
+    expect(player.playing).toBe(true);
+    frames.runFor(player, 0.2);
+    expect(player.playing).toBe(false);
+    expect(player.time).toBeGreaterThanOrEqual(12.2);
+  });
+
+  it('limits a replayed range that ends at the sentence end the same way', () => {
+    const { player, frames, controller } = setup(200);
+    controller.playRange({ start: 10, end: 16, nextStart: 16.1 }, { fromS: 15, toS: 16 });
+    frames.runFor(player, 1.15); // 14.8 + 1.15 = 15.95
+    expect(player.playing).toBe(true);
+    frames.runFor(player, 0.15); // passes 16.05
+    expect(player.playing).toBe(false);
+    expect(player.time).toBeLessThan(16.08);
+  });
+});
+
 describe('player controller — time-range replay (FR-023, clarification Q4)', () => {
   it('plays only the chosen range, with the same stop loop', () => {
     const { player, frames, controller } = setup(200);
