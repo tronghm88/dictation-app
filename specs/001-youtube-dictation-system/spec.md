@@ -491,14 +491,20 @@ completed lesson, one with neither) and check the streak and heatmap.
   matching, near-miss words, any-position words, single-word reveal, proper-noun chips).
 - **FR-046a**: At level 1 or higher, a typed word that takes the place of an expected word and is
   not correct, a near-miss or (from level 2) an any-position match MUST be shown in that word's
-  slot as the learner's own word, red and struck through, with the placeholder under it; the slot
-  can still be revealed. A typed word with no slot (an extra word) MUST be shown between the slots
-  where it was typed, red and struck through, without a placeholder. When a part of the answer has
-  more typed words than free slots, the typed words most similar to the expected words take the
-  slots; after the last typed word, slots stay "not yet" and are never marked wrong. Only the
+  slot as the learner's own word, red and struck through, drawn on the same line as its
+  placeholder, so the placeholder is 3–5px under the letters and on the line of the empty slots'
+  placeholders; from level 3 the first letter shows as a small letter before the slot, not inside
+  the placeholder; the slot can still be revealed. (changed 2026-12-11, #20261211-160449; was:
+  "with the placeholder under it") A typed word with no slot (an extra word) MUST be shown
+  between the slots where it was typed, red and struck through, without a placeholder. When a
+  part of the answer has more typed words than free slots, the typed words most similar to the
+  expected words take the slots; after the last typed word, slots stay "not yet" and are never marked wrong. Only the
   learner's own letters are shown; correctness and the score do not change. Example: "I like
   cats." typed as "i like big dogs" shows `I like ~~big~~ [~~dogs~~ over ____]`. (added
   2026-12-11, #20261211-090000)
+- **FR-046b**: The colour legend of the hint panel MUST NOT take space under the hint words: a
+  "(!)" button next to the title "Gợi ý" MUST show it as a tooltip on mouse hover or keyboard focus
+  only. (added 2026-12-11, #20261211-160449)
 - **FR-047**: Each sentence MUST get a score of 100 − 3 × replays − 10 × revealed words, minimum
   10; "show full sentence" or skip MUST give 0. Weights MUST be configurable. [H-11]
 - **FR-048**: Every hint used MUST be recorded. [F-14]

@@ -5,6 +5,7 @@
 //   with its punctuation drawn outside the slot ("Doug." → slot "Doug" + "."). Slots come from
 //   `checkAnswer` of @dictation/grading; this file only draws them.
 // The learner never sees thresholds, level names or progress (FR-042, FR-044).
+import { useId } from 'react';
 import type { CharMark, CheckResult, HintLevel, WordSlot } from '@dictation/grading';
 import styles from './lesson.module.css';
 
@@ -105,6 +106,7 @@ export interface HintPanelProps {
 /** Word slots of the sentence (level ≥ 1): placeholders, filled words, near misses, reveals. */
 export function HintPanel({ level, result, stale, onReveal }: HintPanelProps) {
   const canReveal = level >= 1;
+  const legendId = useId();
 
   /** Extra typed words after slot `i` (−1 = before the first slot), #20261211-090000. */
   const extrasAfter = (i: number) => (result.extras ?? []).filter((x) => x.afterWord === i);
@@ -155,15 +157,24 @@ export function HintPanel({ level, result, stale, onReveal }: HintPanelProps) {
         const len = s.length;
         const first = level >= 3 ? (result.firstLetters?.[i] ?? '') : '';
         const text = first + '_'.repeat(Math.max(0, len - [...first].length));
-        // A wrong word (#20261211-090000): the learner's own word struck through, the placeholder under it.
+        // A wrong word (#20261211-090000): the learner's own word struck through, drawn on its
+        // placeholder in one cell so the dashes sit just under the letters, on the line of the
+        // other placeholders (#20261211-160449). Its first letter (level ≥ 3) goes before the cell.
         const content =
           s.kind === 'wrong' ? (
             <>
-              <s data-wrong-typed="true" className={styles.wrongTyped}>
-                {s.typed}
-              </s>
-              <span data-placeholder="true" className={styles.slotEmpty}>
-                {text}
+              {first && (
+                <span data-first-letter="true" className={styles.firstLetter}>
+                  {first}
+                </span>
+              )}
+              <span data-wrong-cell="true" className={styles.wrongCell}>
+                <s data-wrong-typed="true" className={styles.wrongTyped}>
+                  {s.typed}
+                </s>
+                <span data-placeholder="true" className={styles.slotEmpty}>
+                  {'_'.repeat(len)}
+                </span>
               </span>
             </>
           ) : (
@@ -204,6 +215,45 @@ export function HintPanel({ level, result, stale, onReveal }: HintPanelProps) {
       <p className={styles.fbTitle}>
         <span aria-hidden="true">🧩</span>
         <span>Gợi ý</span>
+        {/* The legend shows on hover or focus only, so it takes no space (#20261211-160449). */}
+        <span className={styles.legendWrap}>
+          <button
+            type="button"
+            className={styles.legendButton}
+            aria-label="Chú thích màu gợi ý"
+            aria-describedby={legendId}
+          >
+            !
+          </button>
+          <span id={legendId} role="tooltip" className={styles.legend}>
+            <span>
+              <i className={styles.slotCorrect}>xanh</i> đúng vị trí
+            </span>
+            {level >= 2 && (
+              <span>
+                <i className={`${styles.slotCorrect} ${styles.slotAnyPosition}`}>xanh gạch chấm</i> có trong
+                câu, bạn gõ chưa đúng thứ tự
+              </span>
+            )}
+            <span>
+              <i className={styles.slotNearMiss}>vàng</i> gần đúng (<i className={styles.markWrong}>đỏ</i> =
+              ký tự sai, ‸ = thiếu ký tự)
+            </span>
+            <span>
+              <s className={styles.wrongTyped}>đỏ gạch ngang</s> từ gõ sai: có ____ bên dưới là sai ở ô đó,
+              không có là từ thừa
+            </span>
+            <span>
+              <i>____</i> chưa có
+            </span>
+            <span>
+              <i className={styles.slotRevealed}>xanh dương</i> từ đã hiện
+            </span>
+            <span>
+              bấm vào <i>____</i> để hiện từ
+            </span>
+          </span>
+        </span>
         {stale && (
           <>
             <span className={styles.spacer} />
@@ -222,34 +272,6 @@ export function HintPanel({ level, result, stale, onReveal }: HintPanelProps) {
             {renderExtras(i)}
           </span>
         ))}
-      </p>
-      <p className={styles.legend}>
-        <span>
-          <i className={styles.slotCorrect}>xanh</i> đúng vị trí
-        </span>
-        {level >= 2 && (
-          <span>
-            <i className={`${styles.slotCorrect} ${styles.slotAnyPosition}`}>xanh gạch chấm</i> có trong câu,
-            bạn gõ chưa đúng thứ tự
-          </span>
-        )}
-        <span>
-          <i className={styles.slotNearMiss}>vàng</i> gần đúng (<i className={styles.markWrong}>đỏ</i> = ký tự
-          sai, ‸ = thiếu ký tự)
-        </span>
-        <span>
-          <s className={styles.wrongTyped}>đỏ gạch ngang</s> từ gõ sai: có ____ bên dưới là sai ở ô đó, không
-          có là từ thừa
-        </span>
-        <span>
-          <i>____</i> chưa có
-        </span>
-        <span>
-          <i className={styles.slotRevealed}>xanh dương</i> từ đã hiện
-        </span>
-        <span>
-          bấm vào <i>____</i> để hiện từ
-        </span>
       </p>
     </div>
   );
