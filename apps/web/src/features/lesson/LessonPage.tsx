@@ -269,6 +269,8 @@ function LessonView({ data, onRestart }: { data: LessonData; onRestart(): Promis
             resetSession={session.resetSession}
             grading={data.grading}
             minRangeS={data.player.minRangeS}
+            prevEnd={segments[currentIdx - 1]?.end}
+            nextStart={segments[currentIdx + 1]?.start}
             player={{
               controller: player.controller,
               ready: player.status === 'ready',

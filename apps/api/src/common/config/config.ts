@@ -27,7 +27,8 @@ export const SERVER_DEFAULTS: Readonly<ServerDefaults> = Object.freeze({
   // reaper runs every 10 minutes (research R6)
   jobs: { stuckAfterH: 2, maxAttempts: 3, reaperIntervalMin: 10 },
   worker: { dailyVideoLimit: 1 },
-  segmentation: { pauseS: 0.6, maxWords: 15, maxSeconds: 8 },
+  // about 30 words or 15 s so most spoken sentences stay whole (#20261211-165505; was 15 / 8)
+  segmentation: { pauseS: 0.6, maxWords: 30, maxSeconds: 15 },
   asr: { lowConfidenceScore: 0.3 },
   reports: { topErrorPairs: 20, practiceSentences: 5 },
   leitner: { intervalsDays: Object.freeze([1, 2, 4, 8, 16]) },

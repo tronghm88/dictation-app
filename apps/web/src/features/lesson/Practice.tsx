@@ -45,6 +45,9 @@ interface PracticeProps {
   resetSession(): void;
   grading: GradingConfig;
   minRangeS: number;
+  /** End of the previous sentence and start of the next one: they limit the padding (#20261211-165505). */
+  prevEnd?: number;
+  nextStart?: number;
   player: PracticePlayer;
   /** Primary speed: play button and Tab. */
   rate: number;
@@ -117,6 +120,7 @@ export function Practice(props: PracticeProps) {
   const [panel, setPanel] = useState<Panel>(null);
   const [message, setMessage] = useState<string | null>(null);
   const duration = Math.max(0, segment.end - segment.start);
+  const span = { start: segment.start, end: segment.end, prevEnd: props.prevEnd, nextStart: props.nextStart };
   const [range, setRange] = useState<RelativeRange>({ from: 0, to: round1(duration) });
   /** Text the hint panel is computed from: set on Enter and when a level unlocks (H-04). */
   const [hintText, setHintText] = useState('');
@@ -197,7 +201,7 @@ export function Practice(props: PracticeProps) {
       playRange(speed);
       return;
     }
-    player.controller.playSentence(segment, speed);
+    player.controller.playSentence(span, speed);
     const before = attempt.hintLevel;
     if (attempt.registerPlay(kind) > before) {
       // New level: the panel is computed from the current text at once (H-04).
@@ -215,7 +219,7 @@ export function Practice(props: PracticeProps) {
   function playRange(speed = rate) {
     if (!player.controller) return;
     const played = player.controller.playRange(
-      segment,
+      span,
       { fromS: segment.start + range.from, toS: segment.start + range.to },
       speed,
     );

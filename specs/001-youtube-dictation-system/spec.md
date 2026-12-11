@@ -383,7 +383,23 @@ completed lesson, one with neither) and check the streak and heatmap.
   opened. If a sentence has no translation, the completed sentence is shown without one.
   [H-03, NFR-05, NFR-07]
 - **FR-014**: Sentence splitting MUST follow configurable rules: split at punctuation and at
-  pauses longer than 0.6 s, at most about 15 words or 8 s per sentence. [PRD §7 step 5]
+  pauses longer than 0.6 s, at most about 30 words or 15 s per sentence. [PRD §7 step 5]
+  (changed 2026-12-11, #20261211-165505; was: "at most about 15 words or 8 s per sentence" — 19
+  of the 120 spoken sentences in the first real video had 16–24 words and were cut inside a
+  phrase; the owner accepts some longer sentences)
+- **FR-014a**: When a sentence over the limits is cut, the order of cut kinds MUST be kept
+  (after a comma / semicolon / colon / dash, then before a connector word, then right before a
+  clause found by the grammar parser, then the other fallbacks), so a piece stays one complete
+  idea. A cut inside a phrase found by the parser (a noun phrase such as "a circle-shaped |
+  pattern", a verb or noun with its preposition such as "growing | under the ground", an
+  auxiliary with its verb) MUST be avoided while another cut is possible. Among cuts of the same kind, a cut with at least
+  `segmentation.cutPauseS` of silence (default 0.15 s, configurable) MUST win over a more balanced
+  cut without one; a pause MUST NOT make a later kind win over an earlier one. (added 2026-12-11,
+  #20261211-165505)
+- **FR-014b**: After splitting, the worker MUST log, per job, the sentence boundaries with less
+  than `segmentation.tightGapS` of silence (default 0.08 s, configurable) and the overlapping ones,
+  with the first examples (sentence index, silence, the words on both sides). The check MUST NOT
+  change the sentences or fail the job. (added 2026-12-11, #20261211-165505)
 - **FR-015**: The system MUST keep raw word timings and the preparation version, so sentences
   can be re-split later without downloading audio again. [PRD §7]
 - **FR-016**: The worker MUST process at most N videos per day (default 1, configurable), with
@@ -397,7 +413,12 @@ completed lesson, one with neither) and check the streak and heatmap.
 - **FR-020**: Videos MUST play through the embedded YouTube player; the app MUST NOT play
   downloaded media. [F-04, AD-06]
 - **FR-021**: The system MUST play the current sentence from its start to its end and stop
-  automatically, with 150–250 ms padding at both ends. [F-05, F-10]
+  automatically, with 150–250 ms padding at both ends. The padding at an end MUST NOT reach past
+  the middle of the silence between the sentence and its neighbour on that side (0 when they touch
+  or overlap); the first sentence has no limit before it and the last none after it; a replayed
+  time range uses the same limits. [F-05, F-10] (changed 2026-12-11, #20261211-165505; was: "with
+  150–250 ms padding at both ends." — a fixed padding played a word of the neighbouring sentence
+  when the silence between them was shorter than the padding)
 - **FR-022**: *(Removed 2026-12-05)* The app MUST NOT auto-repeat the current sentence; the
   learner replays manually. [PRD F-06 removed by owner decision]
 - **FR-023**: Learners MUST be able to select a time range inside the current sentence on its

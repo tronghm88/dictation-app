@@ -56,7 +56,7 @@ All settings are in `~/Library/Application Support/dictation-worker/config.json`
 | `spacyModel` | `en_core_web_sm` | spaCy model for proper nouns. |
 | `dailyVideoLimit` | 1 | N transcribe jobs per local day (FR-016, data-model §7). `0` pauses the worker. |
 | `randomDelayMaxS` | 600 | random wait (0..value s) after a job is claimed, before the download (FR-016, PRD R-05). |
-| `segmentation.pauseS` / `maxWords` / `maxSeconds` | 0.6 / 15 / 8 | data-model §7. |
+| `segmentation.pauseS` / `maxWords` / `maxSeconds` | 0.6 / 30 / 15 | data-model §7 (#20261211-165505; was 15 / 8). |
 | `segmentation.minWords` | 3 | smallest piece a preferred cut (comma / connector) may leave. |
 | `segmentation.connectors` | built-in English list | words a long sentence may be cut before. |
 | `segmentation.noCutAfter` | built-in English list | articles, determiners, prepositions: a long sentence is not cut right after them ("one of the \| biggest"). `[]` turns the rule off. |
