@@ -215,22 +215,22 @@ viewport (V13 part).
 
 ### Tests for User Story 4 (write first, must fail) ⚠️
 
-- [ ] T090 [P] [US4] Write failing pytest tests for vocabulary pre-filter (lemma, stopwords, frequency vs level) and output validation (JSON schema, `wordRange` inside sentence and matching text, drop on mismatch) in `apps/worker/tests/test_vocab.py`
-- [ ] T091 [P] [US4] Write failing unit tests for Leitner scheduling (new card box 1; Remember → box+1, max 5; Forget → box 1; due = reviewed_at + interval[box]; custom intervals) in `apps/api/test/unit/leitner.spec.ts`
-- [ ] T092 [P] [US4] Write failing integration tests for `POST /notebook` (vocab item, manual phrase, duplicate → 200), `GET /notebook`, `GET /cards/due`, `POST /reviews` in `apps/api/test/integration/notebook.spec.ts`
-- [ ] T093 [P] [US4] Write failing integration test: ingest re-checks each vocabulary item's `wordRange` (inside the segment) and its text against those words with `normalizeTokens`, drops items that fail and stores the rest (F-22, Principle II), in `apps/api/test/integration/ingest-vocab.spec.ts`
-- [ ] T094 [P] [US4] Write failing component tests: vocabulary hidden before completion/skip (FR-052), "+" saves, manual selection saves, in `apps/web/src/features/lesson/VocabPanel.test.tsx`
+- [X] T090 [P] [US4] Write failing pytest tests for vocabulary pre-filter (lemma, stopwords, frequency vs level) and output validation (JSON schema, `wordRange` inside sentence and matching text, drop on mismatch) in `apps/worker/tests/test_vocab.py`
+- [X] T091 [P] [US4] Write failing unit tests for Leitner scheduling (new card box 1; Remember → box+1, max 5; Forget → box 1; due = reviewed_at + interval[box]; custom intervals) in `apps/api/test/unit/leitner.spec.ts`
+- [X] T092 [P] [US4] Write failing integration tests for `POST /notebook` (vocab item, manual phrase, duplicate → 200), `GET /notebook`, `GET /cards/due`, `POST /reviews` in `apps/api/test/integration/notebook.spec.ts`
+- [X] T093 [P] [US4] Write failing integration test: ingest re-checks each vocabulary item's `wordRange` (inside the segment) and its text against those words with `normalizeTokens`, drops items that fail and stores the rest (F-22, Principle II), in `apps/api/test/integration/ingest-vocab.spec.ts`
+- [X] T094 [P] [US4] Write failing component tests: vocabulary hidden before completion/skip (FR-052), "+" saves, manual selection saves, in `apps/web/src/features/lesson/VocabPanel.test.tsx`
 
 ### Implementation for User Story 4
 
-- [ ] T095 [US4] Implement vocabulary extraction (spaCy + `wordfreq` pre-filter → `mlx-lm` JSON → validation) in `apps/worker/src/worker/pipeline/vocab.py` and add it to the runner before posting results in `apps/worker/src/worker/runner.py`
-- [ ] T096 [US4] Add the vocabulary re-check to ingest result handling using `normalizeTokens` from `@dictation/grading` in `apps/api/src/ingest/vocab-recheck.ts`, called from `apps/api/src/ingest/` before the upsert
-- [ ] T097 [US4] Add `notebook_entries`, `cards`, `reviews` to `apps/api/prisma/schema.prisma` per data-model.md §3 and migrate
-- [ ] T098 [P] [US4] Implement Leitner scheduling in `apps/api/src/notebook/leitner.ts`
-- [ ] T099 [US4] Implement notebook, cards and reviews endpoints (card created with entry; reviews count toward `cards_reviewed` later in US7) in `apps/api/src/notebook/`
-- [ ] T100 [P] [US4] Implement the vocabulary panel (after completion/skip only, "+" to save, select text in the completed sentence to add manually) in `apps/web/src/features/lesson/VocabPanel.tsx`
-- [ ] T101 [P] [US4] Implement notebook list page (desktop and phone) in `apps/web/src/features/notebook/`
-- [ ] T102 [P] [US4] Implement touch-friendly flashcard review (front: text; back: meanings + source sentence; Nhớ / Quên buttons; swipe optional) in `apps/web/src/features/flashcards/`
+- [X] T095 [US4] Implement vocabulary extraction (spaCy + `wordfreq` pre-filter → `mlx-lm` JSON → validation) in `apps/worker/src/worker/pipeline/vocab.py` and add it to the runner before posting results in `apps/worker/src/worker/runner.py`
+- [X] T096 [US4] Add the vocabulary re-check to ingest result handling using `normalizeTokens` from `@dictation/grading` in `apps/api/src/ingest/vocab-recheck.ts`, called from `apps/api/src/ingest/` before the upsert
+- [X] T097 [US4] Add `notebook_entries`, `cards`, `reviews` to `apps/api/prisma/schema.prisma` per data-model.md §3 and migrate
+- [X] T098 [P] [US4] Implement Leitner scheduling in `apps/api/src/notebook/leitner.ts`
+- [X] T099 [US4] Implement notebook, cards and reviews endpoints (card created with entry; reviews count toward `cards_reviewed` later in US7) in `apps/api/src/notebook/`
+- [X] T100 [P] [US4] Implement the vocabulary panel (after completion/skip only, "+" to save, select text in the completed sentence to add manually) in `apps/web/src/features/lesson/VocabPanel.tsx`
+- [X] T101 [P] [US4] Implement notebook list page (desktop and phone) in `apps/web/src/features/notebook/`
+- [X] T102 [P] [US4] Implement touch-friendly flashcard review (front: text; back: meanings + source sentence; Nhớ / Quên buttons; swipe optional) in `apps/web/src/features/flashcards/`
 
 **Checkpoint**: US4 works on its own on top of US1/US2 data; flashcards usable by touch (SC-012 part).
 

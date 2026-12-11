@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useId, useMemo, useRef, useState } from 'react';
 import { checkAnswer } from '@dictation/grading';
 import type { GradingConfig } from '@dictation/grading';
-import type { ApiClient, AttemptProgress } from '../../api';
+import type { ApiClient, AttemptProgress, VocabItem } from '../../api';
 import type { PlayerController } from '../../player/player-controller';
 import { expectedText, isDone } from './lessonModel';
 import type { Segment, SegmentStatus } from './lessonModel';
@@ -13,6 +13,7 @@ import type { ShortcutAction } from './shortcuts';
 import { TimeBar } from './TimeBar';
 import type { RelativeRange } from './TimeBar';
 import { useAttempt } from './useAttempt';
+import { SENTENCE_ATTR } from './VocabPanel';
 import styles from './lesson.module.css';
 
 /** Default secondary speed (prototype v6.2 "Nghe chậm"); the lowest offered speed when 0.75x is not available. */
@@ -63,7 +64,7 @@ interface PracticeProps {
   autoPlay: boolean;
   /** "Câu n chính xác · x điểm" of the sentence just finished, shown until the learner acts. */
   arrivalNote: string | null;
-  onSegmentUpdated(segment: Segment): void;
+  onSegmentUpdated(segment: Segment, vocab: VocabItem[]): void;
 }
 
 type Notice = 'empty' | 'incorrect' | null;
@@ -75,13 +76,17 @@ const speedLabel = (s: number) => `${s}x`;
 /** The answer with low-confidence words faded (F-17); indexes refer to the recognised text. */
 function AnswerText({ segment }: { segment: Segment }) {
   if (segment.editedText !== null || segment.lowConfidenceWordIdx.length === 0) {
-    return <p className={styles.sentence}>{expectedText(segment)}</p>;
+    return (
+      <p className={styles.sentence} {...{ [SENTENCE_ATTR]: segment.id }}>
+        {expectedText(segment)}
+      </p>
+    );
   }
   const low = new Set(segment.lowConfidenceWordIdx);
   const words = segment.text.split(/\s+/).filter(Boolean);
   return (
     <>
-      <p className={styles.sentence}>
+      <p className={styles.sentence} {...{ [SENTENCE_ATTR]: segment.id }}>
         {words.map((w, i) => (
           <span key={i}>
             {i > 0 && ' '}
@@ -563,8 +568,8 @@ export function Practice(props: PracticeProps) {
         <CorrectAnswerForm
           api={api}
           segment={segment}
-          onSaved={(s) => {
-            props.onSegmentUpdated(s);
+          onSaved={(s, v) => {
+            props.onSegmentUpdated(s, v);
             setMessage('Đã lưu đáp án mới.');
           }}
           onClose={() => setPanel(null)}

@@ -14,9 +14,9 @@ import {
   type JobFailIn,
   type JobsNextRequestIn,
   type ResultIssue,
-  storableVocabItems,
   type TranscribeResultIn,
 } from './ingest-payloads';
+import { recheckVocabItems } from './vocab-recheck';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** A result can hold up to 5 000 segments and 20 000 vocabulary items (ingest schema). */
@@ -131,7 +131,8 @@ export class IngestService {
    * Upsert by (user_id, youtube_id) in one transaction (Principle VI): the video row is updated,
    * words are replaced, segments are updated in place by `idx` (ids stay stable; `edited_text`
    * is kept only when the text is unchanged), extra segments are removed, and vocabulary is
-   * replaced.
+   * replaced by the items that pass the re-check (F-22). Notebook entries of replaced items
+   * keep their text; their `vocab_item_id` becomes null (FK `ON DELETE SET NULL`).
    */
   private async storeResult(tx: Prisma.TransactionClient, job: JobRow, r: TranscribeResultIn): Promise<void> {
     const videos = userScoped(tx.video, job.userId);
@@ -183,7 +184,7 @@ export class IngestService {
     }
     if (toCreate.length) await tx.segment.createMany({ data: toCreate });
 
-    const vocab = storableVocabItems(r);
+    const vocab = recheckVocabItems(r);
     if (vocab.length === 0) return;
     // word_range is int4range (no Prisma type): one INSERT … SELECT FROM unnest(...).
     const col = <T>(f: (v: (typeof vocab)[number]) => T): T[] => vocab.map(f);

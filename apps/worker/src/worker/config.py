@@ -11,7 +11,7 @@ import json
 import os
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -112,6 +112,10 @@ class WorkerConfig(BaseModel):
     llmModel: str | None = None
     llmMaxTokens: int = Field(default=2048, ge=64)
     translationBatchSize: int = Field(default=10, ge=1, le=50)
+    # Vocabulary (F-20): learner level for the word-frequency pre-filter (pipeline/vocab.py)
+    vocabLevel: Literal["A1", "A2", "B1", "B2", "C1", "C2"] = "B1"
+    vocabBatchSize: int = Field(default=10, ge=1, le=50)
+    vocabMaxPerSentence: int = Field(default=6, ge=1, le=20)
     spacyModel: str = "en_core_web_sm"
     ytDlpPath: str = "yt-dlp"
     ffmpegPath: str = "ffmpeg"

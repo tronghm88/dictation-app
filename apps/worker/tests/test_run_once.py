@@ -17,6 +17,7 @@ from worker.pipeline.align import AlignedSegment, RawWord
 from worker.pipeline.download import DownloadedAudio
 from worker.pipeline.errors import PipelineError
 from worker.pipeline.transcribe import AsrSegment
+from worker.pipeline.vocab import TokenInfo
 from worker.runner import PipelineSteps, Runner, hold_run_lock
 
 TODAY = date(2026, 12, 8)
@@ -123,7 +124,31 @@ class FakeLlm:
         if self.error:
             raise self.error
         items = json.loads(prompt[prompt.index("[{") : prompt.rindex("}]") + 2])
+        if all("candidates" in it for it in items):  # vocabulary prompt
+            return json.dumps(
+                [
+                    {
+                        "idx": it["idx"],
+                        "text": "years old",
+                        "lemma": "years old",
+                        "type": "collocation",
+                        "pos": "ADJ",
+                        "meaningEn": "of a given age",
+                        "meaningVi": "tuổi",
+                        "cefr": "A1",
+                    }
+                    for it in items
+                    if "years old" in it["en"]
+                ]
+            )
         return json.dumps([{"idx": it["idx"], "vi": "dịch"} for it in items])
+
+
+class FakeAnalyzer:
+    def analyze(self, texts: list[str]) -> list[list[TokenInfo]]:
+        return [
+            [TokenInfo(w, w.lower(), "NOUN", False, w.isalpha(), False) for w in t.split()] for t in texts
+        ]
 
 
 def job(youtube_id: str = "dQw4w9WgXcQ", config: dict | None = None) -> dict:
@@ -146,6 +171,8 @@ class Harness:
             aligner=FakeAligner(self.tracker, errors.get("align_error"), errors.get("words")),
             ner=FakeNer(),
             llm=FakeLlm(errors.get("llm_error")),
+            analyzer=FakeAnalyzer(),
+            zipf=lambda word: 2.0,
         )
         self.config = WorkerConfig.model_validate({"dailyVideoLimit": limit, "randomDelayMaxS": delay_max})
         self.sleeps: list[float] = []
@@ -236,6 +263,23 @@ def test_translation_failure_does_not_fail_the_job(tmp_path):
     assert all("translationVi" in s and s["translationVi"] is None for s in body["segments"])
 
 
+def test_translation_failure_also_gives_no_vocabulary_but_the_result_is_posted(tmp_path):
+    h = Harness(tmp_path, llm_error=RuntimeError("llm crashed"))
+    h.runner().run_once()
+    (_, result) = h.client.results[0]
+    assert result.vocabItems == []
+
+
+def test_result_has_validated_vocabulary_with_word_positions_in_the_sentence(tmp_path):
+    # T095: vocabulary step runs after translation; positions are words of the segment text
+    h = Harness(tmp_path)
+    h.runner().run_once()
+    (_, result) = h.client.results[0]
+    assert [(v.segmentIdx, v.text, v.type, v.wordFrom, v.wordTo, v.meaningVi) for v in result.vocabItems] == [
+        (1, "years old", "collocation", 3, 4, "tuổi")
+    ]
+
+
 def test_no_words_is_a_non_retryable_failure(tmp_path):
     h = Harness(tmp_path, words=[])
     h.runner().run_once()
@@ -260,7 +304,6 @@ def test_result_has_words_segments_translations_and_low_confidence(tmp_path):
     (_, result) = h.client.results[0]
     assert result.title == "Title dQw4w9WgXcQ"
     assert result.durationS == 10.0
-    assert result.vocabItems == []
     assert [w.w for w in result.words][4] == "20" and result.words[4].interpolated
     texts = [s.text for s in result.segments]
     assert texts == ["Hello there.", "I am 20 years old."]

@@ -6,6 +6,7 @@ The spaCy model name comes from config (`spacyModel`); spaCy is imported lazily.
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
+from functools import lru_cache
 from typing import Any, Protocol
 
 # spaCy entity labels that name a specific person, place, group or thing
@@ -20,19 +21,22 @@ class ProperNounExtractor(Protocol):
     def extract(self, texts: list[str]) -> list[list[str]]: ...
 
 
+@lru_cache(maxsize=2)
+def load_spacy(model: str) -> Any:
+    """Load a spaCy model once per run; shared by proper nouns and vocabulary."""
+    import spacy  # heavy
+
+    return spacy.load(model)
+
+
 class SpacyProperNouns:
     def __init__(self, model: str) -> None:
         self.model = model
-        self._nlp: Any = None
 
     def extract(self, texts: list[str]) -> list[list[str]]:
-        if self._nlp is None:
-            import spacy  # heavy
-
-            self._nlp = spacy.load(self.model)
         return [
             [ent.text for ent in doc.ents if ent.label_ in PROPER_NOUN_LABELS]
-            for doc in self._nlp.pipe(texts)
+            for doc in load_spacy(self.model).pipe(texts)
         ]
 
 

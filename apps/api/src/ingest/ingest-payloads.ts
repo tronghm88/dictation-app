@@ -94,13 +94,3 @@ export function checkTranscribeResult(r: TranscribeResultIn): ResultIssue[] {
   });
   return issues;
 }
-
-/**
- * Vocabulary items that can be stored: the segment exists and `wordFrom ≤ wordTo`. Others are
- * dropped, not rejected (F-22, Principle II). The full re-check of the range against the
- * segment's words with normalisation is added in US4 (T093).
- */
-export function storableVocabItems(r: TranscribeResultIn): VocabItemIn[] {
-  const idx = new Set(r.segments.map((s) => s.idx));
-  return r.vocabItems.filter((v) => idx.has(v.segmentIdx) && v.wordFrom <= v.wordTo);
-}

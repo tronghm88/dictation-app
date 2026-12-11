@@ -12,4 +12,7 @@ export type {
   AttemptProgressUpdate,
   AttemptResult,
   TimeRange,
+  VocabItem,
+  NotebookEntry,
+  Card,
 } from './types';

@@ -64,3 +64,6 @@ export type AttemptProgress = components['schemas']['AttemptProgress'];
 export type AttemptProgressUpdate = components['schemas']['AttemptProgressUpdate'];
 export type AttemptResult = components['schemas']['AttemptResult'];
 export type TimeRange = components['schemas']['TimeRange'];
+export type VocabItem = components['schemas']['VocabItem'];
+export type NotebookEntry = components['schemas']['NotebookEntry'];
+export type Card = components['schemas']['Card'];

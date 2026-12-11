@@ -54,6 +54,7 @@ def build_steps(config: WorkerConfig) -> PipelineSteps:
     from worker.pipeline.proper_nouns import SpacyProperNouns
     from worker.pipeline.transcribe import MlxWhisperTranscriber
     from worker.pipeline.translate import MlxLmClient
+    from worker.pipeline.vocab import SpacyAnalyzer
 
     assert config.asrModel and config.llmModel  # checked by run_once before this is called
     return PipelineSteps(
@@ -62,6 +63,7 @@ def build_steps(config: WorkerConfig) -> PipelineSteps:
         aligner=WhisperxAligner(config.alignModel),
         ner=SpacyProperNouns(config.spacyModel),
         llm=MlxLmClient(config.llmModel, config.llmMaxTokens),
+        analyzer=SpacyAnalyzer(config.spacyModel),
     )
 
 

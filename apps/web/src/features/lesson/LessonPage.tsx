@@ -2,16 +2,17 @@ import { useCallback, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router';
 import { isApiError } from '../../api';
-import type { Lesson } from '../../api';
+import type { Lesson, VocabItem } from '../../api';
 import { useApi } from '../../app/auth/AuthContext';
 import { usePlayer } from '../../player/usePlayer';
 import { DesktopOnly, useIsDictationCapable } from './DesktopOnly';
-import { isDone, toLessonData } from './lessonModel';
+import { expectedText, isDone, toLessonData } from './lessonModel';
 import type { LessonData, Segment, SegmentStatus } from './lessonModel';
 import { Outline } from './Outline';
 import { Practice, SLOW_RATE } from './Practice';
 import { ShortcutHelp } from './ShortcutHelp';
 import { useLessonProgress, useLessonSession } from './useAttempt';
+import { VocabPanel } from './VocabPanel';
 import styles from './lesson.module.css';
 
 export const lessonQueryKey = (videoId: string) => ['lesson', videoId] as const;
@@ -155,13 +156,13 @@ function LessonView({ data, onRestart }: { data: LessonData; onRestart(): Promis
   }, []);
 
   const onSegmentUpdated = useCallback(
-    (updated: Segment) => {
+    (updated: Segment, vocab: VocabItem[]) => {
       queryClient.setQueryData<Lesson>(lessonQueryKey(videoId), (old) =>
         old
           ? {
               ...old,
               segments: (old.segments ?? []).map((s) =>
-                s.id === updated.id ? { ...s, editedText: updated.editedText } : s,
+                s.id === updated.id ? { ...s, editedText: updated.editedText, vocab } : s,
               ),
             }
           : old,
@@ -200,6 +201,14 @@ function LessonView({ data, onRestart }: { data: LessonData; onRestart(): Promis
   };
 
   if (!segment) return null;
+  // Vocabulary (FR-052): of the current sentence once it is finished; otherwise, right after a
+  // correct answer moved on by itself, of the sentence just finished (closed, so it stays small).
+  const previous = arrival?.idx === currentIdx ? segments[currentIdx - 1] : undefined;
+  const vocabOf = isDone(status)
+    ? { segment, justFinished: false }
+    : previous && isDone(statuses[previous.id] ?? 'none')
+      ? { segment: previous, justFinished: true }
+      : null;
   const initialAttempt =
     !openAttemptUsed && data.openAttempt?.segmentId === segment.id ? data.openAttempt : null;
 
@@ -281,6 +290,19 @@ function LessonView({ data, onRestart }: { data: LessonData; onRestart(): Promis
             arrivalNote={arrival?.idx === currentIdx ? arrival.note : null}
             onSegmentUpdated={onSegmentUpdated}
           />
+          {vocabOf && (
+            <VocabPanel
+              key={vocabOf.segment.id}
+              api={api}
+              segmentId={vocabOf.segment.id}
+              sentence={expectedText(vocabOf.segment)}
+              vocab={data.vocab[vocabOf.segment.id] ?? []}
+              done
+              showSentence={vocabOf.justFinished}
+              collapsed={vocabOf.justFinished}
+              title={vocabOf.justFinished ? `Từ vựng câu ${currentIdx} vừa xong` : 'Từ vựng'}
+            />
+          )}
         </div>
         <div className={styles.side} data-testid="lesson-side">
           <ShortcutHelp />
