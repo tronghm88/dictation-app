@@ -464,7 +464,7 @@ def test_job_settings_merge_payload_over_worker_config():
     base = WorkerConfig.model_validate({"segmentation": {"pauseS": 0.8}})
     payload_config = {"segmentation": {"maxWords": 12}, "asr": {"lowConfidenceScore": 0.3}}
     seg, asr, fallback = job_settings(base, payload_config)
-    assert (seg.pauseS, seg.maxWords, seg.maxSeconds, asr.lowConfidenceScore) == (0.8, 12, 8.0, 0.3)
+    assert (seg.pauseS, seg.maxWords, seg.maxSeconds, asr.lowConfidenceScore) == (0.8, 12, 15.0, 0.3)
     assert fallback is False
     assert job_settings(base, None)[2] is False
     assert job_settings(base, "nonsense")[2] is True
@@ -477,6 +477,69 @@ def test_quality_defaults_from_the_first_real_run():
     assert config.asr.tailMinMeanScore == 0.3
     seg = config.segmentation.to_config()
     assert {"the", "a", "an", "of", "to", "in"} <= seg.no_cut_after
+
+
+def test_boundary_settings_default_and_reach_the_segmentation_config():
+    # #20261211-165505
+    seg = WorkerConfig().segmentation
+    assert (seg.cutPauseS, seg.tightGapS) == (0.15, 0.08)
+    custom = WorkerConfig.model_validate({"segmentation": {"cutPauseS": 0.2}}).segmentation
+    assert custom.to_config().cut_pause_s == 0.2
+
+
+def test_tight_sentence_boundaries_are_logged_and_the_result_is_unchanged(tmp_path, caplog):
+    # #20261211-165505: "there." ends at 0.9 s and "I" starts at 0.92 s
+    words = [
+        RawWord("Hello", 0.0, 0.4, 0.9),
+        RawWord("there.", 0.5, 0.9, 0.9),
+        RawWord("I", 0.92, 1.1, 0.9),
+        RawWord("am", 1.2, 1.4, 0.9),
+        RawWord("fine.", 1.5, 2.0, 0.9),
+    ]
+    h = Harness(tmp_path, words=words)
+    with caplog.at_level("INFO", logger="worker.runner"):
+        h.runner().run_once()
+    (_, result) = h.client.results[0]
+    assert [s.text for s in result.segments] == ["Hello there.", "I am fine."]
+    assert result.segments[0].end == 0.9 and result.segments[1].start == 0.92
+    warnings = [r.getMessage() for r in caplog.records if "tight" in r.getMessage()]
+    assert len(warnings) == 1
+    assert "1 of 1 sentence boundaries" in warnings[0] and "0 overlap" in warnings[0]
+    assert '#0 0.020 s "there. | I"' in warnings[0]
+
+
+def test_no_boundary_warning_when_every_silence_is_long_enough(tmp_path, caplog):
+    h = Harness(tmp_path)  # "there." ends at 0.9 s, "I" starts at 1.0 s
+    with caplog.at_level("INFO", logger="worker.runner"):
+        h.runner().run_once()
+    assert not [r for r in caplog.records if "tight" in r.getMessage()]
+
+
+def test_the_phrase_analyzer_sees_every_word_and_guides_the_cut(tmp_path):
+    # #20261211-165505: with max 3 words "I am 20 years old." must be cut; the parser marks
+    # "I | am" and "am | 20" as inside a phrase, so "I am 20" stays together
+    from worker.pipeline.phrases import PhraseInfo
+
+    class FakePhrases:
+        def __init__(self) -> None:
+            self.seen: list[list[str]] = []
+
+        def analyze(self, words):
+            self.seen.append(list(words))
+            return PhraseInfo(inside=frozenset({2, 3}), clause_starts=frozenset())
+
+    h = Harness(tmp_path, jobs=[job(config={"segmentation": {"maxWords": 3, "minWords": 1}})])
+    h.steps.phrases = FakePhrases()
+    h.runner().run_once()
+    assert h.steps.phrases.seen == [["Hello", "there.", "I", "am", "20", "years", "old."]]
+    (_, result) = h.client.results[0]
+    assert [s.text for s in result.segments] == ["Hello there.", "I am 20", "years", "old."]
+
+
+def test_longer_sentence_limits_by_default():
+    # #20261211-165505: about 30 words or 15 s, so most spoken sentences stay whole
+    seg = WorkerConfig().segmentation
+    assert (seg.maxWords, seg.maxSeconds) == (30, 15.0)
 
 
 def test_no_cut_after_words_from_config_are_lower_cased():

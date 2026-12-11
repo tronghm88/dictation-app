@@ -32,8 +32,9 @@ from worker.models.ingest import JobEnvelope, Segment, TranscribeResult
 from worker.pipeline.align import Aligner, finalize_words, low_confidence_indexes
 from worker.pipeline.download import Downloader, validate_youtube_id
 from worker.pipeline.errors import PipelineError
+from worker.pipeline.phrases import PhraseAnalyzer
 from worker.pipeline.proper_nouns import ProperNounExtractor, extract_all
-from worker.pipeline.segment import split_sentences
+from worker.pipeline.segment import split_sentences, tight_boundaries
 from worker.pipeline.tail import drop_hallucinated_tail
 from worker.pipeline.transcribe import Transcriber
 from worker.pipeline.translate import LlmClient, translate_sentences
@@ -64,6 +65,8 @@ class PipelineSteps:
     llm: LlmClient
     analyzer: Analyzer
     zipf: Zipf = wordfreq_zipf
+    # None: long sentences are cut without the parser (#20261211-165505)
+    phrases: PhraseAnalyzer | None = None
 
 
 @dataclass
@@ -220,7 +223,20 @@ class Runner:
         if not words:
             raise PipelineError("no speech was recognised in the audio", retryable=False)
 
-        spans = split_sentences(words, seg_config)
+        phrases = self.steps.phrases.analyze([w.w for w in words]) if self.steps.phrases else None
+        spans = split_sentences(words, seg_config, phrases)
+        tight = tight_boundaries(spans, seg_settings.tightGapS)
+        if tight:
+            examples = ", ".join(f'#{b.idx} {b.gap:.3f} s "{b.before} | {b.after}"' for b in tight[:5])
+            log.warning(
+                "job %s: %d of %d sentence boundaries are tight (< %.2f s), %d overlap: %s",
+                job_id,
+                len(tight),
+                len(spans) - 1,
+                seg_settings.tightGapS,
+                sum(1 for b in tight if b.overlap),
+                examples,
+            )
         texts = [s.text for s in spans]
         log.info("job %s: proper nouns and translation (%d sentences)", job_id, len(texts))
         proper_nouns = extract_all(self.steps.ner, texts)

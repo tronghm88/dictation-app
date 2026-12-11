@@ -29,6 +29,10 @@ export interface PlayerConfig {
 export interface TimeSpan {
   start: number;
   end: number;
+  /** End of the previous sentence; the padding before the start stops at the middle of the silence. */
+  prevEnd?: number;
+  /** Start of the next sentence; the padding after the end stops at the middle of the silence. */
+  nextStart?: number;
 }
 
 /** A replayed time range in video seconds (same shape as `TimeRange` in the API contract). */
@@ -130,10 +134,16 @@ export function createPlayerController(
     frameId = null;
   };
 
-  function play(fromS: number, toS: number, rate: number) {
+  function play(sentence: TimeSpan, fromS: number, toS: number, rate: number) {
     cancelLoop();
-    const startAt = Math.max(0, fromS - padS);
-    const stopAt = toS + padS;
+    // The padding never reaches past the middle of the silence to a neighbour, so it does not play
+    // a word of the previous or the next sentence (#20261211-165505).
+    const { prevEnd, nextStart } = sentence;
+    const lowest = prevEnd === undefined ? 0 : Math.min(sentence.start, (prevEnd + sentence.start) / 2);
+    const highest =
+      nextStart === undefined ? Infinity : Math.max(sentence.end, (sentence.end + nextStart) / 2);
+    const startAt = Math.max(0, lowest, fromS - padS);
+    const stopAt = Math.min(highest, toS + padS);
     // Give up after the expected duration plus a grace time (time stuck, video ended…).
     const deadline = frames.now() + ((stopAt - startAt) / rate) * 1000 + STOP_GRACE_MS;
     let landed = false;
@@ -161,11 +171,11 @@ export function createPlayerController(
 
   return {
     playSentence(sentence, rate = 1) {
-      play(sentence.start, sentence.end, rate);
+      play(sentence, sentence.start, sentence.end, rate);
     },
     playRange(sentence, range, rate = 1) {
       const clamped = clampRange(sentence, range, config.minRangeS);
-      play(clamped.fromS, clamped.toS, rate);
+      play(sentence, clamped.fromS, clamped.toS, rate);
       return clamped;
     },
     stop() {

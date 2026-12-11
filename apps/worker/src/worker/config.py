@@ -70,9 +70,14 @@ class SegmentationSettings(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     pauseS: float = Field(default=0.6, gt=0)
-    maxWords: int = Field(default=15, ge=1)
-    maxSeconds: float = Field(default=8.0, gt=0)
+    # #20261211-165505: about 30 words or 15 s, so most spoken sentences stay whole (was 15 / 8)
+    maxWords: int = Field(default=30, ge=1)
+    maxSeconds: float = Field(default=15.0, gt=0)
     minWords: int = Field(default=3, ge=1)
+    # #20261211-165505: among cuts of the same kind prefer one with this much silence;
+    # boundaries with less silence than tightGapS are logged after splitting.
+    cutPauseS: float = Field(default=0.15, ge=0)
+    tightGapS: float = Field(default=0.08, ge=0)
     connectors: list[str] | None = None  # None = built-in English list (pipeline/segment.py)
     noCutAfter: list[str] | None = None  # None = built-in English list (pipeline/segment.py)
 
@@ -87,6 +92,7 @@ class SegmentationSettings(BaseModel):
             max_words=self.maxWords,
             max_seconds=self.maxSeconds,
             min_words=self.minWords,
+            cut_pause_s=self.cutPauseS,
             **extra,
         )
 

@@ -5,12 +5,18 @@ Rules, all thresholds from config (Principle VII):
 2. Split at a pause strictly longer than `pause_s` between two words.
 3. A piece longer than `max_words` words or `max_seconds` seconds is cut in two, preferring
    (a) after a comma / semicolon / colon / dash, then (b) before a connector word, then
+   (b2) right before a clause found by the parser (`phrases.py`), then
    (c) at the longest pause, then (d) in the middle. Among cuts of the same kind the most
    balanced one wins; preferred cuts must leave at least `min_words` words on each side.
    A cut is avoided right after a word in `no_cut_after` (articles, determiners,
-   prepositions: "one of the | biggest") and right before a token that cannot start a piece
-   (it starts with an apostrophe, like "'s", or has no letter or digit, like "—"). These are
-   preferences: when every possible cut is blocked, the blocked cuts are used.
+   prepositions: "one of the | biggest"), inside a phrase found by the parser ("a
+   circle-shaped | pattern", "growing | under the ground"; #20261211-165505) and right before
+   a token that cannot start a piece (it starts with an apostrophe, like "'s", or has no
+   letter or digit, like "—"). These are preferences: when every possible cut is blocked,
+   the blocked cuts are used.
+   Among cuts of the same kind (a), (b) or (b2), one with at least `cut_pause_s` of silence wins
+   over a more balanced one without it; a pause never makes a later kind win
+   (#20261211-165505: a piece stays one complete idea first).
    The cut repeats until every piece fits.
 
 Padding (150–250 ms) is applied at play time by the web player, not stored here.
@@ -22,6 +28,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 from worker.models.ingest import Word
+from worker.pipeline.phrases import PhraseInfo
 
 DEFAULT_CONNECTORS: frozenset[str] = frozenset(
     {
@@ -111,6 +118,8 @@ class SegmentationConfig:
     max_words: int
     max_seconds: float
     min_words: int = 3
+    # Among cuts of the same kind, one with at least this much silence wins (#20261211-165505).
+    cut_pause_s: float = 0.15
     connectors: frozenset[str] = field(default=DEFAULT_CONNECTORS)
     no_cut_after: frozenset[str] = field(default=DEFAULT_NO_CUT_AFTER)
 
@@ -125,12 +134,42 @@ class SegmentSpan:
     speech_rate: float  # words per second (F-32, FR-062)
 
 
-def split_sentences(words: Sequence[Word], config: SegmentationConfig) -> list[SegmentSpan]:
+@dataclass(frozen=True)
+class TightBoundary:
+    idx: int  # the boundary between sentence idx and idx + 1
+    gap: float  # silence in seconds, negative when the sentences overlap
+    before: str  # last word of sentence idx
+    after: str  # first word of sentence idx + 1
+
+    @property
+    def overlap(self) -> bool:
+        return self.gap < 0
+
+
+def tight_boundaries(spans: Sequence[SegmentSpan], tight_gap_s: float) -> list[TightBoundary]:
+    """Boundaries between consecutive sentences with less than `tight_gap_s` of silence.
+
+    A check only (#20261211-165505): the player cannot pad such a sentence without playing a
+    piece of its neighbour. It never changes the sentences.
+    """
+    found: list[TightBoundary] = []
+    for i in range(len(spans) - 1):
+        gap = round(spans[i + 1].start - spans[i].end, 3)
+        if gap < tight_gap_s:
+            before = spans[i].text.split()[-1] if spans[i].text.split() else ""
+            after = spans[i + 1].text.split()[0] if spans[i + 1].text.split() else ""
+            found.append(TightBoundary(idx=i, gap=gap, before=before, after=after))
+    return found
+
+
+def split_sentences(
+    words: Sequence[Word], config: SegmentationConfig, phrases: PhraseInfo | None = None
+) -> list[SegmentSpan]:
     if not words:
         return []
     pieces: list[tuple[int, int]] = []
     for lo, hi in split_at_punctuation_and_pauses(words, config):
-        pieces.extend(_split_long(words, lo, hi, config))
+        pieces.extend(_split_long(words, lo, hi, config, phrases))
     return [_span(words, lo, hi) for lo, hi in pieces]
 
 
@@ -188,14 +227,18 @@ def _fits(words: Sequence[Word], lo: int, hi: int, config: SegmentationConfig) -
     return n <= config.max_words and duration <= config.max_seconds
 
 
-def _split_long(words: Sequence[Word], lo: int, hi: int, config: SegmentationConfig) -> list[tuple[int, int]]:
+def _split_long(
+    words: Sequence[Word], lo: int, hi: int, config: SegmentationConfig, phrases: PhraseInfo | None
+) -> list[tuple[int, int]]:
     if lo == hi or _fits(words, lo, hi, config):
         return [(lo, hi)]
-    cut = _choose_cut(words, lo, hi, config)
-    return _split_long(words, lo, cut, config) + _split_long(words, cut + 1, hi, config)
+    cut = _choose_cut(words, lo, hi, config, phrases)
+    return _split_long(words, lo, cut, config, phrases) + _split_long(words, cut + 1, hi, config, phrases)
 
 
-def _choose_cut(words: Sequence[Word], lo: int, hi: int, config: SegmentationConfig) -> int:
+def _choose_cut(
+    words: Sequence[Word], lo: int, hi: int, config: SegmentationConfig, phrases: PhraseInfo | None = None
+) -> int:
     """Return c so that the piece becomes [lo..c] and [c+1..hi]."""
     middle = (lo + hi) / 2
 
@@ -206,8 +249,15 @@ def _choose_cut(words: Sequence[Word], lo: int, hi: int, config: SegmentationCon
     def is_sized(c: int) -> bool:
         return c - lo + 1 >= config.min_words and hi - c >= config.min_words
 
+    inside = phrases.inside if phrases else frozenset()
+    clause_starts = phrases.clause_starts if phrases else frozenset()
+
     def is_allowed(c: int) -> bool:
-        return not (_blocks_cut_after(words[c].w, config.no_cut_after) or _cannot_start_piece(words[c + 1].w))
+        return not (
+            c in inside
+            or _blocks_cut_after(words[c].w, config.no_cut_after)
+            or _cannot_start_piece(words[c + 1].w)
+        )
 
     cuts = list(range(lo, hi))
     allowed = [c for c in cuts if is_allowed(c)]
@@ -216,10 +266,12 @@ def _choose_cut(words: Sequence[Word], lo: int, hi: int, config: SegmentationCon
     for preferred in (
         lambda c: _ends_clause(words[c].w),
         lambda c: _is_connector(words[c + 1].w, config.connectors),
+        lambda c: c in clause_starts,
     ):
         candidates = [c for c in sized if preferred(c)]
         if candidates:
-            return min(candidates, key=balance)
+            # same kind of cut: a real pause first, then balance (#20261211-165505)
+            return min(candidates, key=lambda c: (_gap(words, c) < config.cut_pause_s, balance(c)))
 
     # fallbacks: grammar first (a short piece is better than "... one of the |"), then size
     pool = sized or allowed or [c for c in cuts if is_sized(c)] or cuts
