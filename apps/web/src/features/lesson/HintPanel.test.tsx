@@ -254,14 +254,43 @@ describe('HintPanel (T084)', () => {
     expect(before(so, slot(0))).toBe(true);
     expect(before(slot(3), big) && before(big, slot(4))).toBe(true);
     expect(before(slot(13), today)).toBe(true);
-    expect(within(panel()).getAllByRole('button')).toHaveLength(WORDS.length);
+    expect(panel().querySelectorAll('[data-reveal]')).toHaveLength(WORDS.length);
   });
 
   it('explains wrong and extra words in the legend (#20261211-090000)', () => {
     renderPanel(1, empty());
-    expect(panel()).toHaveTextContent(
+    expect(screen.getByRole('tooltip', { hidden: true })).toHaveTextContent(
       'đỏ gạch ngang từ gõ sai: có ____ bên dưới là sai ở ô đó, không có là từ thừa',
     );
+  });
+
+  it('shows the legend only as the tooltip of a "(!)" button next to "Gợi ý" (#20261211-160449)', () => {
+    renderPanel(1, empty());
+    const info = within(panel()).getByRole('button', { name: 'Chú thích màu gợi ý' });
+    expect(info).toHaveTextContent('!');
+    const tip = screen.getByRole('tooltip', { hidden: true });
+    expect(info).toHaveAttribute('aria-describedby', tip.id);
+    expect(tip).toHaveTextContent('bấm vào ____ để hiện từ');
+    // The tooltip sits in the title row, not under the hint words.
+    expect(within(panel()).getByText('Gợi ý').parentElement).toContainElement(tip);
+    expect(screen.getByTestId('hint-words').nextElementSibling).toBeNull();
+  });
+
+  it('draws a wrong word and its placeholder in one cell; at level 3 its first letter is a small letter before it (#20261211-160449)', () => {
+    const slots = empty();
+    slots[3] = at(3, { kind: 'wrong', typed: 'one' }); // typed "one" for "only"
+    renderPanel(3, slots, { firstLetters: WORDS.map((t) => t.charAt(0)) });
+    const s = slot(3);
+    const cell = s.querySelector('[data-wrong-cell]');
+    expect(cell).not.toBeNull();
+    expect(cell?.querySelector('[data-wrong-typed]')).toHaveTextContent('one');
+    expect(cell?.querySelector('[data-placeholder]')?.textContent).toBe('____');
+    const first = s.querySelector('[data-first-letter]');
+    expect(first).toHaveTextContent('o');
+    expect(cell?.contains(first ?? null)).toBe(false);
+    expect(s).toHaveAccessibleName('Hiện từ số 4 (4 ký tự, bắt đầu bằng "o"), bạn đã gõ "one"');
+    // An empty slot keeps its first letter inside the placeholder.
+    expect(slot(6)).toHaveTextContent('b_______');
   });
 
   it('shows the first letter in each placeholder at level 3', () => {
@@ -283,7 +312,7 @@ describe('HintPanel (T084)', () => {
     expect(two.textContent).toBe('__');
     expect(two).toHaveAttribute('data-reveal', 'true');
     expect(two).not.toHaveAttribute('title');
-    expect(screen.queryByRole('tooltip')).toBeNull();
+    expect(two).not.toHaveAttribute('aria-describedby');
     expect(screen.queryByRole('button', { name: /^Hiện từ$/ })).toBeNull();
   });
 
@@ -302,8 +331,9 @@ describe('HintPanel (T084)', () => {
 
   it('placeholders are keyboard buttons whose names do not give the word away', () => {
     renderPanel(1, empty());
-    const buttons = within(panel()).getAllByRole('button');
+    const buttons = [...panel().querySelectorAll<HTMLElement>('[data-reveal]')];
     expect(buttons).toHaveLength(WORDS.length);
+    expect(buttons.every((b) => b.tagName === 'BUTTON')).toBe(true);
     expect(buttons[0]).toHaveAccessibleName('Hiện từ số 1 (5 ký tự)');
     for (const b of buttons) expect(b.getAttribute('aria-label') ?? '').not.toMatch(/maria|person|ship/i);
   });
