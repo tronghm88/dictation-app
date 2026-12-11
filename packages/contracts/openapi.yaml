@@ -225,14 +225,17 @@ paths:
                   required: [segmentId, text]
                   properties: { segmentId: { type: string, format: uuid }, text: { type: string, minLength: 1, maxLength: 200 }, note: { type: string, maxLength: 500 } }
       responses:
-        '201': { description: Created }
-        '200': { description: Already saved }
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/NotebookEntry' } } } }
+        '200': { description: 'Already saved: the same vocabulary item, or the same manual phrase (case and spaces ignored) of the same sentence', content: { application/json: { schema: { $ref: '#/components/schemas/NotebookEntry' } } } }
+        '404': { $ref: '#/components/responses/Problem' }
+        '422': { description: 'phrase_not_in_sentence — the words of a manual phrase are not in the sentence (in order)', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
     get:
-      summary: List notebook entries
-      responses: { '200': { description: OK } }
+      summary: List notebook entries, newest first
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/NotebookEntry' } } } } }
   /cards/due:
     get:
-      summary: Cards due now (F-26)
+      summary: Cards due now (F-26), the earliest due first
       responses:
         '200': { description: OK, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Card' } } } } }
   /reviews:
@@ -240,9 +243,10 @@ paths:
       summary: Answer a card with Remember or Forget (F-26)
       requestBody:
         required: true
-        content: { application/json: { schema: { type: object, required: [cardId, remembered], properties: { cardId: { type: string, format: uuid }, remembered: { type: boolean } } } } }
+        content: { application/json: { schema: { type: object, additionalProperties: false, required: [cardId, remembered], properties: { cardId: { type: string, format: uuid }, remembered: { type: boolean } } } } }
       responses:
         '200': { description: Updated card, content: { application/json: { schema: { $ref: '#/components/schemas/Card' } } } }
+        '404': { $ref: '#/components/responses/Problem' }
 
   /stats:
     get:
@@ -404,14 +408,37 @@ components:
       additionalProperties: true
     Card:
       type: object
+      required: [id, box, dueAt, front, meaningEn, meaningVi, sentenceText]
       properties:
         id: { type: string, format: uuid }
         box: { type: integer, minimum: 1, maximum: 5 }
         dueAt: { type: string, format: date-time }
-        front: { type: string }
+        front: { type: string, description: The saved word, collocation or phrase }
+        meaningEn: { type: [string, 'null'], description: null for a manual phrase }
+        meaningVi: { type: [string, 'null'], description: null for a manual phrase }
+        sentenceText: { type: string, description: 'Source sentence, coalesce(editedText, text)' }
+    NotebookEntry:
+      type: object
+      required: [id, vocabItemId, segmentId, videoId, videoTitle, text, note, meaningEn, meaningVi, sentenceText, createdAt, card]
+      properties:
+        id: { type: string, format: uuid }
+        vocabItemId: { type: [string, 'null'], format: uuid, description: null for a manual phrase (F-25), or when the vocabulary was replaced by a new worker result }
+        segmentId: { type: string, format: uuid }
+        videoId: { type: string, format: uuid }
+        videoTitle: { type: [string, 'null'] }
+        text: { type: string }
+        note: { type: [string, 'null'] }
         meaningEn: { type: [string, 'null'] }
         meaningVi: { type: [string, 'null'] }
-        sentenceText: { type: string }
+        sentenceText: { type: string, description: 'Source sentence, coalesce(editedText, text)' }
+        createdAt: { type: string, format: date-time }
+        card:
+          type: object
+          required: [id, box, dueAt]
+          properties:
+            id: { type: string, format: uuid }
+            box: { type: integer, minimum: 1, maximum: 5 }
+            dueAt: { type: string, format: date-time }
     Stats:
       type: object
       properties:

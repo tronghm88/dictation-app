@@ -136,7 +136,7 @@ Grading uses `coalesce(edited_text, text)`.
 | segment_id | uuid FK segments | |
 | type | enum `word, collocation, phrasal_verb, idiom` | |
 | text, lemma | text | |
-| word_range | int4range | positions in `segments.text`; must match tokens (F-22) |
+| word_range | int4range | positions of the whitespace-separated words of `segments.text`; the item's normalised tokens must appear in order in the range, which starts with the first and ends with the last of them (F-22; re-checked by the api at ingest) |
 | pos | text | |
 | meaning_en, meaning_vi | text | |
 | cefr | enum `A1..C2` null | |
@@ -153,18 +153,19 @@ tokens appear in order in the normalised `edited_text` (`packages/grading`).
 |---|---|---|
 | id | uuid PK | |
 | user_id | uuid FK users | |
-| vocab_item_id | uuid null FK vocab_items | null for manual entries (F-25) |
+| vocab_item_id | uuid null FK vocab_items `ON DELETE SET NULL` | null for manual entries (F-25); set to null when a new worker result replaces the vocabulary (the entry keeps its text and its copied meanings) |
+| meaning_en, meaning_vi | text null | copied from the vocabulary item when the entry is saved, so they survive a new worker result; null for a manual phrase |
 | segment_id | uuid FK segments | source sentence (F-24) |
 | text | text | |
 | note | text null | |
-| created_at | timestamptz | unique (user_id, vocab_item_id) when vocab_item_id not null |
+| created_at | timestamptz | unique (user_id, vocab_item_id) when vocab_item_id not null; a manual phrase of the same sentence with the same text (case and spaces ignored) is not saved twice (api check) |
 
 ### `cards`
 | Column | Type | Rules |
 |---|---|---|
 | id | uuid PK | |
 | entry_id | uuid unique FK notebook_entries | one card per entry (one card type, F-27) |
-| box | smallint 1–5 | new card = 1 |
+| box | smallint 1–5 (CHECK) | new card = 1, due at once |
 | due_at | timestamptz | `reviewed_at + interval[box]`, intervals from config (default 1,2,4,8,16 days) |
 
 ### `reviews`
@@ -307,6 +308,6 @@ Defaults live in `packages/grading/src/config.ts` (learning logic, shared by web
 | `worker.dailyVideoLimit` | 1 | PRD §7 |
 | `jobs.stuckAfterH`, `jobs.maxAttempts` | 2, 3 | PRD §7 |
 | `streak.minActiveMinutes`, `streak.minLessons`, `streak.idleGapS` | 30, 1, 120 | F-38 |
-| `leitner.intervalsDays` | `[1, 2, 4, 8, 16]` | F-26 |
+| `leitner.intervalsDays` | `[1, 2, 4, 8, 16]` (api server defaults; `users.settings.leitner.intervalsDays` overrides with 5 positive whole numbers) | F-26 |
 | `reports.insightThresholds` | accuracy Δ 5 pts; function words 20%; inflection 15%; boundary 10%; fast speech 3 w/s, Δ 15 pts | FR-066a, research R12 |
 | `reports.topErrorPairs`, `reports.practiceSentences` | 20, 5 | FR-065a, research R12 |

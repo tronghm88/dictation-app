@@ -10,10 +10,11 @@ Pipeline per job (PRD §7, research R9):
 ```
 yt-dlp metadata check → yt-dlp bestaudio → ffmpeg mono 16 kHz → mlx-whisper → whisperx.align()
 → interpolate unaligned words → rule-based sentences → spaCy proper nouns → mlx-lm translation
-→ POST result (or POST fail) → delete the audio folder (finally)
+→ vocabulary (spaCy + wordfreq pick candidates, mlx-lm suggests items) → POST result (or POST fail) → delete the audio folder (finally)
 ```
 
-Vocabulary extraction (`vocabItems`) is added in User Story 4; until then the worker sends `[]`.
+Vocabulary (`vocabItems`) uses the same `llmModel` as translation. If the vocabulary step fails,
+the worker still posts the lesson with `vocabItems: []`.
 
 ## Requirements
 
@@ -49,6 +50,9 @@ All settings are in `~/Library/Application Support/dictation-worker/config.json`
 | `llmModel` | **none — required** | mlx-lm model for translation. TODO(T013): set from the spike result. |
 | `llmMaxTokens` | 2048 | max tokens per translation batch. TODO(T013): check for 10 sentences. |
 | `translationBatchSize` | 10 | sentences per LLM prompt (research R9). |
+| `vocabLevel` | `B1` | learner level for the vocabulary pre-filter: a word whose `wordfreq` Zipf frequency is at or above the level's threshold (A1 5.5 … C2 3.0, `pipeline/vocab.py`) is treated as known. TODO(T013): check on real lessons. |
+| `vocabBatchSize` | 10 | sentences per vocabulary prompt. |
+| `vocabMaxPerSentence` | 6 | most vocabulary items kept per sentence after validation. |
 | `spacyModel` | `en_core_web_sm` | spaCy model for proper nouns. |
 | `dailyVideoLimit` | 1 | N transcribe jobs per local day (FR-016, data-model §7). `0` pauses the worker. |
 | `randomDelayMaxS` | 600 | random wait (0..value s) after a job is claimed, before the download (FR-016, PRD R-05). |

@@ -5,6 +5,8 @@ import { SettingsLayout } from '../features/settings/SettingsLayout';
 import { WorkersPage } from '../features/settings/WorkersPage';
 import { LessonPage } from '../features/lesson/LessonPage';
 import { VideoListPage } from '../features/videos/VideoListPage';
+import { NotebookPage } from '../features/notebook/NotebookPage';
+import { FlashcardsPage } from '../features/flashcards/FlashcardsPage';
 import { RequireAuth } from './auth/RequireAuth';
 import { AppLayout } from './layout/AppLayout';
 import { NotFoundPage, PlaceholderPage } from './pages/PlaceholderPage';
@@ -22,8 +24,8 @@ export const routes: RouteObject[] = [
           { index: true, element: <Navigate to="/videos" replace /> },
           { path: 'videos', element: <VideoListPage /> },
           { path: 'videos/:videoId', element: <LessonPage /> },
-          { path: 'notebook', element: <PlaceholderPage title="Sổ từ vựng" /> },
-          { path: 'flashcards', element: <PlaceholderPage title="Thẻ ghi nhớ" /> },
+          { path: 'notebook', element: <NotebookPage /> },
+          { path: 'flashcards', element: <FlashcardsPage /> },
           { path: 'stats', element: <PlaceholderPage title="Thống kê" /> },
           { path: 'streak', element: <PlaceholderPage title="Chuỗi ngày học" /> },
           { path: 'reports', element: <PlaceholderPage title="Báo cáo" /> },

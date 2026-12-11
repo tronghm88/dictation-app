@@ -508,3 +508,93 @@ describe('LessonPage states', () => {
     expect(calls(fetch, 'GET', `/videos/${VIDEO}/lesson`)).toHaveLength(0);
   });
 });
+
+describe('LessonPage vocabulary (US4, T100)', () => {
+  const V1 = 'cccccccc-0000-4000-8000-000000000001';
+  const V2 = 'cccccccc-0000-4000-8000-000000000002';
+  const withVocab = () =>
+    lesson({
+      segments: (lesson().segments ?? []).map((s, i) => ({
+        ...s,
+        vocab: [
+          i === 0
+            ? {
+                id: V1,
+                type: 'word' as const,
+                text: 'years',
+                pos: 'noun',
+                meaningEn: 'units of time',
+                meaningVi: 'năm',
+                cefr: 'A1' as const,
+              }
+            : {
+                id: V2,
+                type: 'word' as const,
+                text: 'shells',
+                pos: 'noun',
+                meaningEn: 'hard covers',
+                meaningVi: 'vỏ sò',
+                cefr: 'A2' as const,
+              },
+        ],
+      })),
+    });
+  const vocabBackend = () =>
+    backend({
+      [`GET /videos/${VIDEO}/lesson`]: [json(200, withVocab())],
+      'GET /notebook': [json(200, [])],
+    });
+
+  it('shows the vocabulary only after the sentence is skipped (FR-052)', async () => {
+    const user = userEvent.setup();
+    await openLesson(vocabBackend());
+    expect(screen.queryByText('units of time')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('vocab-panel')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Bỏ qua' }));
+    const panel = await screen.findByTestId('vocab-panel');
+    expect(within(panel).getByText('units of time')).toBeInTheDocument();
+    expect(within(panel).getByText('năm')).toBeInTheDocument();
+    expect(panel).toHaveAttribute('open');
+    // The vocabulary of the next sentence is not shown.
+    expect(screen.queryByText('vỏ sò')).not.toBeInTheDocument();
+  });
+
+  it('after "Sửa đáp án" shows the vocabulary the server sent back, without a reload', async () => {
+    const user = userEvent.setup();
+    const first = withVocab().segments?.[0];
+    const corrected = { ...first, editedText: 'I am young.', vocab: [] };
+    const fetch = backend({
+      [`GET /videos/${VIDEO}/lesson`]: [json(200, withVocab())],
+      'GET /notebook': [json(200, [])],
+      [`PATCH /segments/${S1}`]: [json(200, corrected)],
+    });
+    await openLesson(fetch);
+    await user.click(screen.getByRole('button', { name: 'Bỏ qua' }));
+    expect(await within(await screen.findByTestId('vocab-panel')).findByText('units of time')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Sửa đáp án' }));
+    const field = screen.getByRole('textbox', { name: 'Đáp án đúng' });
+    await user.clear(field);
+    await user.type(field, 'I am young.');
+    await user.click(screen.getByRole('button', { name: 'Lưu đáp án' }));
+
+    await waitFor(() => expect(screen.queryByText('units of time')).not.toBeInTheDocument());
+  });
+
+  it('after a correct answer moves on, keeps the vocabulary of the sentence just finished', async () => {
+    const user = userEvent.setup();
+    await openLesson(vocabBackend());
+    await user.type(answerBox(), 'i am twenty years old{Enter}');
+    expect(await screen.findByText('Câu 2 / 2')).toBeInTheDocument();
+    const panel = await screen.findByTestId('vocab-panel');
+    expect(panel).not.toHaveAttribute('open');
+    expect(within(panel).getByText(/Từ vựng câu 1 vừa xong/)).toBeInTheDocument();
+    expect(within(panel).getByText('units of time')).toBeInTheDocument();
+    expect(within(panel).getByTestId('vocab-sentence')).toHaveTextContent('I am 20 years old.');
+    expect(screen.queryByText('vỏ sò')).not.toBeInTheDocument();
+    // Moving to another sentence closes it.
+    await user.keyboard('{Alt>}{ArrowUp}{/Alt}');
+    expect(await screen.findByText('Câu 1 / 2')).toBeInTheDocument();
+    expect(within(screen.getByTestId('vocab-panel')).queryByText(/vừa xong/)).not.toBeInTheDocument();
+  });
+});

@@ -3,7 +3,7 @@
 1. Take a file lock so two runs never overlap (launchd may start a run while one is active).
 2. Stop if this machine already took `dailyVideoLimit` transcribe jobs today (local day).
 3. Claim jobs one at a time; for each job: random delay → download → transcribe → align →
-   segment → proper nouns → translate → `POST result` (or `POST fail`).
+   segment → proper nouns → translate → vocabulary → `POST result` (or `POST fail`).
 4. The job's audio folder is deleted in a `finally` block on success and on every failure.
 
 A claimed job counts towards the daily limit even when it fails (it may have touched YouTube).
@@ -37,6 +37,7 @@ from worker.pipeline.segment import split_sentences
 from worker.pipeline.tail import drop_hallucinated_tail
 from worker.pipeline.transcribe import Transcriber
 from worker.pipeline.translate import LlmClient, translate_sentences
+from worker.pipeline.vocab import Analyzer, Zipf, extract_vocab, wordfreq_zipf
 
 PIPELINE_VERSION = f"worker-{__version__}"
 JOB_TYPES = ("transcribe",)
@@ -61,6 +62,8 @@ class PipelineSteps:
     aligner: Aligner
     ner: ProperNounExtractor
     llm: LlmClient
+    analyzer: Analyzer
+    zipf: Zipf = wordfreq_zipf
 
 
 @dataclass
@@ -222,6 +225,16 @@ class Runner:
         log.info("job %s: proper nouns and translation (%d sentences)", job_id, len(texts))
         proper_nouns = extract_all(self.steps.ner, texts)
         translations = translate_sentences(texts, self.steps.llm, self.config.translationBatchSize)
+        log.info("job %s: vocabulary", job_id)
+        vocab = extract_vocab(
+            texts,
+            self.steps.analyzer,
+            self.steps.llm,
+            zipf=self.steps.zipf,
+            level=self.config.vocabLevel,
+            batch_size=self.config.vocabBatchSize,
+            max_per_sentence=self.config.vocabMaxPerSentence,
+        )
 
         segments = [
             Segment(
@@ -241,11 +254,12 @@ class Runner:
             for i, span in enumerate(spans)
         ]
         log.info(
-            "job %s: %d words, %d sentences, %d translated, %.0f s",
+            "job %s: %d words, %d sentences, %d translated, %d vocabulary items, %.0f s",
             job_id,
             len(words),
             len(segments),
             sum(1 for t in translations if t is not None),
+            len(vocab),
             time.monotonic() - started,
         )
         return TranscribeResult(
@@ -254,7 +268,7 @@ class Runner:
             durationS=max(audio.duration_s or 0.0, words[-1].end),
             words=words,
             segments=segments,
-            vocabItems=[],  # vocabulary extraction is added in US4
+            vocabItems=vocab,
         )
 
     # -- api calls; Unauthorized stops the whole run (the cli reports it) --

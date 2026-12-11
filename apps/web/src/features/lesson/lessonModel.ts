@@ -2,7 +2,7 @@
 // Every field of the generated contract type is optional, so the page reads it once here.
 import { mergeGradingConfig } from '@dictation/grading';
 import type { DeepPartial, GradingConfig } from '@dictation/grading';
-import type { AttemptProgress, Lesson, LessonSegment } from '../../api';
+import type { AttemptProgress, Lesson, LessonSegment, VocabItem } from '../../api';
 import { playerConfigFrom } from '../../player/player-controller';
 import type { PlayerConfig } from '../../player/player-controller';
 
@@ -30,6 +30,8 @@ export interface LessonData {
   statuses: Record<string, SegmentStatus>;
   /** Score of the latest finished attempt of the current pass per segment id, else null. */
   scores: Record<string, number | null>;
+  /** Vocabulary per segment id, shown only once the sentence is finished (FR-052). */
+  vocab: Record<string, VocabItem[]>;
   grading: GradingConfig;
   player: PlayerConfig;
 }
@@ -73,9 +75,13 @@ function gradingFrom(config: unknown): GradingConfig {
 export function toLessonData(raw: Lesson, videoId: string): LessonData {
   // `segmentScore` has one entry per segment, in the order of `segments`.
   const scores: Record<string, number | null> = {};
+  const vocab: Record<string, VocabItem[]> = {};
   (raw.segments ?? []).forEach((s, i) => {
     const score = raw.segmentScore?.[i];
-    if (s.id) scores[s.id] = typeof score === 'number' ? score : null;
+    if (s.id) {
+      scores[s.id] = typeof score === 'number' ? score : null;
+      vocab[s.id] = s.vocab ?? [];
+    }
   });
   const segments = (raw.segments ?? [])
     .map((s, i) => toSegment(s, i))
@@ -96,6 +102,7 @@ export function toLessonData(raw: Lesson, videoId: string): LessonData {
     openAttempt: raw.progress?.openAttempt ?? null,
     statuses,
     scores,
+    vocab,
     grading: gradingFrom(raw.config),
     player: playerConfigFrom(raw.config),
   };

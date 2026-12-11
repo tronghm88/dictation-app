@@ -749,3 +749,98 @@
   font-style: normal;
   font-weight: 600;
 }
+
+/* Vocabulary of a finished sentence (US4, T100): compact, under the sentence result. */
+.vocab {
+  border: 1px solid var(--color-line);
+  border-radius: 12px;
+  background: var(--color-panel);
+  padding: 8px 14px;
+  margin-top: 8px;
+}
+
+.vocabSummary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 0.9375rem;
+}
+
+.vocabSentence {
+  margin: 6px 0;
+  user-select: text;
+}
+
+.vocabList {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 6px 16px;
+}
+
+.vocabItem {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+
+.vocabAdd {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 1px solid var(--color-primary);
+  background: var(--color-panel);
+  color: var(--color-primary);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.vocabAdd:disabled {
+  border-color: var(--color-green);
+  color: var(--color-green);
+  cursor: default;
+}
+
+.vocabBody {
+  min-width: 0;
+}
+
+.vocabHead {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+}
+
+.vocabMeta {
+  font-size: 0.75rem;
+  color: var(--color-muted);
+}
+
+.vocabMeaning {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--color-muted);
+  overflow-wrap: anywhere;
+}
+
+.vocabPick {
+  margin-top: 8px;
+}
+
+.vocabPickRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+}
+
+.vocabNote {
+  margin: 4px 0 0;
+  font-size: 0.8125rem;
+  color: var(--color-green);
+}

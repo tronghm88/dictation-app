@@ -832,7 +832,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List notebook entries */
+        /** List notebook entries, newest first */
         get: {
             parameters: {
                 query?: never;
@@ -847,7 +847,9 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["NotebookEntry"][];
+                    };
                 };
             };
         };
@@ -875,19 +877,33 @@ export interface paths {
                 };
             };
             responses: {
-                /** @description Already saved */
+                /** @description Already saved: the same vocabulary item, or the same manual phrase (case and spaces ignored) of the same sentence */
                 200: {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["NotebookEntry"];
+                    };
                 };
                 /** @description Created */
                 201: {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["NotebookEntry"];
+                    };
+                };
+                404: components["responses"]["Problem"];
+                /** @description phrase_not_in_sentence — the words of a manual phrase are not in the sentence (in order) */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
                 };
             };
         };
@@ -904,7 +920,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Cards due now (F-26) */
+        /** Cards due now (F-26), the earliest due first */
         get: {
             parameters: {
                 query?: never;
@@ -969,6 +985,7 @@ export interface paths {
                         "application/json": components["schemas"]["Card"];
                     };
                 };
+                404: components["responses"]["Problem"];
             };
         };
         delete?: never;
@@ -1239,14 +1256,47 @@ export interface components {
         };
         Card: {
             /** Format: uuid */
-            id?: string;
-            box?: number;
+            id: string;
+            box: number;
             /** Format: date-time */
-            dueAt?: string;
-            front?: string;
-            meaningEn?: string | null;
-            meaningVi?: string | null;
-            sentenceText?: string;
+            dueAt: string;
+            /** @description The saved word */
+            front: string;
+            /** @description null for a manual phrase */
+            meaningEn: string | null;
+            /** @description null for a manual phrase */
+            meaningVi: string | null;
+            /** @description Source sentence, coalesce(editedText, text) */
+            sentenceText: string;
+        };
+        NotebookEntry: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: uuid
+             * @description null for a manual phrase (F-25)
+             */
+            vocabItemId: string | null;
+            /** Format: uuid */
+            segmentId: string;
+            /** Format: uuid */
+            videoId: string;
+            videoTitle: string | null;
+            text: string;
+            note: string | null;
+            meaningEn: string | null;
+            meaningVi: string | null;
+            /** @description Source sentence, coalesce(editedText, text) */
+            sentenceText: string;
+            /** Format: date-time */
+            createdAt: string;
+            card: {
+                /** Format: uuid */
+                id: string;
+                box: number;
+                /** Format: date-time */
+                dueAt: string;
+            };
         };
         Stats: {
             errorTypeShares?: {

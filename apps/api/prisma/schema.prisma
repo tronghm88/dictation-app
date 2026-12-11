@@ -3,6 +3,7 @@
 // Feature 001, phase 2: accounts and devices (data-model.md §1).
 // Feature 001, US1: videos, jobs and prepared content (data-model.md §2).
 // Feature 001, US2: segment reports (§2), practice sessions, progress and attempts (§4).
+// Feature 001, US4: notebook entries, cards and reviews (§3).
 
 generator client {
   provider        = "prisma-client-js"
@@ -118,6 +119,7 @@ model User {
   segmentReports     SegmentReport[]
   practiceSessions   PracticeSession[]
   lessonProgress     LessonProgress[]
+  notebookEntries    NotebookEntry[]
 
   @@map("users")
 }
@@ -245,10 +247,11 @@ model Segment {
   lowConfidenceWordIdx Int[]    @default([]) @map("low_confidence_word_idx")
   properNouns          String[] @default([]) @map("proper_nouns")
 
-  video      Video            @relation(fields: [videoId], references: [id], onDelete: Cascade)
-  vocabItems VocabItem[]
-  reports    SegmentReport[]
-  attempts   SegmentAttempt[]
+  video           Video            @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  vocabItems      VocabItem[]
+  reports         SegmentReport[]
+  attempts        SegmentAttempt[]
+  notebookEntries NotebookEntry[]
 
   @@unique([videoId, idx])
   @@map("segments")
@@ -268,7 +271,8 @@ model VocabItem {
   meaningVi String                   @map("meaning_vi")
   cefr      Cefr?
 
-  segment Segment @relation(fields: [segmentId], references: [id], onDelete: Cascade)
+  segment         Segment         @relation(fields: [segmentId], references: [id], onDelete: Cascade)
+  notebookEntries NotebookEntry[]
 
   @@index([segmentId])
   @@map("vocab_items")
@@ -377,4 +381,64 @@ model WordError {
 
   @@index([attemptId])
   @@map("word_errors")
+}
+
+/// A saved vocabulary item or a manual phrase of a sentence (F-24, F-25). Vocabulary is
+/// replaced when a new worker result is stored, so `vocab_item_id` becomes null then and the
+/// entry keeps its text and the meanings copied at save time.
+model NotebookEntry {
+  id          String   @id @db.Uuid
+  userId      String   @map("user_id") @db.Uuid
+  /// null for a manual phrase (F-25)
+  vocabItemId String?  @map("vocab_item_id") @db.Uuid
+  /// Source sentence (F-24)
+  segmentId   String   @map("segment_id") @db.Uuid
+  /// ≤ 200 chars
+  text        String
+  /// ≤ 500 chars
+  note        String?
+  /// Copied from the vocabulary item when the entry is saved, so they survive a new worker result
+  meaningEn   String?  @map("meaning_en")
+  meaningVi   String?  @map("meaning_vi")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  vocabItem VocabItem? @relation(fields: [vocabItemId], references: [id], onDelete: SetNull)
+  segment   Segment    @relation(fields: [segmentId], references: [id], onDelete: Cascade)
+  card      Card?
+
+  /// Saving the same item twice returns the first entry (Postgres treats nulls as distinct).
+  @@unique([userId, vocabItemId])
+  @@index([userId, createdAt])
+  @@index([segmentId])
+  @@map("notebook_entries")
+}
+
+/// One text card per entry (F-27), in Leitner box 1–5 (F-26).
+model Card {
+  id      String   @id @db.Uuid
+  entryId String   @unique @map("entry_id") @db.Uuid
+  /// 1–5; a new card is in box 1
+  box     Int      @default(1) @db.SmallInt
+  /// `reviewed_at + interval[box]`; a new card is due at once
+  dueAt   DateTime @map("due_at") @db.Timestamptz(6)
+
+  entry   NotebookEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  reviews Review[]
+
+  @@index([dueAt])
+  @@map("cards")
+}
+
+/// "Remember" / "Forget" answers (F-26). Counted as cards reviewed per day in US7.
+model Review {
+  id         String   @id @db.Uuid
+  cardId     String   @map("card_id") @db.Uuid
+  remembered Boolean
+  reviewedAt DateTime @default(now()) @map("reviewed_at") @db.Timestamptz(6)
+
+  card Card @relation(fields: [cardId], references: [id], onDelete: Cascade)
+
+  @@index([cardId, reviewedAt])
+  @@map("reviews")
 }

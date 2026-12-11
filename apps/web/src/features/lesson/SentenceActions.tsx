@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
 import type { FormEvent } from 'react';
-import type { ApiClient } from '../../api';
+import type { ApiClient, VocabItem } from '../../api';
 import { toSegment } from './lessonModel';
 import type { Segment } from './lessonModel';
 import styles from './lesson.module.css';
@@ -11,7 +11,8 @@ const NOTE_MAX_LENGTH = 500;
 interface CorrectFormProps {
   api: ApiClient;
   segment: Segment;
-  onSaved(segment: Segment): void;
+  /** `vocab` = the items the server still shows for the new text. */
+  onSaved(segment: Segment, vocab: VocabItem[]): void;
   onClose(): void;
 }
 
@@ -30,7 +31,7 @@ export function CorrectAnswerForm({ api, segment, onSaved, onClose }: CorrectFor
     setError(null);
     try {
       const updated = await api.patch('/segments/{id}', { params: { id: segment.id }, body: { editedText } });
-      onSaved(toSegment(updated, segment.idx) ?? { ...segment, editedText });
+      onSaved(toSegment(updated, segment.idx) ?? { ...segment, editedText }, updated.vocab ?? []);
       onClose();
     } catch {
       setError('Không lưu được đáp án. Hãy thử lại.');

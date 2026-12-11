@@ -1,7 +1,7 @@
-# Spike T013 — Local LLM for translation (first run, partial)
+# Spike T013 — Local LLM for translation and vocabulary (partial)
 
-Status: **partial**. One model tested on a developer MacBook. T013 needs 2–3 models on the
-Mac mini M4 before the model choice is final.
+Status: **partial**. See the vocabulary comparison at the end. T013 needs the Mac mini RAM check
+and more than one video before the model choice is final.
 
 ## Setup (2026-12-08)
 
@@ -40,3 +40,42 @@ in English; "Stay curious" → "Trở nên tò mò"; filler words translated lit
 Compare 1–2 other 7–8B 4-bit models on the same video and 20 sample sentences (quality,
 speed, JSON validity, retry rate), measure peak memory on the Mac mini, then set `llmModel`
 in the worker README and close T013.
+
+
+## Vocabulary step and model comparison (2026-12-10, US4)
+
+Same 453 s video, 143 sentences, MacBook 16 GB. Vocabulary step only (`vocab-v2` prompt, one
+lemma per video, level B1), four models. Judged by reading the items; no scoring table, one
+video only. Times include model load (and download the first time), so speed is **not**
+comparable between models.
+
+| Model | Items | Peak RAM | Selection | Vietnamese meanings |
+|---|---|---|---|---|
+| Qwen2.5-7B-Instruct-4bit | 29 | 4.8 GB | mostly single words; some junk phrases | many spelling errors with diacritics ("mìt", "ngảm sáng", "thíc biết") |
+| Llama-3.1-8B-Instruct-4bit | 51 | 5.1 GB | worst: many junk phrases ("could eat it", "like this") | correct spelling, often too short or wrong |
+| gemma-2-9b-it-4bit | 36 | 6.0 GB | fair; greetings as phrases ("Hi, Doug.") | better, few spelling errors |
+| gemma-3-12b-it-4bit | 36 | 8.0 GB | best ("mow the grass", "pause", "backyard") | better; some meaning errors ("fairy rings" = "vòng cổ của nấm") |
+
+Findings:
+
+1. The first vocabulary run (Qwen, `vocab-v1`) gave 59 items, half of them the topic words
+   "mushroom" and "poisonous" repeated in many sentences. Fix in code: a lemma is given once
+   per video and leaves the candidates of later batches.
+2. A prompt asking for phrases made Qwen invent junk phrases. Fix in code (`phrase_ok`): at
+   most 4 words, no punctuation or proper noun, no function word at the start (idioms
+   excepted) or at the end (phrasal verbs excepted).
+3. CEFR from Zipf frequency was tried and rejected: it labels easy concrete words wrongly
+   ("mushroom" C1, "pizza" B2). A word now has no CEFR label; a phrase keeps the model's label
+   (still doubtful: "mow the grass" A2).
+4. Full run with gemma-3-12b on the same video (translation + vocabulary): 143/143 sentences
+   translated (Qwen: 142), natural Vietnamese, no spelling errors seen in the sample read, 32
+   vocabulary items after the guard. Time 1183 s (Qwen 680 s), about 74% slower.
+
+`llmModel` on the dev MacBook is now `mlx-community/gemma-3-12b-it-4bit`.
+
+## Still to do (T013 stays open)
+
+- Check the RAM of the Mac mini and the peak with the ASR model loaded in the same run
+  (8 GB measured for the vocabulary step alone). If it is too tight, use gemma-2-9b.
+- Read more than one video; the vocabulary Vietnamese meanings still have some errors.
+- Tune `LEVEL_MAX_ZIPF` thresholds on real lessons.

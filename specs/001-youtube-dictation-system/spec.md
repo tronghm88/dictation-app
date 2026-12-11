@@ -510,7 +510,7 @@ completed lesson, one with neither) and check the streak and heatmap.
   level. [F-20]
 - **FR-051**: Each vocabulary item MUST be linked to the exact words in its source sentence;
   items that do not match the sentence MUST be removed. [F-22]
-- **FR-052**: Vocabulary MUST be shown only after the sentence is completed or skipped. [F-23]
+- **FR-052**: Vocabulary MUST be shown only after the sentence is completed, skipped or revealed ("show the whole sentence"). [F-23]
 - **FR-053**: Learners MUST be able to save a suggested item, or any selected phrase, to the
   notebook, linked to its source sentence. [F-24, F-25]
 - **FR-054**: Flashcards MUST use 5 Leitner boxes with configurable intervals (default 1, 2, 4,

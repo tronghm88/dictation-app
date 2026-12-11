@@ -8,6 +8,7 @@ import { HealthController } from './health.controller';
 import { IngestModule } from './ingest/ingest.module';
 import { JobsModule } from './jobs/jobs.module';
 import { LessonsModule } from './lessons/lessons.module';
+import { NotebookModule } from './notebook/notebook.module';
 import { PracticeModule } from './practice/practice.module';
 import { VideosModule } from './videos/videos.module';
 
@@ -23,6 +24,7 @@ import { VideosModule } from './videos/videos.module';
     IngestModule,
     LessonsModule,
     PracticeModule,
+    NotebookModule,
   ],
   controllers: [HealthController],
 })

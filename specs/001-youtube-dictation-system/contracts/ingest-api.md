@@ -37,9 +37,15 @@ Request: `{"types": ["transcribe"]}` (the only worker job type since constitutio
   - `wordFrom`/`wordTo` (segments and vocabulary items) are word indexes **inclusive** on both
     ends: a one-word item has `wordFrom = wordTo`. Extra checks: segment `idx` unique,
     `0 ≤ start < end ≤ durationS`, `wordFrom ≤ wordTo < words.length`.
+  - Segment `wordFrom`/`wordTo` index `words[]`. Vocabulary `wordFrom`/`wordTo` are positions
+    of the whitespace-separated words of the segment's `text` (0-based, so word `k` of the
+    segment is `words[segment.wordFrom + k]`), as `vocab_items.word_range` in data-model.md §2.
   - `vocabItems[].segmentIdx` + `wordFrom`/`wordTo` must lie inside the segment and the
-    item text must match those words after normalisation; the api re-checks this and drops
-    items that fail (F-22, Principle II — the api does not trust the worker's own check).
+    item text must match those words after normalisation (`normalizeTokens`): the item's
+    tokens appear in order in the range's tokens, and the range starts with the item's first
+    token and ends with its last one (so "picked up" matches "picked it up"). The api
+    re-checks this and drops items that fail (F-22, Principle II — the api does not trust the
+    worker's own check).
   - Upsert by `(user_id, youtube_id)` in one transaction. Segments are updated in place by
     `idx` (ids stay stable); segments no longer in the result are deleted; vocabulary is
     replaced; `edited_text` of a segment with the same `idx` and same text is kept.
