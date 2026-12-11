@@ -52,10 +52,17 @@ describe('checkAnswer at level 2: any-position matching (H-07)', () => {
   });
 
   it('puts a repeated leftover word at its earliest free position', () => {
-    // "mat" is the in-order match; "the" is left over and goes to index 0, not 4.
-    const { slots } = check('the cat sat on the mat', 'mat the');
-    expect(stateOf(slots[5])).toEqual({ kind: 'correct', word: 'mat', ordered: true });
+    // "cat sat on the mat" is the in-order match; the last "the" is left over and goes to index 0.
+    const { slots } = check('the cat sat on the mat', 'cat sat on the mat the');
+    expect(stateOf(slots[4])).toEqual({ kind: 'correct', word: 'the', ordered: true });
     expect(stateOf(slots[0])).toEqual({ kind: 'anyPosition', word: 'the' });
+  });
+
+  it('on a tie, the in-order match takes the earlier word of the sentence (#20261211-090000)', () => {
+    // "mat the": "the" (index 0) and "mat" (index 5) are both an in-order match of length 1.
+    const { slots } = check('the cat sat on the mat', 'mat the');
+    expect(stateOf(slots[0])).toEqual({ kind: 'correct', word: 'the', ordered: true });
+    expect(stateOf(slots[5])).toEqual({ kind: 'anyPosition', word: 'mat' });
     expect(stateOf(slots[4])).toEqual({ kind: 'empty' });
   });
 

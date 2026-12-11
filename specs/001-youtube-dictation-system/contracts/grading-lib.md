@@ -35,7 +35,9 @@ export type SlotState =
   | { kind: 'correct'; word: string; ordered: true }
   | { kind: 'anyPosition'; word: string }              // level ≥ 2, dotted underline
   | { kind: 'nearMiss'; typed: string; marks: CharMark[] } // yellow, no correct letters revealed
+  | { kind: 'wrong'; typed: string }                   // level ≥ 1: the learner's own token in this slot, red, struck through, placeholder under it (added 2026-12-11, #20261211-090000)
   | { kind: 'revealed'; word: string };                // shown in blue (H-08)
+export interface ExtraWord { afterWord: number; typed: string } // a typed token with no slot, drawn after original word afterWord (−1 = before the first) (added 2026-12-11, #20261211-090000)
 export interface WordFrame { before: string; after: string; length: number } // length = characters of the original word
 export type WordSlot = SlotState & WordFrame;          // one per original word
 export type CharMark = { kind: 'ok' } | { kind: 'wrong' } | { kind: 'missing' }; // '‸'
@@ -51,11 +53,15 @@ export interface CheckResult {
   isExactMatch: boolean;     // 100% after normalisation (F-13)
   slots: WordSlot[];         // one per ORIGINAL word (displayWords(expected)); level 0 callers show only isExactMatch
   firstLetters?: string[];   // level ≥ 3, first character of each original word (no leading punctuation)
+  extras: ExtraWord[];       // level ≥ 1, typed tokens without a slot, in typed order; [] at level 0 (added 2026-12-11, #20261211-090000)
   accuracy: number;          // 0..1, matched tokens / expected tokens
   words: WordDiff[];         // word-by-word alignment in sentence order (FR-027)
 }
 // Indexes point into the normalised token lists. LCS in-order matches; between two matches
-// unmatched tokens pair in order as `wrong`, the rest are `missing` / `extra`.
+// unmatched tokens pair in order as `wrong`, the rest are `missing` / `extra`. When two LCS
+// choices have the same length, the match takes the earlier expected token (changed 2026-12-11,
+// #20261211-090000; was: the later one, so "hi i am doug" matched "i" with "and I live").
+// The number of matches, and so `accuracy`, does not change.
 export type WordDiff =
   | { state: 'correct' | 'wrong'; expected: string; typed: string; expectedIndex: number; typedIndex: number }
   | { state: 'missing'; expected: string; expectedIndex: number }
@@ -124,6 +130,7 @@ Word state from its token states (computed as in the table below):
 | `correct` (`word` = original text) | every token of the word is an ordered match |
 | `anyPosition` (`word` = original text) | every token is matched and at least one only by any position (level ≥ 2) |
 | `nearMiss` (`typed`, `marks` of the token) | the word has exactly one token and that token is a near-miss |
+| `wrong` (`typed` token) | the word has exactly one token and a typed token was paired with it as wrong (level ≥ 1, see "Wrong and extra words") (added 2026-12-11, #20261211-090000) |
 | `empty` | anything else, including a word with only some tokens matched: no partial content is shown |
 | `revealed` (`word` = original text) | the word index is in `revealedWordIdx` and the word is not `correct` / `anyPosition` |
 
@@ -133,7 +140,7 @@ order:
 | Level | Slot rules |
 |---|---|
 | 0 | ordered `correct` from the LCS alignment; everything else `empty` (callers show only `isExactMatch`) |
-| 1 | ordered `correct` (H-05) + `nearMiss` (H-06); untyped and unmatched slots stay `empty`, never wrong |
+| 1 | ordered `correct` (H-05) + `nearMiss` (H-06) + `wrong` and `extras` (see below); untyped slots stay `empty`, never wrong (changed 2026-12-11, #20261211-090000; was: "untyped and unmatched slots stay `empty`, never wrong") |
 | 2 | level 1 + `anyPosition` (H-07): each typed token not used in the ordered match fills, in typed order, the earliest free slot with the same token, so a repeated word shows at most as many times as it was typed. Exact any-position matches are found before near-misses. |
 | 3 | level 2 + `firstLetters` (first character of each original word) |
 | 4 | same result as level 3; "Xem cả câu" is a caller action (outcome `revealed`, score 0), not a slot state |
@@ -144,6 +151,20 @@ order:
   `1 ≤ distance ≤ limit` (Levenshtein, by letters), where `limit` is `shortMaxDistance` if the
   expected token has `≤ shortWordMaxLen` letters, else `longMaxDistance`, and the distance is
   below the longer length (at least one letter in common, so `i` is not a near-miss of `a`).
+- **Wrong and extra words** (added 2026-12-11, #20261211-090000; level ≥ 1, after ordered,
+  any-position and near-miss matches): ordered matches and near-misses are anchors. In each gap
+  between two anchors the still free expected and typed tokens are aligned in order at least
+  cost: a pair costs `distance / longer length` (0..1), an unpaired token costs 1, so as many
+  tokens as possible are paired and the most similar ones are chosen (ties: pair, then an
+  unpaired expected token). A paired typed token is `wrong` in that slot; an unpaired one is an
+  `ExtraWord` after the last expected token before it in the gap (or the gap's left anchor).
+  After the last anchor (the learner may not have finished) only the next free slots, as many as
+  typed tokens there, can be paired, so a word is never put far ahead. Tokens of a word of
+  several tokens are never paired: the word keeps its placeholder and the typed tokens are
+  extra. Examples: `"I like cats."` + `i like big dogs` → `I like ~big~ [~dogs~]`;
+  `"… at this company …"` + `… at this big company …` → every slot correct, extra `big` after
+  `this`; `"Professor Whitmore had …"` + `professor whit` → `whit` wrong in the slot of
+  `Whitmore`, later slots `empty`. `isExactMatch`, `accuracy` and the score never change.
 - **CharMark**: the marks run over the learner's own `typed` token. `ok` and `wrong` each use the
   next typed letter (an extra typed letter is `wrong`); `missing` is a `‸` that uses no letter.
   So the web renders the typed letters plus `‸`, and never letters the learner did not type.

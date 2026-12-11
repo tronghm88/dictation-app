@@ -38,7 +38,7 @@ const at = (i: number, state: SlotState): WordSlot => ({
 const empty = (): WordSlot[] => WORDS.map((_, i) => at(i, { kind: 'empty' }));
 
 function result(slots: WordSlot[], over: Partial<CheckResult> = {}): CheckResult {
-  return { isExactMatch: false, slots, accuracy: 0, words: [], ...over };
+  return { isExactMatch: false, slots, extras: [], accuracy: 0, words: [], ...over };
 }
 
 function renderPanel(level: HintLevel, slots: WordSlot[], over: Partial<CheckResult> = {}, stale = false) {
@@ -217,6 +217,51 @@ describe('HintPanel (T084)', () => {
     expect(slot(6).querySelectorAll('[data-mark="missing"]')).toHaveLength(1);
     // The expected letter "a" of "strange" is never shown.
     expect(slot(8).textContent).not.toContain('a');
+  });
+
+  it('shows a wrong word struck through in red over its placeholder; it can still be revealed (#20261211-090000)', async () => {
+    const user = userEvent.setup();
+    const slots = empty();
+    slots[3] = at(3, { kind: 'wrong', typed: 'one' }); // typed "one" for "only"
+    const { onReveal } = renderPanel(1, slots);
+    const s = slot(3);
+    expect(s).toHaveAttribute('data-slot', 'wrong');
+    const typed = s.querySelector('[data-wrong-typed]');
+    expect(typed?.tagName).toBe('S');
+    expect(typed).toHaveTextContent('one');
+    expect(s.querySelector('[data-placeholder]')).toHaveTextContent('____');
+    expect(s.textContent).not.toMatch(/only/);
+    expect(s).toHaveAccessibleName('Hiện từ số 4 (4 ký tự), bạn đã gõ "one"');
+    await user.click(s);
+    expect(onReveal).toHaveBeenCalledWith(3);
+  });
+
+  it('shows extra words between the slots where they were typed, without a placeholder (#20261211-090000)', () => {
+    const extras = [
+      { afterWord: -1, typed: 'so' },
+      { afterWord: 3, typed: 'big' },
+      { afterWord: 13, typed: 'today' },
+    ];
+    renderPanel(1, empty(), { extras });
+    const shown = [...panel().querySelectorAll('[data-extra]')];
+    expect(shown.map((e) => e.textContent)).toEqual(['so', 'big', 'today']);
+    expect(shown.every((e) => e.tagName === 'S' && e.querySelector('[data-placeholder]') === null)).toBe(
+      true,
+    );
+    const before = (a: Element, b: Element) =>
+      Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    const [so, big, today] = shown as [Element, Element, Element];
+    expect(before(so, slot(0))).toBe(true);
+    expect(before(slot(3), big) && before(big, slot(4))).toBe(true);
+    expect(before(slot(13), today)).toBe(true);
+    expect(within(panel()).getAllByRole('button')).toHaveLength(WORDS.length);
+  });
+
+  it('explains wrong and extra words in the legend (#20261211-090000)', () => {
+    renderPanel(1, empty());
+    expect(panel()).toHaveTextContent(
+      'đỏ gạch ngang từ gõ sai: có ____ bên dưới là sai ở ô đó, không có là từ thừa',
+    );
   });
 
   it('shows the first letter in each placeholder at level 3', () => {

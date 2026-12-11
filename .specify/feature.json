@@ -1,3 +1,5 @@
 {
-  "feature_directory": "specs/001-youtube-dictation-system"
+  "feature_directory": "specs/fast/20261211-090000-hint-wrong-and-extra-words",
+  "branch": "fast/20261211-090000-hint-wrong-and-extra-words",
+  "kind": "fast"
 }
