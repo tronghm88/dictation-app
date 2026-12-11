@@ -17,11 +17,12 @@ const stateOf = (slot: WordSlot | undefined) => {
 const kinds = (slots: SlotState[]) => slots.map((s) => s.kind);
 
 describe('checkAnswer at level 1: ordered matching (H-05, H-08)', () => {
-  it('"professor whit" fills only slot 0; every other slot is empty, not wrong (spec US3 scenario 3)', () => {
+  it('"professor whit" fills slot 0 and shows "whit" wrong in slot 1; later slots are empty, not wrong (spec US3 scenario 3, changed #20261211-090000)', () => {
     const { slots } = check(PROFESSOR, 'professor whit');
     expect(slots).toHaveLength(13);
     expect(stateOf(slots[0])).toEqual({ kind: 'correct', word: 'Professor', ordered: true });
-    expect(slots.slice(1).every((s) => s.kind === 'empty')).toBe(true);
+    expect(stateOf(slots[1])).toEqual({ kind: 'wrong', typed: 'whit' });
+    expect(slots.slice(2).every((s) => s.kind === 'empty')).toBe(true);
   });
 
   it('fills scattered words that are typed in the right order', () => {

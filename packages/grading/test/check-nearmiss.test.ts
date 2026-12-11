@@ -65,23 +65,23 @@ describe('near-miss marks (H-06)', () => {
 
   it('allows distance 1 for words of ≤ 5 letters, not 2', () => {
     expect(check('the house', 'the hause').slots[1]?.kind).toBe('nearMiss');
-    expect(check('the house', 'the haase').slots[1]?.kind).toBe('empty');
+    expect(check('the house', 'the haase').slots[1]?.kind).toBe('wrong'); // not a near-miss: a wrong word (#20261211-090000)
   });
 
   it('allows distance 2 for words longer than 5 letters, not 3', () => {
     expect(check('a strange story', 'a strenje story').slots[1]?.kind).toBe('nearMiss');
-    expect(check('a strange story', 'a strxnjx story').slots[1]?.kind).toBe('empty');
+    expect(check('a strange story', 'a strxnjx story').slots[1]?.kind).toBe('wrong'); // not a near-miss: a wrong word (#20261211-090000)
   });
 
   it('does not mark a word with no letter in common (one-letter words)', () => {
-    expect(check('a cat', 'i cat').slots[0]?.kind).toBe('empty');
+    expect(check('a cat', 'i cat').slots[0]?.kind).toBe('wrong'); // not a near-miss: a wrong word (#20261211-090000)
   });
 
   it('never marks words of 1-2 letters as near-miss: a different short word is a listening error (minWordLen 3)', () => {
-    expect(check('I left it on the table', 'I left it in the table').slots[3]?.kind).toBe('empty');
-    expect(check('look at it', 'look it it').slots[1]?.kind).toBe('empty');
-    expect(check('it is red', 'it as red').slots[1]?.kind).toBe('empty');
-    expect(check('an apple', 'a apple').slots[0]?.kind).toBe('empty');
+    expect(check('I left it on the table', 'I left it in the table').slots[3]?.kind).toBe('wrong'); // not a near-miss: a wrong word (#20261211-090000)
+    expect(check('look at it', 'look it it').slots[1]?.kind).not.toBe('nearMiss'); // 'at' stays empty, the 2nd 'it' is extra
+    expect(check('it is red', 'it as red').slots[1]?.kind).toBe('wrong'); // not a near-miss: a wrong word (#20261211-090000)
+    expect(check('an apple', 'a apple').slots[0]?.kind).toBe('wrong'); // not a near-miss: a wrong word (#20261211-090000)
     // 3 letters is still checked
     expect(check('turn it off now', 'turn it of now').slots[2]?.kind).toBe('nearMiss');
   });
@@ -93,7 +93,7 @@ describe('near-miss marks (H-06)', () => {
 
   it('uses the thresholds from the config', () => {
     const config = mergeGradingConfig({ nearMiss: { shortWordMaxLen: 3, shortMaxDistance: 0, longMaxDistance: 1 } });
-    expect(check('the cat sat', 'the cot sat', { config }).slots[1]?.kind).toBe('empty');
+    expect(check('the cat sat', 'the cot sat', { config }).slots[1]?.kind).toBe('wrong'); // not a near-miss: a wrong word (#20261211-090000)
     expect(check('the house', 'the hause', { config }).slots[1]?.kind).toBe('nearMiss');
   });
 

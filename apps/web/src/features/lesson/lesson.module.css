@@ -684,6 +684,23 @@
   color: var(--color-muted);
 }
 
+/* A wrong word (#20261211-090000): the learner's word struck through in red, the placeholder under it. */
+.slotWrong,
+.slotReveal.slotWrong {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  /* An inline-flex column sits on the baseline of its first line: the typed word lines up with the text. */
+  vertical-align: baseline;
+  line-height: 1.25;
+}
+
+.wrongTyped {
+  color: var(--color-red);
+  text-decoration: line-through;
+  text-decoration-thickness: 2px;
+}
+
 /* A placeholder button looks like plain text: same font, no box, so its width is its dashes. */
 .slotReveal {
   position: relative;

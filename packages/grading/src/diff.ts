@@ -18,7 +18,21 @@ export type SlotState =
    * mark is a `‸` with no letter. Correct letters the learner did not type are never included.
    */
   | { kind: 'nearMiss'; typed: string; marks: CharMark[] }
+  /**
+   * Level ≥ 1: the learner's own token that took the place of this word and is none of the above
+   * (#20261211-090000). Drawn in red, struck through, over the word's placeholder.
+   */
+  | { kind: 'wrong'; typed: string }
   | { kind: 'revealed'; word: string }; // shown in blue (H-08)
+
+/**
+ * A typed token that has no slot (#20261211-090000): drawn struck through between the slots,
+ * after original word `afterWord` (−1 = before the first word).
+ */
+export interface ExtraWord {
+  afterWord: number;
+  typed: string;
+}
 
 /** Where a slot sits in the sentence: the punctuation drawn around it and its size. */
 export interface WordFrame {
@@ -62,6 +76,8 @@ export interface CheckResult {
   slots: WordSlot[];
   /** Level ≥ 3: first character of every original word, without leading punctuation (same length as `slots`). */
   firstLetters?: string[];
+  /** Level ≥ 1: typed tokens without a slot, in typed order (empty at level 0). */
+  extras: ExtraWord[];
   /** 0..1, matched tokens / expected tokens. */
   accuracy: number;
   /** Word-by-word alignment in sentence order: correct / wrong / missing / extra (FR-027). */
@@ -117,7 +133,7 @@ export function alignTokens(expected: readonly string[], typed: readonly string[
       out.push({ state: 'correct', expected: word, typed: word, expectedIndex: i, typedIndex: j });
       i++;
       j++;
-    } else if ((lcs[(i + 1) * width + j] ?? 0) >= (lcs[i * width + j + 1] ?? 0)) {
+    } else if ((lcs[(i + 1) * width + j] ?? 0) > (lcs[i * width + j + 1] ?? 0)) {
       gapExpected.push(i++);
     } else {
       gapTyped.push(j++);
@@ -234,7 +250,12 @@ function orderedPairs<A, B>(a: readonly A[], b: readonly B[], match: (x: A, y: B
  *    with the same token as `anyPosition` (so a repeated word shows at most as often as typed);
  * 3. near-misses: between two ordered matches, the free typed and expected tokens of that gap
  *    are paired in order (longest pairing) when the typed token is a near-miss.
- * Everything else is `empty`: untyped or unmatched slots are never "wrong".
+ * 4. wrong / extra (#20261211-090000): between two anchors (ordered matches and near-misses), the
+ *    still free tokens are aligned in order at least cost (`pairWrong`); a paired typed token is
+ *    `wrong` in that slot, an unpaired one is extra. After the last anchor the learner may not
+ *    have finished, so the typed tokens there only go to the next free slots.
+ * Untyped slots stay `empty`, never "wrong". Only tokens with `pairable` (a word of one token)
+ * take a wrong word.
  */
 function hintSlots(
   expected: readonly string[],
@@ -242,7 +263,8 @@ function hintSlots(
   words: readonly WordDiff[],
   hintLevel: number,
   config: GradingConfig,
-): SlotState[] {
+  pairable: readonly boolean[],
+): { slots: SlotState[]; extras: { typedIndex: number; afterToken: number }[] } {
   const slots: SlotState[] = expected.map(() => ({ kind: 'empty' }));
   const expectedUsed = expected.map(() => false);
   const typedUsed = typed.map(() => false);
@@ -266,24 +288,116 @@ function hintSlots(
     });
   }
 
-  let prevE = -1;
-  let prevT = -1;
-  for (const [ae, at] of [...anchors, [expected.length, typed.length] as [number, number]]) {
-    const gapE: number[] = [];
-    const gapT: number[] = [];
-    for (let k = prevE + 1; k < ae; k++) if (!expectedUsed[k]) gapE.push(k);
-    for (let k = prevT + 1; k < at; k++) if (!typedUsed[k]) gapT.push(k);
-    if (gapE.length > 0 && gapT.length > 0) {
-      const near = (ei: number, ti: number) => isNearMiss(expected[ei] ?? '', typed[ti] ?? '', config);
-      for (const [ei, ti] of orderedPairs(gapE, gapT, near)) {
-        const t = typed[ti] ?? '';
-        slots[ei] = { kind: 'nearMiss', typed: t, marks: charMarks(t, expected[ei] ?? '') };
+  const gaps = (list: readonly [number, number][]) => {
+    const out: { gapE: number[]; gapT: number[]; prevE: number; open: boolean }[] = [];
+    let prevE = -1;
+    let prevT = -1;
+    for (const [ae, at] of [...list, [expected.length, typed.length] as [number, number]]) {
+      const gapE: number[] = [];
+      const gapT: number[] = [];
+      for (let k = prevE + 1; k < ae; k++) if (!expectedUsed[k]) gapE.push(k);
+      for (let k = prevT + 1; k < at; k++) if (!typedUsed[k]) gapT.push(k);
+      out.push({ gapE, gapT, prevE, open: ae === expected.length && at === typed.length });
+      prevE = ae;
+      prevT = at;
+    }
+    return out;
+  };
+
+  const near = (ei: number, ti: number) => isNearMiss(expected[ei] ?? '', typed[ti] ?? '', config);
+  const nearAnchors: [number, number][] = [];
+  for (const { gapE, gapT } of gaps(anchors)) {
+    if (gapE.length === 0 || gapT.length === 0) continue;
+    for (const [ei, ti] of orderedPairs(gapE, gapT, near)) {
+      const t = typed[ti] ?? '';
+      slots[ei] = { kind: 'nearMiss', typed: t, marks: charMarks(t, expected[ei] ?? '') };
+      expectedUsed[ei] = true;
+      typedUsed[ti] = true;
+      nearAnchors.push([ei, ti]);
+    }
+  }
+
+  // Ordered matches and near-misses are both in sentence and typed order, so merged they still are.
+  const allAnchors = [...anchors, ...nearAnchors].sort((a, b) => a[0] - b[0]);
+  const extras: { typedIndex: number; afterToken: number }[] = [];
+  for (const { gapE, gapT, prevE, open } of gaps(allAnchors)) {
+    if (gapT.length === 0) continue;
+    let candidates = gapE;
+    if (open) {
+      // Unfinished end: only as many next free slots as typed tokens (tokens of longer words ride along).
+      let room = gapT.length;
+      const end = gapE.findIndex((ei) => pairable[ei] && --room < 0);
+      candidates = end < 0 ? gapE : gapE.slice(0, end);
+    }
+    let after = prevE;
+    for (const step of pairWrong(candidates, gapT, expected, typed, pairable)) {
+      if (step.ei !== undefined) after = step.ei;
+      if (step.ti === undefined) continue;
+      if (step.ei === undefined) {
+        extras.push({ typedIndex: step.ti, afterToken: after });
+      } else {
+        slots[step.ei] = { kind: 'wrong', typed: typed[step.ti] ?? '' };
       }
     }
-    prevE = ae;
-    prevT = at;
   }
-  return slots;
+  return { slots, extras };
+}
+
+/**
+ * In-order alignment of free expected tokens `gapE` and typed tokens `gapT` at least cost: a pair
+ * costs `distance / longer length` (0..1), an unpaired token costs 1, so as many tokens as possible
+ * are paired and the most similar ones are chosen. A token that is not `pairable` is never paired.
+ * Steps come in order; ties prefer a pair, then an unpaired expected token.
+ */
+function pairWrong(
+  gapE: readonly number[],
+  gapT: readonly number[],
+  expected: readonly string[],
+  typed: readonly string[],
+  pairable: readonly boolean[],
+): { ei?: number; ti?: number }[] {
+  const n = gapE.length;
+  const m = gapT.length;
+  const pairCost = (i: number, j: number) => {
+    const ei = gapE[i] ?? 0;
+    if (!pairable[ei]) return Infinity;
+    const e = [...(expected[ei] ?? '')];
+    const t = [...(typed[gapT[j] ?? 0] ?? '')];
+    const dist = distanceTable(e, t)[e.length]?.[t.length] ?? 0;
+    return dist / Math.max(e.length, t.length, 1);
+  };
+  // best[i][j] = least cost of aligning gapE[i..] with gapT[j..]
+  const best: number[][] = Array.from({ length: n + 1 }, () => new Array<number>(m + 1).fill(0));
+  const at = (i: number, j: number) => best[i]?.[j] ?? 0;
+  for (let i = n; i >= 0; i--) {
+    for (let j = m; j >= 0; j--) {
+      if (i === n && j === m) continue;
+      let v = Infinity;
+      if (i < n && j < m) v = Math.min(v, pairCost(i, j) + at(i + 1, j + 1));
+      if (i < n) v = Math.min(v, 1 + at(i + 1, j));
+      if (j < m) v = Math.min(v, 1 + at(i, j + 1));
+      (best[i] as number[])[j] = v;
+    }
+  }
+  const EPS = 1e-9;
+  const steps: { ei?: number; ti?: number }[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < n || j < m) {
+    const here = at(i, j);
+    if (i < n && j < m && Math.abs(pairCost(i, j) + at(i + 1, j + 1) - here) < EPS) {
+      steps.push({ ei: gapE[i], ti: gapT[j] });
+      i++;
+      j++;
+    } else if (i < n && Math.abs(1 + at(i + 1, j) - here) < EPS) {
+      steps.push({ ei: gapE[i] });
+      i++;
+    } else {
+      steps.push({ ti: gapT[j] });
+      j++;
+    }
+  }
+  return steps;
 }
 
 /**
@@ -298,7 +412,7 @@ function wordState(word: DisplayWord, tokens: readonly SlotState[]): SlotState {
     return { kind: 'anyPosition', word: word.text };
   }
   const only = states.length === 1 ? states[0] : undefined;
-  if (only?.kind === 'nearMiss') return only;
+  if (only?.kind === 'nearMiss' || only?.kind === 'wrong') return only;
   return { kind: 'empty' };
 }
 
@@ -321,9 +435,19 @@ export function checkAnswer(input: CheckInput): CheckResult {
   let matched = 0;
   for (const w of words) if (w.state === 'correct') matched++;
 
+  const wordOfToken: number[] = [];
+  frame.forEach((w, wi) => w.tokenIdx.forEach((k) => (wordOfToken[k] = wi)));
+  const pairable = expected.map((_, k) => frame[wordOfToken[k] ?? -1]?.tokenIdx.length === 1);
+
   let tokenSlots: SlotState[];
+  let extras: ExtraWord[] = [];
   if (input.hintLevel >= 1) {
-    tokenSlots = hintSlots(expected, typed, words, input.hintLevel, input.config);
+    const hints = hintSlots(expected, typed, words, input.hintLevel, input.config, pairable);
+    tokenSlots = hints.slots;
+    extras = hints.extras.map((x) => ({
+      afterWord: x.afterToken < 0 ? -1 : (wordOfToken[x.afterToken] ?? -1),
+      typed: typed[x.typedIndex] ?? '',
+    }));
   } else {
     tokenSlots = expected.map(() => ({ kind: 'empty' }));
     for (const w of words) {
@@ -342,7 +466,7 @@ export function checkAnswer(input: CheckInput): CheckResult {
 
   const isExactMatch = expected.length === typed.length && matched === expected.length;
   const accuracy = expected.length === 0 ? (typed.length === 0 ? 1 : 0) : matched / expected.length;
-  const result: CheckResult = { isExactMatch, slots, accuracy, words };
+  const result: CheckResult = { isExactMatch, slots, extras, accuracy, words };
   if (input.hintLevel >= 3) result.firstLetters = frame.map((w) => [...w.text][0] ?? '');
   return result;
 }

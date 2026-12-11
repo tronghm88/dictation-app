@@ -172,8 +172,10 @@ the right hints, colours and messages appear, using the acceptance criteria in P
 2. **Given** level 0, **When** the learner presses Enter, **Then** they see only "correct" or
    "incorrect", and proper-noun hint chips are visible. [H-03, H-09]
 3. **Given** level 1 is unlocked, **When** the learner types "professor whit" and presses Enter,
-   **Then** only "Professor" is filled in; later slots show "not yet" and are not marked wrong.
-   [H-05]
+   **Then** "Professor" is filled in, "whit" is shown struck through in red in the slot of
+   "Whitmore" with its placeholder under it, and later slots show "not yet" and are not marked
+   wrong. [H-05] (changed 2026-12-11, #20261211-090000; was: "only "Professor" is filled in; later
+   slots show "not yet" and are not marked wrong")
 4. **Given** level 2 and a sentence with three "the", **When** the learner types "story ship
    person the", **Then** all four words show at their positions; **When** they add one more
    "the", **Then** exactly two "the" show and the third stays a placeholder. [H-07]
@@ -487,6 +489,16 @@ completed lesson, one with neither) and check the streak and heatmap.
   on screen and a second Enter moved on)
 - **FR-046**: The hint area MUST follow rules H-04 to H-09 of the PRD (update timing, ordered
   matching, near-miss words, any-position words, single-word reveal, proper-noun chips).
+- **FR-046a**: At level 1 or higher, a typed word that takes the place of an expected word and is
+  not correct, a near-miss or (from level 2) an any-position match MUST be shown in that word's
+  slot as the learner's own word, red and struck through, with the placeholder under it; the slot
+  can still be revealed. A typed word with no slot (an extra word) MUST be shown between the slots
+  where it was typed, red and struck through, without a placeholder. When a part of the answer has
+  more typed words than free slots, the typed words most similar to the expected words take the
+  slots; after the last typed word, slots stay "not yet" and are never marked wrong. Only the
+  learner's own letters are shown; correctness and the score do not change. Example: "I like
+  cats." typed as "i like big dogs" shows `I like ~~big~~ [~~dogs~~ over ____]`. (added
+  2026-12-11, #20261211-090000)
 - **FR-047**: Each sentence MUST get a score of 100 − 3 × replays − 10 × revealed words, minimum
   10; "show full sentence" or skip MUST give 0. Weights MUST be configurable. [H-11]
 - **FR-048**: Every hint used MUST be recorded. [F-14]

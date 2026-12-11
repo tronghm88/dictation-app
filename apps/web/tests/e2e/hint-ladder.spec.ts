@@ -169,7 +169,10 @@ test('the word frame shows the original words: one slot per word, punctuation ou
   await answerBox(page).fill('hi i am doug');
   await answerBox(page).press('Enter');
   await expect(slot(page, 0)).toHaveText('Hi');
-  await expect(slot(page, 1)).toHaveAttribute('data-slot', 'empty');
+  // "i" is shown wrong in the slot of "I'm" and "am" as an extra word (#20261211-090000).
+  await expect(slot(page, 1)).toHaveAttribute('data-slot', 'wrong');
+  await expect(slot(page, 1).locator('[data-wrong-typed]')).toHaveText('i');
+  await expect(panel(page).locator('[data-extra]')).toHaveText(['am']);
   await answerBox(page).fill("hi i'm doug i'm twenty");
   await answerBox(page).press('Enter');
   await expect(words).toHaveText("Hi, I'm Doug. I'm 20 ___ _ ____ __ ______.");
@@ -212,5 +215,54 @@ test('a revealed 2-letter word keeps its dashes on hover and lowers the score (H
   // 100 − 3 × 5 − 10 × 1
   await expect(result(page).getByText('75', { exact: true })).toBeVisible();
   await expect.poll(() => backend.attempts[0]?.score).toBe(75);
+  await context.close();
+});
+
+test('wrong and extra typed words are shown struck through in red @fast-20261211-090000', async ({ browser }) => {
+  const backend = new FakeBackend([
+    seg(1, 1, 4, 'She has been working at this company for almost ten years.', 'Cô ấy đã làm ở công ty này gần mười năm.'),
+    seg(2, 4, 6, 'I like cats.', 'Tôi thích mèo.'),
+  ]);
+  const context = await browser.newContext({ ...devices['Desktop Chrome'] });
+  await prepare(context, backend);
+  const page = await context.newPage();
+  await page.goto(lessonUrl);
+  await expect(page.getByText('Câu 1 / 2')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Nghe lại câu' }).click();
+  await replayTo(page, 5);
+  // An extra word in the middle: every slot is green, "big" is struck through between "this" and "company".
+  await answerBox(page).fill('she has been working at this big company for almost ten years');
+  await answerBox(page).press('Enter');
+  await expect(panel(page).locator('[data-slot="correct"]')).toHaveCount(11);
+  await expect(result(page)).toHaveCount(0); // still not correct
+  const extra = panel(page).locator('[data-extra]');
+  await expect(extra).toHaveText(['big']);
+  await expect(extra).toHaveCSS('color', 'rgb(185, 28, 28)');
+  await expect(extra).toHaveCSS('text-decoration-line', 'line-through');
+  await expect(page.getByTestId('hint-words')).toHaveText(
+    'She has been working at this big company for almost ten years.',
+  );
+
+  // A wrong word and an extra word in the same place: "dogs" takes the slot of "cats", "big" is extra.
+  await page.getByRole('button', { name: 'Câu sau' }).click();
+  await expect(page.getByText('Câu 2 / 2')).toBeVisible();
+  await page.getByRole('button', { name: 'Nghe lại câu' }).click();
+  await replayTo(page, 5);
+  await answerBox(page).fill('i like big dogs');
+  await answerBox(page).press('Enter');
+  await expect(slot(page, 2)).toHaveAttribute('data-slot', 'wrong');
+  await expect(slot(page, 2).locator('[data-wrong-typed]')).toHaveText('dogs');
+  await expect(slot(page, 2).locator('[data-placeholder]')).toHaveText('____');
+  await expect(panel(page).locator('[data-extra]')).toHaveText(['big']);
+  await expect(page.getByTestId('hint-words')).toHaveText('I like big dogs____.');
+  await page.getByTestId('hint-panel').screenshot({
+    path: '../../specs/fast/20261211-090000-hint-wrong-and-extra-words/hint-wrong-extra.png',
+  });
+
+  // The wrong slot can still be revealed (H-08).
+  await slot(page, 2).click();
+  await expect(slot(page, 2)).toHaveAttribute('data-slot', 'revealed');
+  await expect(slot(page, 2)).toHaveText('cats');
   await context.close();
 });

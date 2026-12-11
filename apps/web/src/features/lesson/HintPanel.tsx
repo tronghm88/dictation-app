@@ -95,8 +95,8 @@ function NearMiss({ marks, typed }: { marks: readonly CharMark[]; typed: string 
 
 export interface HintPanelProps {
   level: HintLevel;
-  /** Slot `i` is original word `i` of the sentence (`displayWords`). */
-  result: Pick<CheckResult, 'slots' | 'firstLetters'>;
+  /** Slot `i` is original word `i` of the sentence (`displayWords`); `extras` go between slots. */
+  result: Pick<CheckResult, 'slots' | 'firstLetters' | 'extras'>;
   /** The text changed after the last check (H-04). */
   stale: boolean;
   onReveal(wordIdx: number): void;
@@ -105,6 +105,19 @@ export interface HintPanelProps {
 /** Word slots of the sentence (level ≥ 1): placeholders, filled words, near misses, reveals. */
 export function HintPanel({ level, result, stale, onReveal }: HintPanelProps) {
   const canReveal = level >= 1;
+
+  /** Extra typed words after slot `i` (−1 = before the first slot), #20261211-090000. */
+  const extrasAfter = (i: number) => (result.extras ?? []).filter((x) => x.afterWord === i);
+  const renderExtras = (i: number) =>
+    extrasAfter(i).map((x, k) => (
+      <span key={`x${i}-${k}`}>
+        {i >= 0 && ' '}
+        <s data-extra="true" className={styles.wrongTyped} title="Từ thừa">
+          {x.typed}
+        </s>
+        {i < 0 && ' '}
+      </span>
+    ));
 
   const renderSlot = (s: WordSlot, i: number) => {
     const common = { 'data-slot': s.kind, 'data-slot-index': i };
@@ -137,28 +150,45 @@ export function HintPanel({ level, result, stale, onReveal }: HintPanelProps) {
             <NearMiss marks={s.marks} typed={s.typed} />
           </span>
         );
-      case 'empty': {
+      case 'empty':
+      case 'wrong': {
         const len = s.length;
         const first = level >= 3 ? (result.firstLetters?.[i] ?? '') : '';
         const text = first + '_'.repeat(Math.max(0, len - [...first].length));
+        // A wrong word (#20261211-090000): the learner's own word struck through, the placeholder under it.
+        const content =
+          s.kind === 'wrong' ? (
+            <>
+              <s data-wrong-typed="true" className={styles.wrongTyped}>
+                {s.typed}
+              </s>
+              <span data-placeholder="true" className={styles.slotEmpty}>
+                {text}
+              </span>
+            </>
+          ) : (
+            text
+          );
+        const cls = s.kind === 'wrong' ? styles.slotWrong : styles.slotEmpty;
         if (!canReveal) {
           return (
-            <span {...common} className={styles.slotEmpty}>
-              {text}
+            <span {...common} className={cls}>
+              {content}
             </span>
           );
         }
-        const name = `Hiện từ số ${i + 1} (${len} ký tự${first ? `, bắt đầu bằng "${first}"` : ''})`;
+        const typedNote = s.kind === 'wrong' ? `, bạn đã gõ "${s.typed}"` : '';
+        const name = `Hiện từ số ${i + 1} (${len} ký tự${first ? `, bắt đầu bằng "${first}"` : ''})${typedNote}`;
         return (
           <button
             {...common}
             type="button"
             data-reveal="true"
-            className={`${styles.slotEmpty} ${styles.slotReveal}`}
+            className={`${cls} ${styles.slotReveal}`}
             aria-label={name}
             onClick={() => onReveal(i)}
           >
-            {text}
+            {content}
           </button>
         );
       }
@@ -182,12 +212,14 @@ export function HintPanel({ level, result, stale, onReveal }: HintPanelProps) {
         )}
       </p>
       <p className={styles.skeleton} data-testid="hint-words">
+        {renderExtras(-1)}
         {result.slots.map((s, i) => (
           <span key={i}>
             {i > 0 && ' '}
             {s.before}
             {renderSlot(s, i)}
             {s.after}
+            {renderExtras(i)}
           </span>
         ))}
       </p>
@@ -204,6 +236,10 @@ export function HintPanel({ level, result, stale, onReveal }: HintPanelProps) {
         <span>
           <i className={styles.slotNearMiss}>vàng</i> gần đúng (<i className={styles.markWrong}>đỏ</i> = ký tự
           sai, ‸ = thiếu ký tự)
+        </span>
+        <span>
+          <s className={styles.wrongTyped}>đỏ gạch ngang</s> từ gõ sai: có ____ bên dưới là sai ở ô đó, không
+          có là từ thừa
         </span>
         <span>
           <i>____</i> chưa có
