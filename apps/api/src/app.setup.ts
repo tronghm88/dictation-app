@@ -1,6 +1,9 @@
 import type { INestApplication } from '@nestjs/common';
 import cookieParser from 'cookie-parser';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { json, type NextFunction, type Request, type Response } from 'express';
+import type { AppConfig } from './common/config/config';
+import { APP_CONFIG } from './common/config/config.module';
 import { ProblemFilter } from './common/http/problem.filter';
 import { problemType, sendProblem, statusTitle } from './common/http/problem';
 
@@ -20,6 +23,9 @@ function jsonBody(limit: string) {
 
 /** Shared app setup used by main.ts and by integration tests. */
 export function configureApp(app: INestApplication): void {
+  const config = app.get<AppConfig>(APP_CONFIG);
+  // Behind nginx/Cloudflare, req.ip must be the client IP (login rate limit), not nginx's.
+  (app as NestExpressApplication).set('trust proxy', config.trustProxy);
   app.setGlobalPrefix('api');
   app.use(jsonBody('5mb'));
   app.use(cookieParser());

@@ -1,0 +1,751 @@
+/* Lesson page (US2). Two columns since #20261210-104042: practice | shortcuts + sentence list.
+   Colours use the app's light theme with the prototype's accent colours. */
+
+.page {
+  max-width: 1400px;
+}
+
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 16px;
+  margin-bottom: 16px;
+}
+
+.header h1 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.back {
+  color: var(--color-primary);
+}
+
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(220px, 280px);
+  gap: 16px;
+  align-items: start;
+}
+
+/* Right column: shortcuts on top, the sentence list fills the rest of the window height. */
+.side {
+  position: sticky;
+  top: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  /* The column starts below the app header and page title; it must end inside the window. */
+  max-height: calc(100vh - 160px);
+  min-height: 0;
+}
+
+.side > nav {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 160px;
+}
+
+.card {
+  background: var(--color-panel);
+  border: 1px solid var(--color-line);
+  border-radius: 12px;
+  padding: 12px;
+}
+
+.cardTitle {
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--color-muted);
+  margin: 0 0 10px;
+  font-weight: 600;
+}
+
+.practice {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.position {
+  /* No global h2 margins (24px top, 12px bottom): centred with the control row. */
+  margin: 0;
+  font-weight: 600;
+}
+
+/* ---------- Player ---------- */
+
+.playerWrap {
+  position: relative;
+  width: 100%;
+  /* At most a third of the window height, so the answer and hints stay in view (#20261210-104042). */
+  max-width: min(720px, 60vh);
+  align-self: center;
+  aspect-ratio: 16 / 9;
+  background: #000;
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.playerHost,
+.playerHost > * {
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+
+/* Covers the area where YouTube draws captions while the sentence is open (H-10). */
+.captionCover {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 24%;
+  background: #0b1118;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #8b9bb0;
+  font-size: 0.8125rem;
+  pointer-events: none;
+}
+
+.videoHidden {
+  position: absolute;
+  inset: 0;
+  background: #0b1118;
+  color: #8b9bb0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.playerMessage {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  text-align: center;
+  color: #e6edf3;
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.play {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border: none;
+  border-radius: var(--radius) 0 0 var(--radius);
+  background: var(--color-green);
+  color: #fff;
+  cursor: pointer;
+}
+
+/* ---------- Control row (#20261210-104042) ---------- */
+
+.controlRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+/* A play button joined with its speed select. */
+.speedGroup {
+  display: inline-flex;
+  align-items: stretch;
+}
+
+.speedGroup .iconButton {
+  border-radius: var(--radius) 0 0 var(--radius);
+}
+
+.speedSelect {
+  height: 36px;
+  border: 1px solid var(--color-line);
+  border-left: none;
+  border-radius: 0 var(--radius) var(--radius) 0;
+  padding: 0 4px;
+  background: var(--color-panel);
+  color: var(--color-text);
+  font-size: 0.8125rem;
+}
+
+.iconButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius);
+  background: var(--color-panel);
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+.iconButton:hover:not(:disabled) {
+  border-color: var(--color-muted);
+}
+
+.iconButton:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.iconButton[aria-pressed='true'],
+.iconButton[data-active='true'] {
+  border-color: var(--color-green);
+  background: #15803d1a;
+  color: var(--color-green);
+}
+
+.play:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.playing {
+  box-shadow: 0 0 0 4px #15803d33;
+}
+
+.pill {
+  border: 1px solid var(--color-line);
+  background: var(--color-panel);
+  color: var(--color-text);
+  border-radius: var(--radius);
+  padding: 6px 10px;
+  font-size: 0.8125rem;
+  cursor: pointer;
+}
+
+.pill:hover:not(:disabled) {
+  border-color: var(--color-muted);
+}
+
+.pill:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.pill[aria-pressed='true'] {
+  border-color: var(--color-green);
+  color: var(--color-green);
+}
+
+.spacer {
+  flex: 1;
+}
+
+/* ---------- Time bar ---------- */
+
+/* In the control row, between the sentence title and the buttons (#20261210-104042). */
+.timebar {
+  flex: 1 1 160px;
+  min-width: 120px;
+}
+
+/* The handle's time, above it, only while it moves. */
+.handleTip {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--color-text);
+  color: var(--color-panel);
+  font:
+    0.75rem 'JetBrains Mono',
+    ui-monospace,
+    monospace;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.track {
+  position: relative;
+  flex: 1;
+  height: 12px;
+  margin: 6px 9px;
+  border-radius: 6px;
+  background: var(--color-hover);
+  border: 1px solid var(--color-line);
+  touch-action: none;
+}
+
+.selected {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: #15803d55;
+  border-radius: 6px;
+}
+
+.handle {
+  position: absolute;
+  top: 50%;
+  width: 18px;
+  height: 18px;
+  margin-left: -9px;
+  transform: translateY(-50%);
+  border-radius: 50%;
+  background: var(--color-panel);
+  border: 2px solid var(--color-green);
+  cursor: grab;
+  touch-action: none;
+}
+
+.handle[aria-disabled='true'] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* ---------- Hint row, input, toolbar ---------- */
+
+.hintRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 26px;
+}
+
+.counts {
+  font-size: 0.8125rem;
+  color: var(--color-muted);
+}
+
+.counts b {
+  font:
+    700 0.9375rem 'JetBrains Mono',
+    ui-monospace,
+    monospace;
+  color: var(--color-text);
+}
+
+.inputWrap {
+  border: 1.5px solid var(--color-green);
+  border-radius: 12px;
+  background: var(--color-panel);
+}
+
+.inputWrap:focus-within {
+  box-shadow: 0 0 0 3px #15803d33;
+}
+
+.answer {
+  display: block;
+  width: 100%;
+  min-height: 72px;
+  resize: vertical;
+  border: none;
+  background: transparent;
+  color: var(--color-text);
+  font:
+    1rem/1.6 Inter,
+    system-ui,
+    sans-serif;
+  padding: 14px 16px;
+  border-radius: 12px;
+}
+
+.answer:focus-visible {
+  outline: none;
+}
+
+.answer:disabled {
+  color: var(--color-muted);
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.mainButton {
+  background: var(--color-green);
+  color: #fff;
+  border: none;
+  border-radius: var(--radius);
+  padding: 8px 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.mainButton.next {
+  background: var(--color-primary);
+}
+
+/* ---------- Result area ---------- */
+
+.feedback {
+  border-radius: 12px;
+  border: 1px solid var(--color-line);
+  background: var(--color-panel);
+  padding: 12px 14px;
+  transition: opacity 0.2s;
+}
+
+.arrival {
+  margin: 0;
+  color: var(--color-green);
+  font-weight: 600;
+}
+
+.stale {
+  opacity: 0.5;
+}
+
+.fbTitle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  margin: 0 0 6px;
+}
+
+.success {
+  border-color: #86efac;
+  background: #f0fdf4;
+}
+
+.score {
+  font-size: 1.5rem;
+  font-weight: 700;
+  color: var(--color-green);
+}
+
+.sentence {
+  font-size: 1.0625rem;
+  margin: 4px 0 8px;
+}
+
+.lowConfidence {
+  opacity: 0.45;
+}
+
+.translation {
+  color: var(--color-muted);
+  margin: 0;
+}
+
+.translationLabel {
+  font-size: 0.75rem;
+  color: var(--color-muted);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.form {
+  margin-top: 10px;
+  padding: 10px;
+  border: 1px dashed var(--color-line);
+  border-radius: var(--radius);
+}
+
+.form textarea {
+  width: 100%;
+  min-height: 64px;
+  font: inherit;
+  padding: 8px;
+  border: 1px solid var(--color-line);
+  border-radius: 6px;
+}
+
+.form fieldset {
+  border: none;
+  margin: 0 0 8px;
+  padding: 0;
+  display: flex;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.saveError {
+  margin: 0;
+}
+
+/* ---------- Outline ---------- */
+
+.outlineList {
+  position: relative; /* items' offsetTop is measured from the list (auto scroll) */
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.outlineItem {
+  width: 100%;
+  text-align: left;
+  background: var(--color-bg);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius);
+  padding: 8px 10px;
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  cursor: pointer;
+  color: var(--color-text);
+}
+
+.outlineItem[aria-current='true'] {
+  border-color: var(--color-green);
+  border-style: dashed;
+}
+
+.outlineMeta {
+  display: flex;
+  justify-content: space-between;
+  color: var(--color-muted);
+  font-size: 0.75rem;
+  margin-top: 2px;
+}
+
+.statusDone {
+  color: var(--color-green);
+}
+
+.statusSkipped {
+  color: var(--color-amber);
+}
+
+.restart {
+  margin-top: 10px;
+  width: 100%;
+}
+
+/* ---------- Shortcuts ---------- */
+
+.keys {
+  margin: 0;
+}
+
+.keys div {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 5px 0;
+  font-size: 0.8125rem;
+}
+
+.keys dd {
+  margin: 0;
+}
+
+.keys kbd {
+  font:
+    0.6875rem 'JetBrains Mono',
+    ui-monospace,
+    monospace;
+  background: var(--color-bg);
+  border: 1px solid var(--color-line);
+  border-radius: 4px;
+  padding: 1px 5px;
+  color: var(--color-muted);
+  white-space: nowrap;
+}
+
+/* ---------- Desktop-only screen ---------- */
+
+.desktopOnly {
+  max-width: 480px;
+  margin: 32px auto;
+  text-align: center;
+}
+
+.desktopIcon {
+  font-size: 3rem;
+}
+
+.visuallyHidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.outlineText {
+  display: block;
+  margin-top: 2px;
+}
+
+.redo {
+  margin-top: 4px;
+  font-size: 0.75rem;
+  padding: 2px 8px;
+}
+
+/* ---------- Hint ladder (US3, prototype v6.2) ---------- */
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chip {
+  background: #fef9c3;
+  border: 1px solid #eab308;
+  color: #713f12;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 0.8125rem;
+}
+
+.unlocked {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--color-amber);
+}
+
+.unlocked:empty {
+  display: none;
+}
+
+.staleNote {
+  font-size: 0.8125rem;
+  font-weight: 400;
+  color: var(--color-amber);
+}
+
+.skeleton {
+  margin: 0;
+  font:
+    1rem/2 'JetBrains Mono',
+    ui-monospace,
+    monospace;
+  word-spacing: 6px;
+  overflow-wrap: anywhere;
+}
+
+.slotCorrect {
+  color: var(--color-green);
+}
+
+.slotAnyPosition {
+  text-decoration: underline dotted;
+  text-underline-offset: 5px;
+}
+
+.slotNearMiss {
+  color: var(--color-amber);
+}
+
+.markWrong {
+  color: var(--color-red);
+  text-decoration: underline wavy;
+  text-underline-offset: 4px;
+}
+
+.markMissing {
+  color: var(--color-red);
+  font-weight: 700;
+}
+
+.slotRevealed {
+  color: #1d4ed8;
+}
+
+.slotEmpty {
+  color: var(--color-muted);
+}
+
+/* A wrong word (#20261211-090000): the learner's word struck through in red, the placeholder under it. */
+.slotWrong,
+.slotReveal.slotWrong {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  /* An inline-flex column sits on the baseline of its first line: the typed word lines up with the text. */
+  vertical-align: baseline;
+  line-height: 1.25;
+}
+
+.wrongTyped {
+  color: var(--color-red);
+  text-decoration: line-through;
+  text-decoration-thickness: 2px;
+}
+
+/* A placeholder button looks like plain text: same font, no box, so its width is its dashes. */
+.slotReveal {
+  position: relative;
+  display: inline-block;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  letter-spacing: inherit;
+  cursor: pointer;
+}
+
+.slotReveal:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+/* Eye icon one character wide, above the dashes; absolutely placed so the width never changes (H-08). */
+.slotReveal:hover::after,
+.slotReveal:focus-visible::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 40%;
+  width: 1ch;
+  height: 1ch;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  background: transparent
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231d4ed8' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z'/%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 8px 0 0;
+  font-size: 0.75rem;
+  color: var(--color-muted);
+}
+
+.legend i {
+  font-style: normal;
+  font-weight: 600;
+}

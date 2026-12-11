@@ -11,22 +11,27 @@ export type AiProvider = (typeof AI_PROVIDERS)[number];
 
 /** Server-side defaults from data-model.md §7. */
 export interface ServerDefaults {
-  jobs: { stuckAfterH: number; maxAttempts: number };
+  jobs: { stuckAfterH: number; maxAttempts: number; reaperIntervalMin: number };
   worker: { dailyVideoLimit: number };
   segmentation: { pauseS: number; maxWords: number; maxSeconds: number };
   asr: { lowConfidenceScore: number };
   reports: { topErrorPairs: number; practiceSentences: number };
   deviceAuth: { userCodeTtlS: number; pollIntervalS: number };
+  /** Learner-facing player values; sent to the web in the lesson's effective config. */
+  player: { padMs: number; minRangeS: number };
 }
 
 export const SERVER_DEFAULTS: Readonly<ServerDefaults> = Object.freeze({
-  jobs: { stuckAfterH: 2, maxAttempts: 3 },
+  // reaper runs every 10 minutes (research R6)
+  jobs: { stuckAfterH: 2, maxAttempts: 3, reaperIntervalMin: 10 },
   worker: { dailyVideoLimit: 1 },
   segmentation: { pauseS: 0.6, maxWords: 15, maxSeconds: 8 },
-  asr: { lowConfidenceScore: 0.5 },
+  asr: { lowConfidenceScore: 0.3 },
   reports: { topErrorPairs: 20, practiceSentences: 5 },
   // device flow (research R5): 10-minute user code, worker polls every 5 s
   deviceAuth: { userCodeTtlS: 600, pollIntervalS: 5 },
+  // sentence padding (F-10, range 150–250 ms) and minimum time-range length (clarification Q4)
+  player: { padMs: 200, minRangeS: 0.5 },
 });
 
 export interface AppConfig {
@@ -39,7 +44,14 @@ export interface AppConfig {
     cookieSecure: boolean;
     loginRateLimit: { max: number; windowS: number };
   };
+  /** Requests per device on `/ingest/*` (Principle III: rate limits on the ingest API). */
+  ingestRateLimit: { max: number; windowS: number };
   webPublicUrl: string;
+  /**
+   * Express `trust proxy`: which reverse proxy may set X-Forwarded-For (e.g. nginx on the same
+   * VPS → `loopback`). `false` = no proxy; the client address is the socket address.
+   */
+  trustProxy: false | number | string;
   ai: {
     enabled: boolean;
     provider?: AiProvider;
@@ -105,6 +117,9 @@ export function loadConfig(env: Env = process.env): AppConfig {
   const webPublicUrl = (str('WEB_PUBLIC_URL') ?? 'http://localhost:5173').replace(/\/+$/, '');
   if (!/^https?:\/\/\S+$/.test(webPublicUrl)) invalid.push('WEB_PUBLIC_URL (http or https URL)');
 
+  const trustProxy = parseTrustProxy(str('TRUST_PROXY'));
+  if (trustProxy === null) invalid.push('TRUST_PROXY (loopback|linklocal|uniquelocal, IPs/CIDRs, or a hop count >= 1)');
+
   const aiEnabled = bool('AI_REPORTS_ENABLED', false);
   let provider: AiProvider | undefined;
   let model: string | undefined;
@@ -127,7 +142,9 @@ export function loadConfig(env: Env = process.env): AppConfig {
       cookieSecure: bool('COOKIE_SECURE', true),
       loginRateLimit: { max: int('LOGIN_RATE_LIMIT_MAX', 5), windowS: int('LOGIN_RATE_LIMIT_WINDOW_S', 900) },
     },
+    ingestRateLimit: { max: int('INGEST_RATE_LIMIT_MAX', 60), windowS: int('INGEST_RATE_LIMIT_WINDOW_S', 60) },
     webPublicUrl,
+    trustProxy: trustProxy ?? false,
     ai: {
       enabled: aiEnabled,
       provider,
@@ -141,4 +158,24 @@ export function loadConfig(env: Env = process.env): AppConfig {
 
   if (missing.length || invalid.length) throw new ConfigError(missing, invalid);
   return config;
+}
+
+const NAMED_RANGES = new Set(['loopback', 'linklocal', 'uniquelocal']);
+const IPV4_CIDR = /^(\d{1,3})(\.\d{1,3}){3}(\/\d{1,2})?$/;
+const IPV6_CIDR = /^[0-9a-f:]+(\/\d{1,3})?$/i;
+
+/**
+ * Parses TRUST_PROXY. Returns `false` when unset/"false", `null` when invalid. "true" is refused
+ * on purpose: trusting every hop lets any client fake its IP with X-Forwarded-For.
+ */
+export function parseTrustProxy(raw: string | undefined): false | number | string | null {
+  if (raw === undefined || raw.toLowerCase() === 'false') return false;
+  if (/^\d+$/.test(raw)) {
+    const hops = Number(raw);
+    return hops >= 1 ? hops : null;
+  }
+  const parts = raw.split(',').map((p) => p.trim()).filter(Boolean);
+  if (parts.length === 0) return null;
+  const ok = parts.every((p) => NAMED_RANGES.has(p) || IPV4_CIDR.test(p) || (p.includes(':') && IPV6_CIDR.test(p)));
+  return ok ? parts.join(',') : null;
 }

@@ -91,6 +91,19 @@ paths:
         '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Lesson' } } } }
         '404': { $ref: '#/components/responses/Problem' }
         '409': { description: Video not ready }
+  /videos/{videoId}/restart:
+    post:
+      summary: Restart the lesson (FR-032a, US2 scenario 10)
+      description: >-
+        Starts a new pass over the lesson: `lesson_progress.pass_started_at` is set to now and the
+        current sentence to 0. Every earlier attempt is kept unchanged. From now on the lesson's
+        `segmentStatus`, `segmentScore`, `openAttempt` and `lessonCompleted` use only attempts
+        started at or after the restart; an attempt left in progress before it is not resumed.
+      parameters: [ { name: videoId, in: path, required: true, schema: { type: string, format: uuid } } ]
+      responses:
+        '204': { description: Restarted }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { description: Video not ready (code video_not_ready), content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
 
   /segments/{id}:
     patch:
@@ -160,6 +173,7 @@ paths:
       responses:
         '204': { description: Saved }
         '409': { description: Attempt already finished }
+        '422': { description: 'A revealedWordIdx is outside the original words of the sentence (code revealed_word_out_of_range)', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
   /attempts/{id}/finish:
     post:
       summary: Finish an attempt. The api recomputes score and word errors with packages/grading.
@@ -169,6 +183,7 @@ paths:
         content: { application/json: { schema: { $ref: '#/components/schemas/AttemptFinish' } } }
       responses:
         '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/AttemptResult' } } } }
+        '422': { description: 'A finalProgress.revealedWordIdx is outside the original words of the sentence (code revealed_word_out_of_range)', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
 
   /progress/{videoId}:
     put:
@@ -292,11 +307,15 @@ components:
           type: object
           properties:
             currentSegmentIdx: { type: integer }
-            openAttempt: { oneOf: [ { $ref: '#/components/schemas/AttemptProgress' }, { type: 'null' } ] }
+            openAttempt: { description: In-progress attempt of the current sentence started in the current pass, oneOf: [ { $ref: '#/components/schemas/AttemptProgress' }, { type: 'null' } ] }
         segmentStatus:
           type: array
-          description: Latest status per segment for the lesson outline
+          description: Latest status per segment for the lesson outline, in the current pass (attempts started at or after the last restart)
           items: { type: object, properties: { segmentId: { type: string, format: uuid }, status: { type: string, enum: [none, in_progress, completed, skipped, revealed] } } }
+        segmentScore:
+          type: array
+          description: One entry per segment, in the order of `segments` (idx). Score of the latest finished (completed, skipped or revealed) attempt in the current pass, else null.
+          items: { type: [integer, 'null'] }
         config: { $ref: '#/components/schemas/LearnerConfig' }
     LessonSegment:
       type: object
@@ -340,9 +359,20 @@ components:
         status: { type: string, enum: [in_progress, completed, skipped, revealed] }
         replaysFull: { type: integer }
         replaysPartial: { type: integer }
+        partialRanges: { type: array, description: Replayed time ranges saved so far; a resumed attempt continues this list, items: { $ref: '#/components/schemas/TimeRange' } }
         submits: { type: integer }
         hintLevel: { type: integer, minimum: 0, maximum: 4 }
-        revealedWordIdx: { type: array, items: { type: integer } }
+        revealedWordIdx: { type: array, description: 'Indexes of the ORIGINAL words of coalesce(editedText, text) (whitespace-separated words that contain a letter or digit; a punctuation-only word is not counted), not normalised tokens. Owner decision 2026-12-10. Stored indexes outside the sentence are ignored.', items: { type: integer } }
+        hintsUsed: { type: array, description: Hints used so far (unlocked levels and revealed words); a resumed attempt continues this list, items: { $ref: '#/components/schemas/HintUse' } }
+        timeSpentMs: { type: integer, minimum: 0, description: Time spent saved so far; a resumed attempt continues from it }
+    HintUse:
+      type: object
+      additionalProperties: false
+      description: An unlocked hint level ({level, at}) or a word revealed at a level ({level, wordIdx, at})
+      properties:
+        level: { type: integer, minimum: 0, maximum: 4 }
+        wordIdx: { type: integer, minimum: 0 }
+        at: { type: string, format: date-time }
     AttemptProgressUpdate:
       type: object
       additionalProperties: false
@@ -352,8 +382,8 @@ components:
         partialRanges: { type: array, items: { $ref: '#/components/schemas/TimeRange' } }
         submits: { type: integer, minimum: 0 }
         hintLevel: { type: integer, minimum: 0, maximum: 4 }
-        revealedWordIdx: { type: array, items: { type: integer, minimum: 0 } }
-        hintsUsed: { type: array, items: { type: object } }
+        revealedWordIdx: { type: array, description: 'Indexes of the ORIGINAL words of coalesce(editedText, text) (whitespace-separated words that contain a letter or digit; a punctuation-only word is not counted), not normalised tokens. Owner decision 2026-12-10. An index outside the sentence is refused (422).', items: { type: integer, minimum: 0 } }
+        hintsUsed: { type: array, maxItems: 500, items: { $ref: '#/components/schemas/HintUse' } }
         timeSpentMs: { type: integer, minimum: 0 }
     AttemptFinish:
       type: object

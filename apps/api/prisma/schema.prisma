@@ -1,6 +1,8 @@
 // Prisma schema for the api (data-model.md). Postgres 16 is the only store.
 // IDs are UUID v7, generated in the application (uuidv7 package).
 // Feature 001, phase 2: accounts and devices (data-model.md §1).
+// Feature 001, US1: videos, jobs and prepared content (data-model.md §2).
+// Feature 001, US2: segment reports (§2), practice sessions, progress and attempts (§4).
 
 generator client {
   provider        = "prisma-client-js"
@@ -22,6 +24,82 @@ enum DeviceAuthStatus {
   @@map("device_auth_status")
 }
 
+/// Stored for the fast video list (F-03); follows the video's transcribe job.
+enum VideoStatus {
+  queued
+  processing
+  ready
+  failed
+
+  @@map("video_status")
+}
+
+/// Only worker job type since constitution 2.0.0; kept as an enum for future types.
+enum JobType {
+  transcribe
+
+  @@map("job_type")
+}
+
+enum JobStatus {
+  queued
+  processing
+  done
+  failed
+
+  @@map("job_status")
+}
+
+enum VocabType {
+  word
+  collocation
+  phrasal_verb
+  idiom
+
+  @@map("vocab_type")
+}
+
+enum Cefr {
+  A1
+  A2
+  B1
+  B2
+  C1
+  C2
+
+  @@map("cefr")
+}
+
+enum SegmentReportKind {
+  wrong_answer
+  wrong_proper_noun
+
+  @@map("segment_report_kind")
+}
+
+/// `in_progress` → `completed | skipped | revealed` (terminal). Redo = new row (clarification Q2).
+enum AttemptStatus {
+  in_progress
+  completed
+  skipped
+  revealed
+
+  @@map("attempt_status")
+}
+
+/// Simple rules only (FR-061, research R10); no `sound_alike`.
+enum WordErrorType {
+  missing
+  extra
+  wrong_word
+  missing_function_word
+  inflection
+  word_boundary
+  spelling
+
+  @@map("word_error_type")
+}
+
 model User {
   id           String   @id @db.Uuid
   email        String   @unique @db.Citext
@@ -35,6 +113,11 @@ model User {
   refreshTokens      RefreshToken[]
   devices            Device[]
   deviceAuthRequests DeviceAuthRequest[]
+  videos             Video[]
+  jobs               Job[]
+  segmentReports     SegmentReport[]
+  practiceSessions   PracticeSession[]
+  lessonProgress     LessonProgress[]
 
   @@map("users")
 }
@@ -64,7 +147,8 @@ model Device {
   revokedAt  DateTime? @map("revoked_at") @db.Timestamptz(6)
   createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  jobs Job[]
 
   @@index([userId])
   @@map("devices")
@@ -84,4 +168,213 @@ model DeviceAuthRequest {
   user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("device_auth_requests")
+}
+
+/// A YouTube video added by a learner. One row per (user, youtube_id) (F-02).
+model Video {
+  id              String      @id @db.Uuid
+  userId          String      @map("user_id") @db.Uuid
+  /// 11 chars [A-Za-z0-9_-]
+  youtubeId       String      @map("youtube_id")
+  title           String?
+  durationS       Float?      @map("duration_s")
+  status          VideoStatus @default(queued)
+  /// Latest job error (NFR-10)
+  lastError       String?     @map("last_error")
+  pipelineVersion String?     @map("pipeline_version")
+  createdAt       DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime    @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user             User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  words            VideoWords?
+  segments         Segment[]
+  practiceSessions PracticeSession[]
+  lessonProgress   LessonProgress[]
+
+  @@unique([userId, youtubeId])
+  @@map("videos")
+}
+
+/// The work queue (AD-03, research R6). `ref_id` is `videos.id` for transcribe jobs.
+model Job {
+  id        String    @id @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  type      JobType
+  refId     String    @map("ref_id") @db.Uuid
+  status    JobStatus @default(queued)
+  attempts  Int       @default(0)
+  error     String?
+  lockedAt  DateTime? @map("locked_at") @db.Timestamptz(6)
+  deviceId  String?   @map("device_id") @db.Uuid
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  device Device? @relation(fields: [deviceId], references: [id], onDelete: SetNull)
+
+  @@index([userId, status, type, createdAt])
+  @@map("jobs")
+}
+
+/// Raw word timings `[{w, start, end, score}]`. Server-side only; never sent to the web client.
+model VideoWords {
+  videoId String @id @map("video_id") @db.Uuid
+  data    Json
+
+  video Video @relation(fields: [videoId], references: [id], onDelete: Cascade)
+
+  @@map("words")
+}
+
+model Segment {
+  id                   String   @id @db.Uuid
+  videoId              String   @map("video_id") @db.Uuid
+  /// 0-based
+  idx                  Int
+  start                Float
+  end                  Float
+  text                 String
+  /// Learner correction (FR-030); grading uses coalesce(edited_text, text)
+  editedText           String?  @map("edited_text")
+  translationVi        String?  @map("translation_vi")
+  /// Indexes into words.data (inclusive)
+  wordFrom             Int      @map("word_from")
+  wordTo               Int      @map("word_to")
+  /// Words per second (F-32)
+  speechRate           Float    @map("speech_rate")
+  lowConfidenceWordIdx Int[]    @default([]) @map("low_confidence_word_idx")
+  properNouns          String[] @default([]) @map("proper_nouns")
+
+  video      Video            @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  vocabItems VocabItem[]
+  reports    SegmentReport[]
+  attempts   SegmentAttempt[]
+
+  @@unique([videoId, idx])
+  @@map("segments")
+}
+
+/// Vocabulary of a segment. `word_range` = word positions in `segments.text` (F-22); Prisma has
+/// no range type, so rows are written and read with raw SQL.
+model VocabItem {
+  id        String                   @id @db.Uuid
+  segmentId String                   @map("segment_id") @db.Uuid
+  type      VocabType
+  text      String
+  lemma     String
+  wordRange Unsupported("int4range") @map("word_range")
+  pos       String
+  meaningEn String                   @map("meaning_en")
+  meaningVi String                   @map("meaning_vi")
+  cefr      Cefr?
+
+  segment Segment @relation(fields: [segmentId], references: [id], onDelete: Cascade)
+
+  @@index([segmentId])
+  @@map("vocab_items")
+}
+
+/// Learner reports of a wrong expected answer or a wrong proper-noun hint (FR-029, H-09).
+model SegmentReport {
+  id        String            @id @db.Uuid
+  userId    String            @map("user_id") @db.Uuid
+  segmentId String            @map("segment_id") @db.Uuid
+  kind      SegmentReportKind
+  /// ≤ 500 chars
+  note      String?
+  createdAt DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  segment Segment @relation(fields: [segmentId], references: [id], onDelete: Cascade)
+
+  @@index([userId, segmentId])
+  @@map("segment_reports")
+}
+
+model PracticeSession {
+  id        String    @id @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  videoId   String    @map("video_id") @db.Uuid
+  startedAt DateTime  @default(now()) @map("started_at") @db.Timestamptz(6)
+  /// null while the session is open
+  endedAt   DateTime? @map("ended_at") @db.Timestamptz(6)
+
+  user     User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  video    Video            @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  attempts SegmentAttempt[]
+
+  @@index([userId, videoId])
+  @@map("practice_sessions")
+}
+
+/// Current sentence per lesson (F-18, FR-032); last write wins across devices.
+model LessonProgress {
+  userId            String    @map("user_id") @db.Uuid
+  videoId           String    @map("video_id") @db.Uuid
+  currentSegmentIdx Int       @map("current_segment_idx")
+  /// Start of the current pass (last "restart lesson", FR-032a); null = never restarted. The
+  /// lesson outline, scores, open attempt and completion use only attempts started at or after it.
+  passStartedAt     DateTime? @map("pass_started_at") @db.Timestamptz(6)
+  updatedAt         DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  video Video @relation(fields: [videoId], references: [id], onDelete: Cascade)
+
+  @@id([userId, videoId])
+  @@map("lesson_progress")
+}
+
+/// One try of one sentence (clarifications Q2, Q3, Q4). The user is the session's user. Typed
+/// text is never stored here; at most one `in_progress` row per segment (enforced by the api
+/// under a row lock on the segment).
+model SegmentAttempt {
+  id                  String        @id @db.Uuid
+  sessionId           String        @map("session_id") @db.Uuid
+  segmentId           String        @map("segment_id") @db.Uuid
+  status              AttemptStatus @default(in_progress)
+  /// First play not counted (H-01)
+  replaysFull         Int           @default(0) @map("replays_full")
+  replaysPartial      Int           @default(0) @map("replays_partial")
+  /// `[{fromS, toS}]` time ranges in seconds, not word ranges
+  partialRanges       Json          @default("[]") @map("partial_ranges")
+  /// Checks (Enter)
+  submits             Int           @default(0)
+  /// 0–4, restored on resume (FR-032b)
+  hintLevel           Int           @default(0) @map("hint_level") @db.SmallInt
+  /// Restored on resume (FR-032b)
+  revealedWordIdx     Int[]         @default([]) @map("revealed_word_idx")
+  /// `[{level, at}]` and reveals (F-14)
+  hintsUsed           Json          @default("[]") @map("hints_used")
+  timeSpentMs         Int           @default(0) @map("time_spent_ms")
+  /// 0–1
+  firstSubmitAccuracy Float?        @map("first_submit_accuracy") @db.Real
+  /// Computed by the api with packages/grading (H-11)
+  score               Int?          @db.SmallInt
+  startedAt           DateTime      @default(now()) @map("started_at") @db.Timestamptz(6)
+  endedAt             DateTime?     @map("ended_at") @db.Timestamptz(6)
+
+  session    PracticeSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  segment    Segment         @relation(fields: [segmentId], references: [id], onDelete: Cascade)
+  wordErrors WordError[]
+
+  @@index([sessionId])
+  @@index([segmentId, status])
+  @@map("segment_attempts")
+}
+
+/// Word errors of the first check of an attempt (FR-061). Filled by US5; empty for now.
+model WordError {
+  id        String        @id @db.Uuid
+  attemptId String        @map("attempt_id") @db.Uuid
+  /// Position in the graded answer
+  wordIndex Int           @map("word_index")
+  expected  String
+  /// May be empty for `missing`
+  typed     String
+  errorType WordErrorType @map("error_type")
+
+  attempt SegmentAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+
+  @@index([attemptId])
+  @@map("word_errors")
 }

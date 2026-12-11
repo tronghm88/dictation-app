@@ -23,22 +23,43 @@ Request: `{"types": ["transcribe"]}` (the only worker job type since constitutio
 
 - `204` — no job.
 - `200` — `JobEnvelope`:
-  - transcribe: `{"jobId", "type": "transcribe", "attempt", "payload": {"youtubeId", "config": {segmentation…}}}`
+  - transcribe: `{"jobId", "type": "transcribe", "attempt", "payload": {"youtubeId", "config": {"segmentation": {"pauseS", "maxWords", "maxSeconds"}, "asr": {"lowConfidenceScore"}}}}`
+    — values from the api's server defaults (data-model.md §7); they override the worker's own config for that job.
+- Repeated call (safe retry): if this device already holds a `processing` job, the api returns
+  that same job again. The attempt count is not increased and the lock time is not refreshed,
+  so the stuck-job reaper still applies.
+- `429 ingest_rate_limited` with `Retry-After` when the device rate limit is exceeded
+  (`INGEST_RATE_LIMIT_MAX` / `INGEST_RATE_LIMIT_WINDOW_S`, default 60 per 60 s; all `/jobs/*` calls).
 
 ### `POST /api/ingest/jobs/{jobId}/result`
 - transcribe: `TranscribeResult` — `{pipelineVersion, title, durationS, words[], segments[], vocabItems[]}`
   - `segments[].translationVi` may be null (FR-013a).
+  - `wordFrom`/`wordTo` (segments and vocabulary items) are word indexes **inclusive** on both
+    ends: a one-word item has `wordFrom = wordTo`. Extra checks: segment `idx` unique,
+    `0 ≤ start < end ≤ durationS`, `wordFrom ≤ wordTo < words.length`.
   - `vocabItems[].segmentIdx` + `wordFrom`/`wordTo` must lie inside the segment and the
     item text must match those words after normalisation; the api re-checks this and drops
     items that fail (F-22, Principle II — the api does not trust the worker's own check).
-  - Upsert by `(user_id, youtube_id)`; segments and vocabulary of the video are replaced in
-    one transaction; `edited_text` of a segment with the same `idx` and same text is kept.
-- Responses: `204` stored; `409` job not held by this device or not `processing`;
-  `422` schema or validation error (job goes to `queued`/`failed` by attempt count).
+  - Upsert by `(user_id, youtube_id)` in one transaction. Segments are updated in place by
+    `idx` (ids stay stable); segments no longer in the result are deleted; vocabulary is
+    replaced; `edited_text` of a segment with the same `idx` and same text is kept.
+- Responses:
+  - `204` stored. A repeated call for a job this device already finished (`done`) also
+    returns `204` and writes nothing (safe retry).
+  - `404 job_not_found` — unknown job id, or a job of another user (per-user isolation,
+    Principle III: another user's job is never revealed).
+  - `409 job_not_held` — job held by another device of the same user.
+  - `409 job_not_processing` — job is not `processing` (for example re-queued by the reaper).
+  - `422` schema or validation error (job goes to `queued`/`failed` by attempt count; the
+    error is stored without the submitted values).
+  - `429 ingest_rate_limited`.
 
 ### `POST /api/ingest/jobs/{jobId}/fail`
 `{"error": "string ≤ 2000 chars", "retryable": true|false}` → `204`. `retryable=false`
 (for example "video cannot be embedded / is private") marks the job `failed` at once.
+A repeated call for a job this device already gave back (`queued` or `failed`) returns `204`
+and changes nothing; attempts are counted only when a job is claimed. Same `404`/`409`/`429`
+rules as `result`.
 
 ## Rules the worker must follow
 

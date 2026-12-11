@@ -361,6 +361,55 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/videos/{videoId}/restart": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restart the lesson (FR-032a, US2 scenario 10)
+         * @description Starts a new pass over the lesson: `lesson_progress.pass_started_at` is set to now and the current sentence to 0. Every earlier attempt is kept unchanged. From now on the lesson's `segmentStatus`, `segmentScore`, `openAttempt` and `lessonCompleted` use only attempts started at or after the restart; an attempt left in progress before it is not resumed.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    videoId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Restarted */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                404: components["responses"]["Problem"];
+                /** @description Video not ready (code video_not_ready) */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/segments/{id}": {
         parameters: {
             query?: never;
@@ -628,6 +677,15 @@ export interface paths {
                     };
                     content?: never;
                 };
+                /** @description A revealedWordIdx is outside the original words of the sentence (code revealed_word_out_of_range) */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
             };
         };
         trace?: never;
@@ -664,6 +722,15 @@ export interface paths {
                     };
                     content: {
                         "application/json": components["schemas"]["AttemptResult"];
+                    };
+                };
+                /** @description A finalProgress.revealedWordIdx is outside the original words of the sentence (code revealed_word_out_of_range) */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
             };
@@ -1068,15 +1135,18 @@ export interface components {
             segments?: components["schemas"]["LessonSegment"][];
             progress?: {
                 currentSegmentIdx?: number;
+                /** @description In-progress attempt of the current sentence started in the current pass */
                 openAttempt?: components["schemas"]["AttemptProgress"] | null;
             };
-            /** @description Latest status per segment for the lesson outline */
+            /** @description Latest status per segment for the lesson outline, in the current pass (attempts started at or after the last restart) */
             segmentStatus?: {
                 /** Format: uuid */
                 segmentId?: string;
                 /** @enum {string} */
                 status?: "none" | "in_progress" | "completed" | "skipped" | "revealed";
             }[];
+            /** @description One entry per segment, in the order of `segments` (idx). Score of the latest finished (completed, skipped or revealed) attempt in the current pass, else null. */
+            segmentScore?: (number | null)[];
             config?: components["schemas"]["LearnerConfig"];
         };
         /** @description No word timings are included (clarification Q4). */
@@ -1122,9 +1192,23 @@ export interface components {
             status?: "in_progress" | "completed" | "skipped" | "revealed";
             replaysFull?: number;
             replaysPartial?: number;
+            /** @description Replayed time ranges saved so far; a resumed attempt continues this list */
+            partialRanges?: components["schemas"]["TimeRange"][];
             submits?: number;
             hintLevel?: number;
+            /** @description Indexes of the ORIGINAL words of coalesce(editedText, text) (whitespace-separated words that contain a letter or digit; a punctuation-only word is not counted), not normalised tokens. Owner decision 2026-12-10. Stored indexes outside the sentence are ignored. */
             revealedWordIdx?: number[];
+            /** @description Hints used so far (unlocked levels and revealed words); a resumed attempt continues this list */
+            hintsUsed?: components["schemas"]["HintUse"][];
+            /** @description Time spent saved so far; a resumed attempt continues from it */
+            timeSpentMs?: number;
+        };
+        /** @description An unlocked hint level ({level, at}) or a word revealed at a level ({level, wordIdx, at}) */
+        HintUse: {
+            level?: number;
+            wordIdx?: number;
+            /** Format: date-time */
+            at?: string;
         };
         AttemptProgressUpdate: {
             replaysFull?: number;
@@ -1132,8 +1216,9 @@ export interface components {
             partialRanges?: components["schemas"]["TimeRange"][];
             submits?: number;
             hintLevel?: number;
+            /** @description Indexes of the ORIGINAL words of coalesce(editedText, text) (whitespace-separated words that contain a letter or digit; a punctuation-only word is not counted), not normalised tokens. Owner decision 2026-12-10. An index outside the sentence is refused (422). */
             revealedWordIdx?: number[];
-            hintsUsed?: Record<string, never>[];
+            hintsUsed?: components["schemas"]["HintUse"][];
             timeSpentMs?: number;
         };
         AttemptFinish: {

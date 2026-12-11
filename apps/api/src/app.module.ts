@@ -1,12 +1,29 @@
 import { Module } from '@nestjs/common';
+import { ScheduleModule } from '@nestjs/schedule';
 import { AuthModule } from './auth/auth.module';
 import { ConfigModule } from './common/config/config.module';
 import { PrismaModule } from './common/db/prisma.service';
 import { DevicesModule } from './devices/devices.module';
 import { HealthController } from './health.controller';
+import { IngestModule } from './ingest/ingest.module';
+import { JobsModule } from './jobs/jobs.module';
+import { LessonsModule } from './lessons/lessons.module';
+import { PracticeModule } from './practice/practice.module';
+import { VideosModule } from './videos/videos.module';
 
 @Module({
-  imports: [ConfigModule, PrismaModule, AuthModule, DevicesModule],
+  imports: [
+    ConfigModule,
+    PrismaModule,
+    ScheduleModule.forRoot(),
+    AuthModule,
+    DevicesModule,
+    JobsModule,
+    VideosModule,
+    IngestModule,
+    LessonsModule,
+    PracticeModule,
+  ],
   controllers: [HealthController],
 })
 export class AppModule {}

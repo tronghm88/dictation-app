@@ -1,0 +1,312 @@
+import { checkAnswer, displayWords, sentenceScore } from '@dictation/grading';
+import { Inject, Injectable } from '@nestjs/common';
+import type { Prisma, SegmentAttempt } from '@prisma/client';
+import { uuidv7 } from 'uuidv7';
+import type { AppConfig } from '../common/config/config';
+import { APP_CONFIG } from '../common/config/config.module';
+import { effectiveLearnerConfig } from '../common/config/learner-config';
+import { PrismaService } from '../common/db/prisma.service';
+import { requireUserId, userScoped } from '../common/db/user-scoped';
+import { ProblemException } from '../common/http/problem';
+import {
+  type HintUse,
+  mergeProgress,
+  type ProgressUpdate,
+  type StoredProgress,
+  type TimeRange,
+} from './attempt-progress';
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export type Outcome = 'completed' | 'skipped' | 'revealed';
+
+export interface FinishInput {
+  outcome: Outcome;
+  /** Typed text of the first check: used once for `firstSubmitAccuracy`, never stored. */
+  firstSubmitText?: string | null;
+  finalProgress?: ProgressUpdate;
+}
+
+export interface AttemptResultDto {
+  score: number;
+  firstSubmitAccuracy: number | null;
+  lessonCompleted: boolean;
+}
+
+const notFound = (what: 'session' | 'attempt' | 'video') =>
+  new ProblemException(404, { code: `${what}_not_found`, detail: `${what[0]!.toUpperCase()}${what.slice(1)} not found` });
+
+/**
+ * Number of original words of the expected text: `revealedWordIdx` indexes these words
+ * (`displayWords`, owner decision 2026-12-10), not normalised tokens.
+ */
+const wordCount = (segment: { text: string; editedText: string | null }): number =>
+  displayWords(segment.editedText ?? segment.text).length;
+
+/** 422 when a sent revealed word index is not a word of the expected text. */
+function assertRevealedInRange(update: ProgressUpdate | undefined, count: number): void {
+  const bad = update?.revealedWordIdx?.find((i) => i >= count);
+  if (bad === undefined) return;
+  throw new ProblemException(422, {
+    code: 'revealed_word_out_of_range',
+    detail: `Revealed word index ${bad} is outside the sentence (${count} words)`,
+  });
+}
+
+/** Accuracy is stored as `real`; 4 decimals keep the stored and the returned value equal. */
+const round4 = (n: number): number => Math.round(n * 10_000) / 10_000;
+
+/**
+ * Practice sessions, sentence attempts and lesson position (research R11). Sessions and
+ * progress carry `user_id`; attempts belong to the user through their session, so every attempt
+ * query joins the session and filters by its `user_id` (Principle III).
+ */
+@Injectable()
+export class PracticeService {
+  constructor(
+    private readonly prisma: PrismaService,
+    @Inject(APP_CONFIG) private readonly config: AppConfig,
+  ) {}
+
+  /** The learner's ready video, or 404 / 409. */
+  private async readyVideo(userId: string, videoId: string): Promise<{ id: string }> {
+    const video = UUID.test(videoId)
+      ? await userScoped(this.prisma.video, userId).findFirst({ where: { id: videoId }, select: { id: true, status: true } })
+      : null;
+    if (!video) throw notFound('video');
+    if (video.status !== 'ready') {
+      throw new ProblemException(409, { code: 'video_not_ready', detail: 'This video is not ready for practice yet' });
+    }
+    return { id: video.id };
+  }
+
+  async startSession(userId: string, videoId: string): Promise<{ id: string }> {
+    const video = await this.readyVideo(userId, videoId);
+    const session = await userScoped(this.prisma.practiceSession, userId).create({
+      data: { id: uuidv7(), videoId: video.id },
+      select: { id: true },
+    });
+    return { id: session.id };
+  }
+
+  /** Sets `ended_at` once; ending an ended session again changes nothing. */
+  async endSession(userId: string, sessionId: string): Promise<void> {
+    if (!UUID.test(sessionId)) throw notFound('session');
+    const sessions = userScoped(this.prisma.practiceSession, userId);
+    const { count } = await sessions.updateMany({ where: { id: sessionId, endedAt: null }, data: { endedAt: new Date() } });
+    if (count === 0 && (await sessions.count({ where: { id: sessionId } })) === 0) throw notFound('session');
+  }
+
+  /**
+   * Returns the in-progress attempt of the sentence if there is one (resume, FR-032b), from any
+   * session of the learner; otherwise creates a new one (first try or redo, FR-032a). The segment
+   * row is locked so parallel calls create at most one in-progress attempt per pass.
+   * Only an attempt of the current pass is resumed: one left in progress before the last
+   * "restart lesson" stays as it is and a new attempt is created (FR-032a).
+   */
+  async startAttempt(
+    userId: string,
+    sessionId: string,
+    segmentId: string,
+  ): Promise<{ attempt: SegmentAttempt; created: boolean }> {
+    const session = await userScoped(this.prisma.practiceSession, userId).findFirst({ where: { id: sessionId } });
+    if (!session) throw notFound('session');
+    if (session.endedAt) {
+      throw new ProblemException(409, { code: 'session_ended', detail: 'This practice session has ended; start a new one' });
+    }
+    return this.prisma.$transaction(async (tx) => {
+      const locked = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT id::text FROM segments WHERE id = ${segmentId}::uuid AND video_id = ${session.videoId}::uuid FOR UPDATE`;
+      if (locked.length === 0) {
+        throw new ProblemException(422, {
+          code: 'segment_not_in_lesson',
+          detail: 'The sentence does not belong to the video of this session',
+        });
+      }
+      const progress = await tx.lessonProgress.findUnique({
+        where: { userId_videoId: { userId: requireUserId(userId), videoId: session.videoId } },
+        select: { passStartedAt: true },
+      });
+      const passStartedAt = progress?.passStartedAt ?? null;
+      const open = await tx.segmentAttempt.findFirst({
+        where: {
+          segmentId,
+          status: 'in_progress',
+          session: { userId: requireUserId(userId) },
+          ...(passStartedAt ? { startedAt: { gte: passStartedAt } } : {}),
+        },
+        orderBy: [{ startedAt: 'desc' }, { id: 'desc' }],
+      });
+      if (open) return { attempt: open, created: false };
+      // Same clock as `pass_started_at` (restartLesson), so pass membership is a plain comparison.
+      const attempt = await tx.segmentAttempt.create({ data: { id: uuidv7(), sessionId, segmentId, startedAt: new Date() } });
+      return { attempt, created: true };
+    });
+  }
+
+  /** Locks the learner's attempt row (FOR UPDATE) and returns it, or throws 404. */
+  private async lockAttempt(tx: Prisma.TransactionClient, userId: string, attemptId: string): Promise<SegmentAttempt> {
+    if (!UUID.test(attemptId)) throw notFound('attempt');
+    const rows = await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT a.id::text FROM segment_attempts a JOIN practice_sessions s ON s.id = a.session_id
+      WHERE a.id = ${attemptId}::uuid AND s.user_id = ${requireUserId(userId)}::uuid
+      FOR UPDATE OF a`;
+    if (rows.length === 0) throw notFound('attempt');
+    return tx.segmentAttempt.findUniqueOrThrow({ where: { id: attemptId } });
+  }
+
+  private static stored(a: SegmentAttempt): StoredProgress {
+    return {
+      replaysFull: a.replaysFull,
+      replaysPartial: a.replaysPartial,
+      partialRanges: a.partialRanges as unknown as TimeRange[],
+      submits: a.submits,
+      hintLevel: a.hintLevel,
+      revealedWordIdx: a.revealedWordIdx,
+      hintsUsed: a.hintsUsed as unknown as HintUse[],
+      timeSpentMs: a.timeSpentMs,
+    };
+  }
+
+  private static progressData(p: StoredProgress): Prisma.SegmentAttemptUpdateInput {
+    return {
+      ...p,
+      partialRanges: p.partialRanges as unknown as Prisma.InputJsonValue,
+      hintsUsed: p.hintsUsed as unknown as Prisma.InputJsonValue,
+    };
+  }
+
+  /** Debounced progress save. 409 when the attempt is already finished. */
+  async saveProgress(userId: string, attemptId: string, update: ProgressUpdate): Promise<void> {
+    await this.prisma.$transaction(async (tx) => {
+      const attempt = await this.lockAttempt(tx, userId, attemptId);
+      if (attempt.status !== 'in_progress') throw attemptFinished();
+      const segment = await tx.segment.findUniqueOrThrow({
+        where: { id: attempt.segmentId },
+        select: { text: true, editedText: true },
+      });
+      const count = wordCount(segment);
+      assertRevealedInRange(update, count);
+      const merged = mergeProgress(PracticeService.stored(attempt), update, count);
+      await tx.segmentAttempt.update({ where: { id: attempt.id }, data: PracticeService.progressData(merged) });
+    });
+  }
+
+  /**
+   * Ends an attempt with `outcome` and computes its score and first-check accuracy with
+   * `@dictation/grading` against `coalesce(edited_text, text)` and the learner's effective
+   * config. A repeated call with the same outcome (client retry) returns the stored result.
+   */
+  async finish(userId: string, attemptId: string, input: FinishInput): Promise<AttemptResultDto> {
+    return this.prisma.$transaction(async (tx) => {
+      const attempt = await this.lockAttempt(tx, userId, attemptId);
+      const segment = await tx.segment.findUniqueOrThrow({
+        where: { id: attempt.segmentId },
+        select: { text: true, editedText: true, videoId: true },
+      });
+
+      if (attempt.status !== 'in_progress') {
+        if (attempt.status !== input.outcome) throw attemptFinished();
+        return {
+          score: attempt.score ?? 0,
+          firstSubmitAccuracy: attempt.firstSubmitAccuracy === null ? null : round4(attempt.firstSubmitAccuracy),
+          lessonCompleted: await this.lessonCompleted(tx, userId, segment.videoId),
+        };
+      }
+
+      const user = await tx.user.findUniqueOrThrow({ where: { id: requireUserId(userId) }, select: { settings: true } });
+      const config = effectiveLearnerConfig(user.settings, this.config.defaults);
+      const count = wordCount(segment);
+      assertRevealedInRange(input.finalProgress, count);
+      const progress = mergeProgress(PracticeService.stored(attempt), input.finalProgress ?? {}, count);
+      // Partial (time-range) replays are not counted in the score (H-01, H-11).
+      const score = sentenceScore(
+        { outcome: input.outcome, replays: progress.replaysFull, revealedWords: progress.revealedWordIdx.length },
+        config,
+      );
+      const firstSubmitAccuracy =
+        typeof input.firstSubmitText === 'string'
+          ? round4(
+              checkAnswer({
+                expected: segment.editedText ?? segment.text,
+                typed: input.firstSubmitText,
+                hintLevel: 0,
+                revealedWordIdx: [],
+                config,
+              }).accuracy,
+            )
+          : null;
+
+      await tx.segmentAttempt.update({
+        where: { id: attempt.id },
+        data: {
+          ...PracticeService.progressData(progress),
+          status: input.outcome,
+          score,
+          firstSubmitAccuracy,
+          endedAt: new Date(),
+        },
+      });
+      return { score, firstSubmitAccuracy, lessonCompleted: await this.lessonCompleted(tx, userId, segment.videoId) };
+    });
+  }
+
+  /**
+   * True when, in the current pass (attempts started at or after `pass_started_at`; all when it
+   * is null), the latest attempt of every sentence of the lesson is finished (completed, skipped
+   * or revealed) — FR-072. Recording the first completion (`lesson_completions`) is US7.
+   */
+  private async lessonCompleted(tx: Prisma.TransactionClient, userId: string, videoId: string): Promise<boolean> {
+    const uid = requireUserId(userId);
+    const rows = await tx.$queryRaw<Array<{ done: boolean | null }>>`
+      SELECT bool_and(latest.status IS NOT NULL AND latest.status <> 'in_progress') AS done
+      FROM segments g
+      LEFT JOIN lesson_progress p ON p.user_id = ${uid}::uuid AND p.video_id = g.video_id
+      LEFT JOIN LATERAL (
+        SELECT a.status FROM segment_attempts a JOIN practice_sessions s ON s.id = a.session_id
+        WHERE a.segment_id = g.id AND s.user_id = ${uid}::uuid
+          AND (p.pass_started_at IS NULL OR a.started_at >= p.pass_started_at)
+        ORDER BY a.started_at DESC, a.id DESC LIMIT 1
+      ) latest ON true
+      WHERE g.video_id = ${videoId}::uuid`;
+    return rows[0]?.done === true;
+  }
+
+  /**
+   * Restart lesson (FR-032a, US2 scenario 10): starts a new pass at sentence 0. No attempt is
+   * changed or deleted; the lesson view, scores and completion then use only attempts started at
+   * or after `pass_started_at`.
+   */
+  async restartLesson(userId: string, videoId: string): Promise<void> {
+    const video = await this.readyVideo(userId, videoId);
+    const id = requireUserId(userId);
+    const passStartedAt = new Date();
+    await this.prisma.lessonProgress.upsert({
+      where: { userId_videoId: { userId: id, videoId: video.id } },
+      create: { userId: id, videoId: video.id, currentSegmentIdx: 0, passStartedAt },
+      update: { currentSegmentIdx: 0, passStartedAt },
+    });
+  }
+
+  /** Saves the current sentence (F-18). Last write wins across devices (FR-032). */
+  async saveLessonProgress(userId: string, videoId: string, currentSegmentIdx: number): Promise<void> {
+    const id = requireUserId(userId);
+    const video = UUID.test(videoId)
+      ? await userScoped(this.prisma.video, id).findFirst({ where: { id: videoId }, select: { id: true } })
+      : null;
+    if (!video) throw notFound('video');
+    const exists = await this.prisma.segment.count({ where: { videoId: video.id, idx: currentSegmentIdx } });
+    if (exists === 0) {
+      throw new ProblemException(422, { code: 'segment_idx_out_of_range', detail: 'The lesson has no sentence with this index' });
+    }
+    await this.prisma.lessonProgress.upsert({
+      where: { userId_videoId: { userId: id, videoId: video.id } },
+      create: { userId: id, videoId: video.id, currentSegmentIdx },
+      update: { currentSegmentIdx },
+    });
+  }
+}
+
+function attemptFinished(): ProblemException {
+  return new ProblemException(409, { code: 'attempt_finished', detail: 'This attempt is already finished' });
+}

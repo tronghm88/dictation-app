@@ -3,6 +3,8 @@ import type { RouteObject } from 'react-router';
 import { LoginPage } from '../features/settings/LoginPage';
 import { SettingsLayout } from '../features/settings/SettingsLayout';
 import { WorkersPage } from '../features/settings/WorkersPage';
+import { LessonPage } from '../features/lesson/LessonPage';
+import { VideoListPage } from '../features/videos/VideoListPage';
 import { RequireAuth } from './auth/RequireAuth';
 import { AppLayout } from './layout/AppLayout';
 import { NotFoundPage, PlaceholderPage } from './pages/PlaceholderPage';
@@ -18,7 +20,8 @@ export const routes: RouteObject[] = [
         element: <AppLayout />,
         children: [
           { index: true, element: <Navigate to="/videos" replace /> },
-          { path: 'videos', element: <PlaceholderPage title="Video" /> },
+          { path: 'videos', element: <VideoListPage /> },
+          { path: 'videos/:videoId', element: <LessonPage /> },
           { path: 'notebook', element: <PlaceholderPage title="Sổ từ vựng" /> },
           { path: 'flashcards', element: <PlaceholderPage title="Thẻ ghi nhớ" /> },
           { path: 'stats', element: <PlaceholderPage title="Thống kê" /> },

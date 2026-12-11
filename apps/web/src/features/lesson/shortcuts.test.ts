@@ -1,0 +1,84 @@
+import { describe, expect, it } from 'vitest';
+import { SHORTCUTS, shortcutFor, targetKind } from './shortcuts';
+import type { KeyLike } from './shortcuts';
+
+const key = (over: Partial<KeyLike>): KeyLike => ({
+  key: '',
+  code: '',
+  shiftKey: false,
+  altKey: false,
+  ctrlKey: false,
+  metaKey: false,
+  isComposing: false,
+  ...over,
+});
+
+describe('shortcutFor (FR-025, FR-045, T077)', () => {
+  it('Tab replays and Shift+Tab replays slowly, only inside the answer box', () => {
+    expect(shortcutFor(key({ key: 'Tab', code: 'Tab' }), 'answer')).toBe('replay');
+    expect(shortcutFor(key({ key: 'Tab', code: 'Tab', shiftKey: true }), 'answer')).toBe('replaySlow');
+    // Outside the answer box Tab keeps moving the focus (no keyboard trap).
+    expect(shortcutFor(key({ key: 'Tab', code: 'Tab' }), 'control')).toBeNull();
+    expect(shortcutFor(key({ key: 'Tab', code: 'Tab' }), 'neutral')).toBeNull();
+  });
+
+  it('Enter checks; Shift+Enter is a new line', () => {
+    expect(shortcutFor(key({ key: 'Enter', code: 'Enter' }), 'answer')).toBe('check');
+    expect(shortcutFor(key({ key: 'Enter', code: 'Enter' }), 'neutral')).toBe('check');
+    expect(shortcutFor(key({ key: 'Enter', code: 'Enter', shiftKey: true }), 'answer')).toBeNull();
+    // Buttons and other fields keep their own Enter behaviour.
+    expect(shortcutFor(key({ key: 'Enter', code: 'Enter' }), 'control')).toBeNull();
+    expect(shortcutFor(key({ key: 'Enter', code: 'Enter' }), 'text')).toBeNull();
+  });
+
+  it('Alt+R replays the range; Alt+↑ / Alt+↓ go to the previous / next sentence', () => {
+    // `code` is used because Option+R types "®" on macOS.
+    expect(shortcutFor(key({ key: '®', code: 'KeyR', altKey: true }), 'answer')).toBe('replayRange');
+    expect(shortcutFor(key({ key: 'ArrowUp', code: 'ArrowUp', altKey: true }), 'control')).toBe('previous');
+    expect(shortcutFor(key({ key: 'ArrowDown', code: 'ArrowDown', altKey: true }), 'neutral')).toBe('next');
+    expect(shortcutFor(key({ key: 'r', code: 'KeyR', altKey: true }), 'text')).toBeNull();
+  });
+
+  it('Escape leaves the answer box', () => {
+    expect(shortcutFor(key({ key: 'Escape', code: 'Escape' }), 'answer')).toBe('leaveAnswer');
+    expect(shortcutFor(key({ key: 'Escape', code: 'Escape' }), 'neutral')).toBeNull();
+  });
+
+  it('ignores keys while an input method is composing and keys with Ctrl/Meta', () => {
+    expect(shortcutFor(key({ key: 'Enter', code: 'Enter', isComposing: true }), 'answer')).toBeNull();
+    expect(shortcutFor(key({ key: 'Tab', code: 'Tab', ctrlKey: true }), 'answer')).toBeNull();
+    expect(shortcutFor(key({ key: 'Enter', code: 'Enter', metaKey: true }), 'answer')).toBeNull();
+  });
+});
+
+describe('targetKind', () => {
+  it('classifies the focused element', () => {
+    const answer = document.createElement('textarea');
+    answer.dataset.dictationAnswer = 'true';
+    expect(targetKind(answer)).toBe('answer');
+    expect(targetKind(document.createElement('textarea'))).toBe('text');
+    expect(targetKind(document.createElement('input'))).toBe('text');
+    expect(targetKind(document.createElement('select'))).toBe('text');
+    expect(targetKind(document.createElement('button'))).toBe('control');
+    const slider = document.createElement('div');
+    slider.setAttribute('role', 'slider');
+    expect(targetKind(slider)).toBe('control');
+    expect(targetKind(document.body)).toBe('neutral');
+    expect(targetKind(null)).toBe('neutral');
+  });
+});
+
+describe('SHORTCUTS help list', () => {
+  it('lists every action with its keys in Vietnamese', () => {
+    expect(SHORTCUTS.map((s) => [s.label, s.keys])).toEqual([
+      ['Nghe lại câu (tốc độ chính)', 'Tab'],
+      ['Nghe ở tốc độ phụ', 'Shift+Tab'],
+      ['Nghe đoạn đã chọn', 'Alt+R'],
+      ['Kiểm tra / Tiếp theo', 'Enter'],
+      ['Xuống dòng', 'Shift+Enter'],
+      ['Câu trước', 'Alt+↑'],
+      ['Câu sau', 'Alt+↓'],
+      ['Rời ô nhập (Tab dùng bình thường)', 'Esc'],
+    ]);
+  });
+});

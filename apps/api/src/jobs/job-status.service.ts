@@ -1,0 +1,36 @@
+import { Injectable } from '@nestjs/common';
+import type { JobStatus, JobType, Prisma, VideoStatus } from '@prisma/client';
+import { userScoped } from '../common/db/user-scoped';
+
+/** The job fields that decide the video's status (data-model.md §2). */
+export interface JobState {
+  userId: string;
+  type: JobType;
+  refId: string;
+  status: JobStatus;
+  error: string | null;
+}
+
+const VIDEO_STATUS: Record<JobStatus, VideoStatus> = {
+  queued: 'queued',
+  processing: 'processing',
+  done: 'ready',
+  failed: 'failed',
+};
+
+/**
+ * Keeps `videos.status` and `videos.last_error` in step with the video's transcribe job (F-03,
+ * NFR-10). Call it inside the same transaction as every job transition.
+ * `last_error` keeps the latest job error while the job is retried or failed; it is cleared
+ * when the video becomes ready.
+ */
+@Injectable()
+export class JobStatusService {
+  async syncVideo(tx: Prisma.TransactionClient, job: JobState): Promise<void> {
+    if (job.type !== 'transcribe') return;
+    await userScoped(tx.video, job.userId).updateMany({
+      where: { id: job.refId },
+      data: { status: VIDEO_STATUS[job.status], lastError: job.status === 'done' ? null : job.error },
+    });
+  }
+}

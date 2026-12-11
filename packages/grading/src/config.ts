@@ -6,13 +6,19 @@ export interface GradingConfig {
     replaysPerLevel: [number, number, number, number];
   };
   score: { replayPenalty: number; revealPenalty: number; min: number };
-  nearMiss: { shortWordMaxLen: number; shortMaxDistance: number; longMaxDistance: number };
+  nearMiss: {
+    /** Shorter expected words are never near-misses: "in" for "on" is another word, not a typo. */
+    minWordLen: number;
+    shortWordMaxLen: number;
+    shortMaxDistance: number;
+    longMaxDistance: number;
+  };
 }
 
 export const defaultGradingConfig: GradingConfig = Object.freeze({
   hint: { replaysPerLevel: [5, 3, 3, 3] },
   score: { replayPenalty: 3, revealPenalty: 10, min: 10 },
-  nearMiss: { shortWordMaxLen: 5, shortMaxDistance: 1, longMaxDistance: 2 },
+  nearMiss: { minWordLen: 3, shortWordMaxLen: 5, shortMaxDistance: 1, longMaxDistance: 2 },
 }) as GradingConfig;
 
 export type DeepPartial<T> = { [K in keyof T]?: T[K] extends readonly unknown[] ? T[K] : DeepPartial<T[K]> };

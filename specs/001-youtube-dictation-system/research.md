@@ -180,8 +180,10 @@ it depends on library versions or hardware behaviour that this plan cannot confi
 
 ## R10. Grading algorithms in `packages/grading` — Chosen
 
-- **Normalisation (F-11)**: lowercase; strip punctuation except in-word apostrophes; expand
-  contractions from a fixed table (`I'm → I am`, `won't → will not`, …); numbers to words
+- **Normalisation (F-11)**: lowercase; strip punctuation except in-word apostrophes (curly
+  apostrophes become `'`); contractions are **kept as one token** (`I'm` ≠ `I am`; owner decision
+  2026-12-10 — hearing a contraction is part of the practice; this replaces the earlier
+  expansion table); numbers to words
   with an in-house converter (0–999 999, ordinals, simple decimals) — no dependency, test-first;
   British→American spelling from a bundled word list (**Verify** licence of the list chosen).
 - **Diff (F-12, H-05)**: token-level alignment that maximises in-order matches (LCS), with
@@ -323,9 +325,18 @@ as JSON; the backend renders the text (spec Clarifications, FR-066a–c).
 
 ## R13. Hosting, security and operations — Fixed (NFR-03, NFR-11) + Chosen details
 
-- **Decision**: one VPS, Docker Compose with `caddy` (reverse proxy, automatic HTTPS), `api`,
-  `web`, `postgres` (internal network only, no published port), `backup` (daily `pg_dump`,
-  upload to off-VPS storage with retention 14 daily + 8 weekly copies). Secrets from
+- **Decision** (updated 2026-12-07, owner decision): one VPS. The owner's **existing host nginx**
+  is the only entry point: Cloudflare (SSL mode Full (strict)) → nginx with a **Cloudflare Origin
+  Certificate** → containers. nginx serves one domain and routes `/api/` to `api` and `/` to
+  `web` (same origin, so the `SameSite=Strict` refresh cookie works and no CORS is needed); it
+  restores the client IP from `CF-Connecting-IP` (`real_ip` module limited to Cloudflare ranges)
+  and adds the security headers. Docker Compose runs `api` and `web` with ports published on
+  `127.0.0.1` only, `postgres` (internal network only, no published port) and `backup` (daily
+  `pg_dump`, upload to off-VPS storage with retention 14 daily + 8 weekly copies). The api sets
+  Express `trust proxy` from `TRUST_PROXY` (`loopback` on the VPS; refused value `true`), so the
+  login rate limit counts per real client IP. The web image serves static files with `nginx:alpine`.
+  *Previous decision: a `caddy` container with automatic HTTPS; dropped because nginx and the
+  Cloudflare certificate already exist on the VPS, and two proxies would add work without benefit.* Secrets from
   environment files on the server, never in the repo. Ingest routes: JSON Schema validation,
   body limit (default 5 MB), rate limit per device token.
   Worker: launchd agent with `RunAtLoad` and `StartInterval=3600`, logs to a daily file.
@@ -337,7 +348,7 @@ as JSON; the backend renders the text (spec Clarifications, FR-066a–c).
 
 - **Decision**:
   - `packages/grading`: Vitest unit tests written first; every PRD §4 acceptance criterion that
-    is pure logic is a named test (for example `"I'm twenty" matches "I am 20"`).
+    is pure logic is a named test (for example `"I'm twenty" matches "I'm 20"` but not `"I am 20"`).
   - `apps/api`: Jest (NestJS default) unit tests + integration tests against a real Postgres
     started by Testcontainers; contract tests validate responses against the OpenAPI document
     and ingest payloads against the JSON Schemas.

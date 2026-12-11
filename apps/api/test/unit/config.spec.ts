@@ -15,7 +15,8 @@ describe('loadConfig', () => {
     });
     expect(c.webPublicUrl).toBe('http://localhost:5173');
     expect(c.ai).toMatchObject({ enabled: false, timeoutMs: 60000, maxOutputTokens: 4000 });
-    expect(c.defaults.jobs).toEqual({ stuckAfterH: 2, maxAttempts: 3 });
+    expect(c.defaults.jobs).toEqual({ stuckAfterH: 2, maxAttempts: 3, reaperIntervalMin: 10 });
+    expect(c.ingestRateLimit).toEqual({ max: 60, windowS: 60 });
     expect(c.defaults.worker.dailyVideoLimit).toBe(1);
     expect(c.defaults).toEqual(SERVER_DEFAULTS);
   });
@@ -50,7 +51,36 @@ describe('loadConfig', () => {
     expect(c.ai).toMatchObject({ enabled: true, provider: 'anthropic', model: 'm' });
   });
 
+  it('reads the ingest rate limit per device from the environment', () => {
+    const c = loadConfig({ ...base, INGEST_RATE_LIMIT_MAX: '10', INGEST_RATE_LIMIT_WINDOW_S: '30' });
+    expect(c.ingestRateLimit).toEqual({ max: 10, windowS: 30 });
+    expect(() => loadConfig({ ...base, INGEST_RATE_LIMIT_MAX: '0' })).toThrow(/INGEST_RATE_LIMIT_MAX/);
+  });
+
   it('rejects invalid numbers and booleans by name', () => {
     expect(() => loadConfig({ ...base, PORT: 'abc', COOKIE_SECURE: 'maybe' })).toThrow(/PORT.*COOKIE_SECURE/);
+  });
+
+  describe('TRUST_PROXY (reverse proxy in front of the api)', () => {
+    it('is off by default (local development has no proxy)', () => {
+      expect(loadConfig(base).trustProxy).toBe(false);
+      expect(loadConfig({ ...base, TRUST_PROXY: 'false' }).trustProxy).toBe(false);
+    });
+
+    it('accepts named ranges, IPs, CIDRs and hop counts', () => {
+      expect(loadConfig({ ...base, TRUST_PROXY: 'loopback' }).trustProxy).toBe('loopback');
+      expect(loadConfig({ ...base, TRUST_PROXY: ' 127.0.0.1, 172.18.0.0/16 ' }).trustProxy).toBe(
+        '127.0.0.1,172.18.0.0/16',
+      );
+      expect(loadConfig({ ...base, TRUST_PROXY: 'loopback,uniquelocal' }).trustProxy).toBe('loopback,uniquelocal');
+      expect(loadConfig({ ...base, TRUST_PROXY: '1' }).trustProxy).toBe(1);
+    });
+
+    it('refuses "true" (trust every proxy lets clients fake their IP) and junk values', () => {
+      expect(() => loadConfig({ ...base, TRUST_PROXY: 'true' })).toThrow(/TRUST_PROXY/);
+      expect(() => loadConfig({ ...base, TRUST_PROXY: '*' })).toThrow(/TRUST_PROXY/);
+      expect(() => loadConfig({ ...base, TRUST_PROXY: 'nginx.local' })).toThrow(/TRUST_PROXY/);
+      expect(() => loadConfig({ ...base, TRUST_PROXY: '0' })).toThrow(/TRUST_PROXY/);
+    });
   });
 });

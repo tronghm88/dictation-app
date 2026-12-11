@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Dictation home worker: LaunchAgent (research R13, PRD §7 "Lịch chạy và chịu lỗi").
+  Runs `worker run-once` at login and then every hour. Each run checks the daily limit N,
+  so most runs exit at once.
+
+  Template: replace __WORKER_DIR__ (absolute path of apps/worker) and __HOME__ (your home
+  folder) before installing. launchd does not expand "~" or "$HOME". See apps/worker/README.md.
+
+  No secrets here: the device token is in the macOS Keychain, the api URL and other
+  settings are in ~/Library/Application Support/dictation-worker/config.json.
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.dictation.worker</string>
+
+  <key>ProgramArguments</key>
+  <array>
+    <string>__WORKER_DIR__/.venv/bin/worker</string>
+    <string>run-once</string>
+  </array>
+
+  <key>WorkingDirectory</key>
+  <string>__WORKER_DIR__</string>
+
+  <key>EnvironmentVariables</key>
+  <dict>
+    <!-- yt-dlp, ffmpeg and deno come from Homebrew -->
+    <key>PATH</key>
+    <string>/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+  </dict>
+
+  <key>RunAtLoad</key>
+  <true/>
+
+  <key>StartInterval</key>
+  <integer>3600</integer>
+
+  <!-- Only output that escapes the app logger (for example a crash at start-up) lands here.
+       The worker's own log is one file per day in the same folder: worker-YYYY-MM-DD.log -->
+  <key>StandardOutPath</key>
+  <string>__HOME__/Library/Logs/dictation-worker/launchd.out.log</string>
+  <key>StandardErrorPath</key>
+  <string>__HOME__/Library/Logs/dictation-worker/launchd.err.log</string>
+</dict>
+</plist>

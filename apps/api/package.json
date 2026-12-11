@@ -4,6 +4,7 @@
   "private": true,
   "description": "NestJS modular monolith (learner API + ingest API).",
   "scripts": {
+    "prebuild": "npm --prefix ../.. run build -w @dictation/grading",
     "build": "nest build",
     "dev": "nest start --watch",
     "start": "node dist/main.js",
