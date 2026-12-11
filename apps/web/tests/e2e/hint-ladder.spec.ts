@@ -266,3 +266,62 @@ test('wrong and extra typed words are shown struck through in red @fast-20261211
   await expect(slot(page, 2)).toHaveText('cats');
   await context.close();
 });
+
+test('the legend is a tooltip of "(!)" and a wrong word sits on its placeholder @fast-20261211-160449', async ({
+  browser,
+}) => {
+  const backend = new FakeBackend([seg(1, 1, 4, 'I like cats very much.', 'Tôi rất thích mèo.')]);
+  const context = await browser.newContext({ ...devices['Desktop Chrome'] });
+  await prepare(context, backend);
+  const page = await context.newPage();
+  await page.goto(lessonUrl);
+  await page.getByRole('button', { name: 'Nghe lại câu' }).click();
+  await replayTo(page, 5);
+  await answerBox(page).fill('i like dogs');
+  await answerBox(page).press('Enter');
+  await expect(slot(page, 2)).toHaveAttribute('data-slot', 'wrong');
+
+  // The legend is hidden until the "(!)" button is hovered or focused.
+  const info = panel(page).getByRole('button', { name: 'Chú thích màu gợi ý' });
+  const tip = page.getByRole('tooltip');
+  await expect(info).toBeVisible();
+  await expect(tip).toBeHidden();
+  await info.hover();
+  await expect(tip).toBeVisible();
+  await expect(tip).toContainText('đỏ gạch ngang từ gõ sai');
+  await page.locator('main').screenshot({
+    path: '../../specs/fast/20261211-160449-hint-legend-tooltip-and-underline/hint-legend-tooltip.png',
+  });
+  await page.mouse.move(0, 0);
+  await expect(tip).toBeHidden();
+  await info.focus();
+  await expect(tip).toBeVisible();
+  await answerBox(page).focus();
+  await expect(tip).toBeHidden();
+
+  // The struck word and its placeholder share one line, on the line of the empty slots' placeholders.
+  const box = async (sel: string) => {
+    const b = await panel(page).locator(sel).first().boundingBox();
+    if (!b) throw new Error(`no box for ${sel}`);
+    return b;
+  };
+  const typed = await box('[data-slot-index="2"] [data-wrong-typed]');
+  const under = await box('[data-slot-index="2"] [data-placeholder]');
+  const empty = await box('[data-slot-index="3"]');
+  expect(Math.abs(typed.y - under.y)).toBeLessThanOrEqual(1);
+  expect(Math.abs(under.y + under.height - (empty.y + empty.height))).toBeLessThanOrEqual(1);
+  await panel(page).screenshot({
+    path: '../../specs/fast/20261211-160449-hint-legend-tooltip-and-underline/hint-wrong-underline.png',
+  });
+
+  // Level 3: the first letter of the wrong slot is a small letter before it; empty slots keep "v___".
+  await replayTo(page, 11);
+  await answerBox(page).press('Enter');
+  await expect(slot(page, 2).locator('[data-first-letter]')).toHaveText('c');
+  await expect(slot(page, 2).locator('[data-placeholder]')).toHaveText('____');
+  await expect(slot(page, 3)).toHaveText('v___');
+  await panel(page).screenshot({
+    path: '../../specs/fast/20261211-160449-hint-legend-tooltip-and-underline/hint-wrong-level3.png',
+  });
+  await context.close();
+});

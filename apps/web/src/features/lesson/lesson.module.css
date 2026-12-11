@@ -684,15 +684,29 @@
   color: var(--color-muted);
 }
 
-/* A wrong word (#20261211-090000): the learner's word struck through in red, the placeholder under it. */
-.slotWrong,
-.slotReveal.slotWrong {
-  display: inline-flex;
-  flex-direction: column;
-  align-items: flex-start;
-  /* An inline-flex column sits on the baseline of its first line: the typed word lines up with the text. */
+/* A wrong word (#20261211-090000): the learner's word struck through in red, drawn on its
+   placeholder in one grid cell. Both share the text baseline, so the dashes sit just under the
+   letters, on the line of the other placeholders (#20261211-160449). */
+.slotWrong {
+  white-space: nowrap;
+}
+
+.wrongCell {
+  display: inline-grid;
   vertical-align: baseline;
-  line-height: 1.25;
+}
+
+.wrongCell > * {
+  grid-area: 1 / 1;
+}
+
+/* The first letter of a wrong slot (level ≥ 3), small, before the cell (#20261211-160449). */
+.firstLetter {
+  font-size: 0.7em;
+  vertical-align: super;
+  line-height: 0;
+  color: var(--color-muted);
+  font-weight: 600;
 }
 
 .wrongTyped {
@@ -736,13 +750,56 @@
     center / contain no-repeat;
 }
 
-.legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 14px;
-  margin: 8px 0 0;
-  font-size: 0.75rem;
+/* "(!)" next to "Gợi ý": its legend shows as a tooltip on hover or focus (#20261211-160449). */
+.legendWrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.legendButton {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  padding: 0;
+  border: 1.5px solid var(--color-muted);
+  border-radius: 50%;
+  background: none;
   color: var(--color-muted);
+  font-family: inherit;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  line-height: 1;
+  cursor: help;
+}
+
+.legendButton:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.legend {
+  display: none;
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 10;
+  width: max-content;
+  max-width: min(360px, 80vw);
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 12px;
+  border: 1px solid var(--color-line);
+  border-radius: 8px;
+  background: var(--color-panel);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 12%);
+  font-size: 0.75rem;
+  font-weight: 400;
+  color: var(--color-muted);
+}
+
+.legendWrap:hover .legend,
+.legendWrap:focus-within .legend {
+  display: flex;
 }
 
 .legend i {
