@@ -1,5 +1,3 @@
 {
-  "feature_directory": "specs/fast/20261211-165505-sentence-boundary-timing",
-  "branch": "fast/20261211-165505-sentence-boundary-timing",
-  "kind": "fast"
+  "feature_directory": "specs/002-audio-file-dictation"
 }

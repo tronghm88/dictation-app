@@ -1,20 +1,33 @@
 <!--
 Sync Impact Report
 ==================
-Version change: 1.0.0 → 2.0.0
-Bump rationale: MAJOR — Principle I is redefined. It no longer requires all AI work to run
-locally: lesson-data preparation stays local, and AI reports may use a configurable cloud AI
-provider with anonymised, aggregated input. Approved by the project owner on 2026-12-05.
+Version change: 2.0.0 → 3.0.0
+Bump rationale: MAJOR — Principle I, Principle V's baseline, Principle VI's idempotency key and
+the "Playback" constraint are redefined so that lessons can also be built from the owner's own
+audio files (feature 002-audio-file-dictation). The owner's own audio files MAY now be stored in
+one private object store outside the VPS and played in the app. All rules for audio downloaded
+from YouTube stay as they were. Approved by the project owner on 2026-12-12 (spec 002,
+clarification Q1: A, storage: a free-tier S3-compatible service such as Supabase Storage).
 
 Modified principles:
-  I. "Privacy and Local-Only AI" → "Privacy and Controlled AI Use"
-  II. Code Computes, AI Interprets — wording: report input is selected and computed by code
-      (no semantic change)
+  I. Privacy and Controlled AI Use — split into rules for YouTube audio (unchanged) and new
+     rules for the owner's own audio files (private object storage, owner-only access,
+     short-lived links, no AI processing by the storage provider)
+  V. Simplicity First — baseline now includes one private object store for owner audio files
+  VI. Resilient, Idempotent Pipeline — upsert key is (user_id, source identity): YouTube ID or
+      audio content fingerprint
+
+Modified constraints (Technology and Security Constraints):
+  Playback — YouTube lessons: YouTube IFrame Player only (unchanged). Audio-file lessons: the
+  app plays the owner's stored audio through short-lived links.
+  Added: Audio storage. Operations: audio backup rule. Performance: "video" → "lesson".
 
 Added sections: none
 Removed sections: none
 
 History:
+  2.0.0 (2026-12-05) — Principle I redefined: AI reports may use a configurable cloud AI
+  provider with anonymised, aggregated input; lesson-data preparation stays local.
   1.0.0 (2026-12-05) — first ratified version, derived from "PRD – YouTube Dictation App.md"
   (Draft v0.1). Principle IV (Test-First) is a TECHVIFY recommendation, confirmed by the
   project owner on 2026-12-05.
@@ -24,9 +37,15 @@ Templates:
   ✅ .specify/templates/spec-template.md   — no change needed
   ✅ .specify/templates/tasks-template.md  — no change needed
   ✅ .specify/templates/commands/*.md      — no principle names referenced
-  ✅ specs/001-youtube-dictation-system/{spec,plan,research,data-model}.md — updated for 2.0.0
-  ⚠ "PRD – YouTube Dictation App.md"       — still says "LLM local only" (§12, NFR-05, F-37);
-                                             owner to update
+  ✅ specs/002-audio-file-dictation/spec.md — already written for 3.0.0 (FR-005, FR-024..FR-024c)
+  ✅ specs/001-youtube-dictation-system/*  — still valid: it covers YouTube lessons only, whose
+                                             rules did not change. Its plan says "Postgres
+                                             (only store)" and "(user_id, youtube_id)"; these
+                                             stay true for YouTube lessons
+  ⚠ CLAUDE.md                              — points to the 001 plan; /speckit-plan for 002
+                                             should update it
+  ⚠ "PRD – YouTube Dictation App.md"       — still says "LLM local only" (§12, NFR-05, F-37)
+                                             and has no audio-file lessons; owner to update
   ⚠ README.md                              — does not exist yet
 
 Deferred TODOs: none
@@ -40,22 +59,31 @@ Deferred TODOs: none
 
 - Audio downloaded from YouTube MUST stay on the home worker machine and MUST be deleted
   after processing, including when processing fails.
-- Building lesson data from a video (transcription, word timing, sentence splitting,
-  vocabulary extraction, sentence translation) MUST run locally on the worker. Audio and full
-  transcripts MUST NOT be sent to any external AI service.
+- Audio files that the owner imports from their own folder ("owner audio") MAY be uploaded to
+  one private object store outside the VPS, so the owner can play them in the app. That store
+  MUST NOT be public. Owner audio MUST be playable only by the owning account, through links
+  that expire after a short time. The web client MUST NOT hold storage credentials.
+- The object store is used for storage only. Owner audio MUST NOT be sent to any service that
+  processes it with AI. Owner audio MUST be deleted from the store when its lesson is deleted.
+- Building lesson data from a video or from owner audio (transcription, word timing, sentence
+  splitting, vocabulary extraction, sentence translation) MUST run locally on the worker. Audio
+  and full transcripts MUST NOT be sent to any external AI service.
 - AI reports MAY use an external AI provider, chosen by configuration. Data sent to it MUST be
   limited to aggregated statistics and practice items selected by code (for example expected
   word / typed word pairs and their counts). It MUST NOT contain account data (email, name,
   user or device IDs), audio, or full transcripts.
 - The AI provider, model and API key MUST be configurable without code changes; the key MUST
-  come from the environment and MUST NOT be committed or logged.
+  come from the environment and MUST NOT be committed or logged. The same applies to the
+  object store's endpoint and credentials.
 - Transcripts and learning data MUST be visible only to the owning account. No sharing and
   no cross-user cache.
 - Secrets MUST NOT be committed. Configuration comes from environment variables.
 
 Rationale: personal-use scope and YouTube terms (PRD §10, R-01, R-02; NFR-04). Report input is
 anonymised practice data, which the owner accepted sending to a cloud provider (amendment
-2.0.0); lesson data stays local because it is built from downloaded audio.
+2.0.0); lesson data stays local because it is built from audio. Owner audio is the owner's own
+study material; the owner accepted keeping it in a private third-party store so it can be
+played on any computer (amendment 3.0.0). YouTube audio is never stored or played.
 
 ### II. Code Computes, AI Interprets
 
@@ -95,8 +123,8 @@ breaks the core product.
 ### V. Simplicity First
 
 - Use the simplest design that meets the requirement. The agreed baseline is: one NestJS
-  monolith, one Python worker, one PWA, Postgres as the only store, and the `jobs` table as
-  the queue.
+  monolith, one Python worker, one PWA, Postgres as the only database, one private object
+  store for owner audio files only, and the `jobs` table as the queue.
 - Adding a new runtime service, message broker, cache, vector store, or native mobile app
   MUST be justified in the plan's Complexity Tracking section with the simpler option that
   was rejected and why.
@@ -108,8 +136,9 @@ Rationale: AD-03, AD-04, AD-05; a single owner operates the whole system.
 
 - The worker MUST pull jobs from the API. It MUST NOT write to the database directly and
   MUST NOT need any inbound port.
-- Result writes MUST be idempotent (upsert by `(user_id, youtube_id)`); re-running a job
-  MUST NOT create duplicates.
+- Result writes MUST be idempotent (upsert by `(user_id, source identity)`, where the source
+  identity is the YouTube ID or the content fingerprint of an owner audio file); re-running a
+  job or an import MUST NOT create duplicates.
 - Stuck jobs MUST return to `queued` after a timeout and fail after a bounded number of
   attempts, with the error visible to the user.
 - Raw `words` and `pipeline_version` MUST be stored so segmentation can be re-run without
@@ -134,14 +163,21 @@ Rationale: many values in the PRD are marked "tạm, để test" (temporary, for
 - **AI reports**: generated by the backend through a provider-neutral interface; provider
   (for example Anthropic, OpenAI, Google Gemini), model and key are set by configuration.
   **Frontend**: one PWA for web and mobile.
-- **Playback**: YouTube IFrame Player API only. The app MUST NOT play downloaded media.
+- **Playback**: YouTube lessons play only through the YouTube IFrame Player API; the app MUST
+  NOT play audio downloaded from YouTube. Owner-audio lessons play the owner's stored audio in
+  the browser through short-lived links.
+- **Audio storage**: one private, S3-compatible object store for owner audio only (for example
+  a free-tier service such as Supabase Storage). Its space and download limits MUST be checked
+  in the plan of any feature that adds audio.
 - **Hosting**: one VPS with Docker Compose. Postgres listens only on the internal Compose
   network. Only ports 80, 443 and key-based SSH are open; HTTPS through a reverse proxy.
 - **Auth**: JWT for users; device flow and hashed, revocable tokens for workers.
 - **Time**: day boundaries for streaks are computed on the server in the user's time zone
   (default Asia/Ho_Chi_Minh).
 - **Operations**: daily `pg_dump` backup kept outside the VPS; worker logs to a daily file.
-- **Performance**: opening a lesson for a 10-minute video MUST take under 1 s on 4G;
+  Owner audio is not backed up separately: the owner keeps the original files, and an import
+  can be run again.
+- **Performance**: opening a lesson for a 10-minute video or audio file MUST take under 1 s on 4G;
   answer checking runs on the client and gives instant feedback (NFR-07).
 - **Scope**: English only. No payments, ads, or content sharing between users in phase A.
 
@@ -172,4 +208,4 @@ Rationale: many values in the PRD are marked "tạm, để test" (temporary, for
 - Code review MUST check compliance with these principles. `CLAUDE.md` and the current
   `plan.md` provide runtime development guidance.
 
-**Version**: 2.0.0 | **Ratified**: 2026-12-05 | **Last Amended**: 2026-12-05
+**Version**: 3.0.0 | **Ratified**: 2026-12-05 | **Last Amended**: 2026-12-12
