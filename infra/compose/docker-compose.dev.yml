@@ -7,7 +7,7 @@ services:
       POSTGRES_PASSWORD: dictation_dev_only
       POSTGRES_DB: dictation
     ports:
-      - "127.0.0.1:5432:5432"
+      - 5432:5432
     volumes:
       - pgdata-dev:/var/lib/postgresql/data
     healthcheck:
