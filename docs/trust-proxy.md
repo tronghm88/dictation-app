@@ -1,0 +1,62 @@
+# TRUST_PROXY: getting the real client IP
+
+The api limits sign-up (`SIGNUP_RATE_LIMIT_MAX` per `SIGNUP_RATE_LIMIT_WINDOW_S`) and login attempts
+per client IP address. If the api reads the wrong IP, many users share one counter and a few
+attempts block everyone. `TRUST_PROXY` tells the api which proxy it may believe when it reads the
+client IP from the `X-Forwarded-For` header.
+
+## Where it is set
+
+`TRUST_PROXY` is an environment variable of the api (the same env file as the other api
+settings). It is passed to Express `trust proxy` in `apps/api/src/app.setup.ts`. It is off when
+not set.
+
+## Which value to use
+
+| How the api is reached | Value |
+|---|---|
+| Local development, requests go straight to the api | not set (off) |
+| nginx on the same VPS forwards requests to the api | `loopback` |
+| A proxy on another machine | its IP or CIDR, for example `10.0.0.5` |
+| A chain of proxies | the number of hops, for example `2` |
+
+`true` is refused at start-up: with it, a client could write its own `X-Forwarded-For` and fake
+its IP to get around the rate limits.
+
+## Cloudflare in front of nginx (our VPS setup)
+
+The production path is Cloudflare → nginx → api (spec 001 plan, R13). With only
+`TRUST_PROXY=loopback`, the api trusts nginx but not Cloudflare, so the IP it sees is a
+**Cloudflare edge IP**, not the user's IP. All users then share a few counters.
+
+Fix it in nginx, and keep `TRUST_PROXY=loopback` for the api:
+
+```nginx
+# in http { } or server { }
+set_real_ip_from 173.245.48.0/20;   # repeat for every Cloudflare range, see links below
+real_ip_header CF-Connecting-IP;
+
+# in the location that forwards to the api
+proxy_set_header X-Forwarded-For $remote_addr;
+```
+
+After this, nginx's `$remote_addr` is the real client IP, and the api receives it.
+
+Get the current Cloudflare ranges when you configure nginx, because they can change:
+
+- https://www.cloudflare.com/ips-v4
+- https://www.cloudflare.com/ips-v6
+
+Only accept `CF-Connecting-IP` from Cloudflare ranges (that is what `set_real_ip_from` does). If
+the origin can be reached directly, a client could send that header itself.
+
+## How to check
+
+From two different networks (for example home Wi-Fi and a phone on mobile data), make 5 failed
+sign-up attempts from the first one. The 6th attempt from that network must get `429`, and the
+second network must still be able to sign up. If the second network is also blocked, the api is
+not seeing the real client IP.
+
+## Status
+
+The real nginx config on the VPS has not been reviewed against this note yet.
