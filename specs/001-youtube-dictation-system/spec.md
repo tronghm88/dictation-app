@@ -673,6 +673,8 @@ completed lesson, one with neither) and check the streak and heatmap.
 - Scope is phase A of the PRD: one learner (the project owner). The data model is ready for
   more learners, but phase B (closed beta) and phase C (public) are out of scope. [PRD §2]
 - The learner account is created by the owner during setup; there is no public sign-up page.
+  (Changed by spec 003-sign-up-user-admin: learners can ask for an account, which an
+  administrator approves.)
 - Out of scope (PRD §1): sharing transcripts between learners, payments, ads, languages other
   than English, speaking/shadowing, pronunciation scoring, native mobile apps.
 - Report language follows the learner's language setting (default Vietnamese; English also

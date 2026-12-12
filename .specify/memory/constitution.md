@@ -1,31 +1,34 @@
 <!--
 Sync Impact Report
 ==================
-Version change: 2.0.0 → 3.0.0
-Bump rationale: MAJOR — Principle I, Principle V's baseline, Principle VI's idempotency key and
-the "Playback" constraint are redefined so that lessons can also be built from the owner's own
-audio files (feature 002-audio-file-dictation). The owner's own audio files MAY now be stored in
-one private object store outside the VPS and played in the app. All rules for audio downloaded
-from YouTube stay as they were. Approved by the project owner on 2026-12-12 (spec 002,
-clarification Q1: A, storage: a free-tier S3-compatible service such as Supabase Storage).
+Version change: 3.0.0 → 4.0.0
+Bump rationale: MAJOR — Principle III is redefined so that more than one learner can use the app
+(feature 003-sign-up-user-admin): administrator accounts and system tables are added, and the
+operator may mark one worker as shared so it prepares lessons for every active learner. The
+phase-B legal gate is kept and made concrete: multi-user code may be built, but ships switched
+off until legal advice is obtained. Approved by the project owner on 2026-12-12 (/speckit-plan
+for spec 003: "Approve amendment", "Build, release locked").
 
 Modified principles:
-  I. Privacy and Controlled AI Use — split into rules for YouTube audio (unchanged) and new
-     rules for the owner's own audio files (private object storage, owner-only access,
-     short-lived links, no AI processing by the storage provider)
-  V. Simplicity First — baseline now includes one private object store for owner audio files
-  VI. Resilient, Idempotent Pipeline — upsert key is (user_id, source identity): YouTube ID or
-      audio content fingerprint
+  III. Per-User Isolation from Day One — "every business table" is now "every learner-data
+       table"; system tables (admin accounts, admin sessions, audit events) are allowed without
+       `user_id` and MUST NOT hold learning content. A worker still has its own device token and
+       belongs to one account; the operator MAY mark it as shared. A shared worker claims jobs
+       of any active account, writes results only to the job's account, and gets no account data.
+       Rationale updated: phase B is starting.
 
-Modified constraints (Technology and Security Constraints):
-  Playback — YouTube lessons: YouTube IFrame Player only (unchanged). Audio-file lessons: the
-  app plays the owner's stored audio through short-lived links.
-  Added: Audio storage. Operations: audio backup rule. Performance: "video" → "lesson".
+Modified constraints and workflow:
+  Auth — learners: JWT (unchanged); administrators: separate accounts with server-side sessions.
+  Scope — "No payments, ads, or content sharing between users" now applies to every phase.
+  Workflow gate — phase B legal gate kept; added: multi-user features MUST ship switched off by
+  configuration and are switched on in production only after legal advice.
 
 Added sections: none
 Removed sections: none
 
 History:
+  3.0.0 (2026-12-12) — owner audio files may be stored in one private object store and played
+  in the app (feature 002). Principles I, V, VI and the Playback constraint redefined.
   2.0.0 (2026-12-05) — Principle I redefined: AI reports may use a configurable cloud AI
   provider with anonymised, aggregated input; lesson-data preparation stays local.
   1.0.0 (2026-12-05) — first ratified version, derived from "PRD – YouTube Dictation App.md"
@@ -36,17 +39,16 @@ Templates:
   ✅ .specify/templates/plan-template.md   — gates read from this file; no change needed
   ✅ .specify/templates/spec-template.md   — no change needed
   ✅ .specify/templates/tasks-template.md  — no change needed
-  ✅ .specify/templates/commands/*.md      — no principle names referenced
-  ✅ specs/002-audio-file-dictation/spec.md — already written for 3.0.0 (FR-005, FR-024..FR-024c)
-  ✅ specs/001-youtube-dictation-system/*  — still valid: it covers YouTube lessons only, whose
-                                             rules did not change. Its plan says "Postgres
-                                             (only store)" and "(user_id, youtube_id)"; these
-                                             stay true for YouTube lessons
-  ⚠ CLAUDE.md                              — points to the 001 plan; /speckit-plan for 002
-                                             should update it
-  ⚠ "PRD – YouTube Dictation App.md"       — still says "LLM local only" (§12, NFR-05, F-37)
-                                             and has no audio-file lessons; owner to update
-  ⚠ README.md                              — does not exist yet
+  ✅ specs/003-sign-up-user-admin/*        — written for 4.0.0
+  ✅ specs/001-youtube-dictation-system/spec.md — "no public sign-up page" assumption marked as
+                                             changed by spec 003
+  ✅ specs/002-audio-file-dictation/*      — still valid: audio import stays tied to the account
+                                             the worker is registered to
+  ✅ CLAUDE.md                             — points to the 003 plan
+  ⚠ "PRD – YouTube Dictation App.md"       — still describes phase A as single-user with no
+                                             sign-up or admin area; owner to update
+  ⚠ Legal advice for phase B (PRD §10)    — not obtained yet; sign-up and the shared worker
+                                             stay switched off in production until it is
 
 Deferred TODOs: none
 -->
@@ -101,13 +103,25 @@ Rationale: prevents fabricated vocabulary and statistics (PRD §5, F-22, F-35, R
 
 ### III. Per-User Isolation from Day One
 
-- Every business table MUST carry `user_id`, and every query MUST be scoped by it.
-- Each worker MUST authenticate with its own revocable device token, stored only as a hash.
-  Device tokens MUST be limited to `/ingest/*`.
+- Every table that holds learner data MUST carry `user_id`, and every query on it MUST be
+  scoped by it.
+- System tables (administrator accounts, administrator sessions, audit events) MAY have no
+  `user_id`. They MUST NOT hold learning content (lessons, transcripts, audio, notebook items,
+  statistics, reports). Administrators MUST see account data only, never learning content.
+- Learner and administrator accounts MUST be separate. A learner credential MUST NOT reach an
+  administrator function, and an administrator credential MUST NOT reach a learner function.
+- Each worker MUST authenticate with its own revocable device token, stored only as a hash,
+  and belongs to one account. Device tokens MUST be limited to `/ingest/*`.
+- The operator MAY mark a worker as shared. A shared worker MAY claim jobs of any active
+  account. Each result MUST be written only to the account that owns the job, job payloads
+  MUST NOT contain account data (email, name, settings), and no prepared data is reused
+  between accounts.
 - Data from the worker MUST be treated as untrusted: schema validation, payload size limits
   and rate limits on the ingest API.
 
-Rationale: phase A is single-user, but phase B must not need a refactor (AD-07, NFR-01, NFR-02).
+Rationale: phase B (a closed group of learners) starts with feature 003; the per-user design
+from phase A carries it without a refactor (AD-07, NFR-01, NFR-02). A shared worker lets
+learners without a machine get lessons, while each account's data stays its own.
 
 ### IV. Test-First for Learning Logic
 
@@ -171,7 +185,8 @@ Rationale: many values in the PRD are marked "tạm, để test" (temporary, for
   in the plan of any feature that adds audio.
 - **Hosting**: one VPS with Docker Compose. Postgres listens only on the internal Compose
   network. Only ports 80, 443 and key-based SSH are open; HTTPS through a reverse proxy.
-- **Auth**: JWT for users; device flow and hashed, revocable tokens for workers.
+- **Auth**: JWT for learners; separate administrator accounts with server-side sessions;
+  device flow and hashed, revocable tokens for workers.
 - **Time**: day boundaries for streaks are computed on the server in the user's time zone
   (default Asia/Ho_Chi_Minh).
 - **Operations**: daily `pg_dump` backup kept outside the VPS; worker logs to a daily file.
@@ -179,7 +194,7 @@ Rationale: many values in the PRD are marked "tạm, để test" (temporary, for
   can be run again.
 - **Performance**: opening a lesson for a 10-minute video or audio file MUST take under 1 s on 4G;
   answer checking runs on the client and gives instant feedback (NFR-07).
-- **Scope**: English only. No payments, ads, or content sharing between users in phase A.
+- **Scope**: English only. No payments, ads, or content sharing between users.
 
 ## Development Workflow and Quality Gates
 
@@ -194,7 +209,9 @@ Rationale: many values in the PRD are marked "tạm, để test" (temporary, for
 - Human approval is REQUIRED for production deployment, destructive data operations,
   schema migrations on production data, and any change to Principles I–III.
 - Moving from phase A to phase B MUST NOT start before legal advice is obtained
-  (PRD §10).
+  (PRD §10). Code that lets other people use the app MAY be built and tested before that, but
+  MUST ship switched off by configuration, and MUST be switched on in production only after
+  legal advice is obtained.
 
 ## Governance
 
@@ -208,4 +225,4 @@ Rationale: many values in the PRD are marked "tạm, để test" (temporary, for
 - Code review MUST check compliance with these principles. `CLAUDE.md` and the current
   `plan.md` provide runtime development guidance.
 
-**Version**: 3.0.0 | **Ratified**: 2026-12-05 | **Last Amended**: 2026-12-12
+**Version**: 4.0.0 | **Ratified**: 2026-12-05 | **Last Amended**: 2026-12-12
