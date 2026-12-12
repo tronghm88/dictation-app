@@ -39,9 +39,9 @@ Existing symbols that change (callers listed so they are not left broken):
 **Purpose**: confirm the research "Verify" items and add the dependencies.
 
 - [ ] T001 Spike: in `apps/worker/spikes/audio_store/` write a short script (S3 keys from environment variables, never committed) and a Node script `apps/api/scripts/spike-audio-store.ts`. Together they (a) create a presigned PUT with `@aws-sdk/s3-request-presigner`, upload a file with `httpx`, (b) create a presigned GET and fetch it with a `Range` header, and (c) check that both fail after expiry, against the Supabase S3 endpoint. Record the SDK version, the results and the fallback decision in `specs/002-audio-file-dictation/research.md` R3 (research R3 Verify)
-- [ ] T002 [P] Spike: convert 3 sample files (CBR MP3, VBR MP3, WAV) with `ffmpeg -c:a aac -b:a 64k -ac 1 -movflags +faststart`. Play 10 sentence ranges of each in desktop Chrome, Safari and Firefox with an `<audio>` element, and measure the stop and start error. Record the results in `specs/002-audio-file-dictation/research.md` R4 (research R4, SC-007)
-- [ ] T003 [P] Spike: check on supabase.com whether free-project pausing blocks Storage S3 access, and record it in `specs/002-audio-file-dictation/research.md` R9
-- [ ] T004 Add `@aws-sdk/client-s3` and `@aws-sdk/s3-request-presigner` (the version confirmed in T001) to `apps/api/package.json` and update `package-lock.json`
+- [X] T002 [P] Spike: convert 3 sample files (CBR MP3, VBR MP3, WAV) with `ffmpeg -c:a aac -b:a 64k -ac 1 -movflags +faststart`. Play 10 sentence ranges of each in desktop Chrome, Safari and Firefox with an `<audio>` element, and measure the stop and start error. Record the results in `specs/002-audio-file-dictation/research.md` R4 (research R4, SC-007)
+- [X] T003 [P] Spike: check on supabase.com whether free-project pausing blocks Storage S3 access, and record it in `specs/002-audio-file-dictation/research.md` R9
+- [X] T004 Add `@aws-sdk/client-s3` and `@aws-sdk/s3-request-presigner` (the version confirmed in T001) to `apps/api/package.json` and update `package-lock.json`. Done with `^3.1189.0`; re-check when T001 runs
 
 ---
 

@@ -1,0 +1,71 @@
+<!doctype html>
+<!-- Spike T002: plays sentence-like ranges with an <audio> element and the same stop rule as
+     the player controller (pause on the first frame where currentTime >= end + pad). An
+     AnalyserNode reads the chirp frequency to find the moment that is really heard. -->
+<meta charset="utf-8" />
+<button id="go">start</button>
+<script>
+  const PERIOD = 20, F0 = 300, K = 500, PAD = 0.2, LEN = 3;
+
+  function heardTau(analyser, buf, sr) {
+    analyser.getFloatFrequencyData(buf);
+    const binHz = sr / analyser.fftSize;
+    let best = -1, bestDb = -Infinity;
+    for (let i = Math.floor(200 / binHz); i < Math.min(buf.length - 1, 11000 / binHz); i++) {
+      if (buf[i] > bestDb) { bestDb = buf[i]; best = i; }
+    }
+    if (best < 1 || bestDb < -70) return null;
+    const a = buf[best - 1], b = buf[best], c = buf[best + 1];
+    const p = (a - c) / (2 * (a - 2 * b + c)) || 0;
+    const tau = ((best + p) * binHz - F0) / K;
+    return tau > 0.4 && tau < PERIOD - 0.4 ? tau : null; // skip the wrap of the chirp
+  }
+
+  async function playRange(el, analyser, buf, sr, start) {
+    const from = start - PAD, stopAt = start + LEN + PAD;
+    el.currentTime = from;
+    await new Promise((r) => el.addEventListener('seeked', r, { once: true }));
+    const offsets = [];
+    await el.play();
+    const stopT = await new Promise((resolve) => {
+      const tick = () => {
+        const t = el.currentTime;
+        const tau = heardTau(analyser, buf, sr);
+        if (tau !== null && t > from + 0.15) {
+          const n = Math.round((t - tau) / PERIOD);
+          offsets.push(n * PERIOD + tau - t); // heard − reported, in seconds
+        }
+        if (t >= stopAt) { el.pause(); return resolve(el.currentTime); }
+        requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
+    offsets.sort((x, y) => x - y);
+    return { start, offset: offsets[Math.floor(offsets.length / 2)] ?? null, samples: offsets.length,
+             overshoot: stopT - stopAt };
+  }
+
+  window.measure = async (file, starts) => {
+    const ctx = window.__ctx ?? (window.__ctx = new AudioContext());
+    await ctx.resume();
+    const el = new Audio();
+    el.preload = 'auto';
+    el.src = file;
+    await new Promise((r, j) => { el.oncanplay = r; el.onerror = () => j(new Error('media error')); });
+    const src = ctx.createMediaElementSource(el);
+    const analyser = ctx.createAnalyser();
+    analyser.fftSize = 4096;
+    analyser.smoothingTimeConstant = 0;
+    const mute = ctx.createGain();
+    mute.gain.value = 0;
+    src.connect(analyser).connect(mute).connect(ctx.destination);
+    const buf = new Float32Array(analyser.frequencyBinCount);
+    const out = [];
+    for (const s of starts) out.push(await playRange(el, analyser, buf, ctx.sampleRate, s));
+    src.disconnect();
+    el.removeAttribute('src');
+    el.load();
+    return { file, duration: el.duration, ranges: out };
+  };
+  document.getElementById('go').onclick = () => (window.__ctx = new AudioContext());
+</script>

@@ -123,6 +123,31 @@ accuracy are the reasons.
 WebM/Ogg (smaller, but Safari support is less certain for seeking); 32 kbit/s (speech
 artefacts that hurt listening practice).
 
+**Verify result (spike T002, 2026-12-12)**: harness in `apps/web/spikes/audio-seek/`. The source
+is a 10-minute repeating chirp (300 → 10 300 Hz every 20 s), so an `AnalyserNode` can tell which
+moment is really heard. For each file, 10 ranges of 3 s + 0.2 s padding, spread over the 10
+minutes, are played with the controller's stop rule (pause on the first frame where
+`currentTime ≥ end + pad`). **Drift** = heard − `currentTime`, minus the same value for the
+uncompressed WAV (which removes the audio-graph latency). Served by a local server with Range
+support. Results (median / max of 10 ranges, ms):
+
+| File | Chromium drift | WebKit drift | Stop overshoot (both) |
+|---|---|---|---|
+| M4A from WAV | 0 / 1 | 0 / 0 | ≤ 17 |
+| M4A from CBR MP3 | 0 / 1 | 0 / 0 | ≤ 17 |
+| M4A from VBR MP3 | 1 / 1 | 0 / 0 | ≤ 17 |
+| CBR MP3 as is | 25 / 25 | 13 / 13 | ≤ 17 |
+| VBR MP3 as is | 1 409 / 2 880 | 65 / 1 606 | ≤ 13 |
+
+- The converted M4A is exact (≤ 1 ms) in both engines, whatever the original format. A VBR MP3
+  played as is drifts by up to **2.9 s**, which would cut whole words. **Decision confirmed.**
+- The stop rule stops at most one animation frame late (≤ 17 ms), well inside the 200 ms
+  padding, so it does not risk SC-007.
+- Limits: Playwright WebKit is Safari's engine, not Safari itself. **Firefox was not measured**:
+  the Playwright Firefox build exits at start on this macOS version ("Could not find profile
+  folder"). A chirp is not speech, and a local server is not the Supabase endpoint. Firefox,
+  real Safari and real speech are checked by hand in T065 (quickstart §5, SC-007 row).
+
 ## R5 — Web playback
 
 **Decision**: `createAudioPlayer(url)` returns a `PlayerLike` over a hidden `HTMLAudioElement`:
@@ -198,6 +223,28 @@ not billed for overage. Limits change, so check supabase.com/pricing before rely
 - **Verify**: Supabase pauses free projects after a period of inactivity. Check whether storage
   traffic alone keeps the project active. If not, either the owner resumes it from the dashboard,
   or switches the store to another S3-compatible provider by configuration (R3).
+- **Verify result (task T003, Supabase docs read 2026-12-12)**:
+  - Supabase's docs define inactivity as "not receiving sufficient user **database** activity over
+    the past week"; "a few user requests to the database each day" is usually enough. Paid plans
+    are never paused.
+  - The docs and the KB page do **not** say whether Storage/S3 requests count, or whether Storage
+    can be reached while the project is paused. **Assumption: they do not count.** The lesson
+    database is our own Postgres on the VPS, so the Supabase project gets no database traffic and
+    will likely be paused after about 7 days without use.
+  - A paused project "keeps all of its data and settings" and can be restored for up to 1 year.
+    The owner gets a warning email about a week before the pause, and another email when it
+    happens.
+  - **Effect**: while the project is paused, audio lessons cannot play and imports fail with
+    `storage unavailable` (the run stops, exit 4: contracts/import-audio-cli.md). YouTube
+    lessons, lesson data and practice history are not affected.
+  - **Options** (owner decides before production; no code change is needed for 1 or 3):
+    1. Accept the pause: when the warning email comes, open the project in the dashboard.
+    2. Add a small daily keep-alive request to the Supabase project. Not planned: it adds a
+       moving part only to work around the free plan, and the docs say it "isn't a guarantee".
+    3. Use an S3-compatible store that does not pause (for example Cloudflare R2), set by
+       the `AUDIO_STORE_*` configuration only (R3).
+  - Sources: [Project Pausing](https://supabase.com/docs/guides/platform/free-project-pausing),
+    [Free project pausing FAQ](https://supabase.com/kb/faqs/platform/free-project-pausing).
 
 ## R10 — Things that need no change
 
