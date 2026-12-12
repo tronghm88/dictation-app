@@ -16,7 +16,9 @@
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
     "prisma:deploy": "prisma migrate deploy",
-    "seed:owner": "ts-node --transpile-only src/auth/seed-owner.ts",
+    "seed:user": "ts-node --transpile-only src/auth/seed-user.ts",
+    "seed:admin": "ts-node --transpile-only src/admin/seed-admin.ts",
+    "device:share": "ts-node --transpile-only src/devices/device-share.ts",
     "seed:fixture": "ts-node --transpile-only prisma/seed-fixture-lesson.ts"
   },
   "dependencies": {

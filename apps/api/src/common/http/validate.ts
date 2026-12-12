@@ -22,7 +22,11 @@ export function validateBody<T>(schema: object, body: unknown, status = 400): T 
     throw new ProblemException(status, {
       code: 'validation_error',
       title: 'Invalid request body',
-      errors: (validate.errors ?? []).map((e) => ({ path: e.instancePath || '/', message: e.message ?? 'invalid' })),
+      errors: (validate.errors ?? []).map((e) => ({
+        path: e.instancePath || '/',
+        message: e.message ?? 'invalid',
+        keyword: e.keyword,
+      })),
     });
   }
   return body as T;

@@ -137,4 +137,34 @@ describe('WorkersPage', () => {
     ).toBe(true);
     expect(screen.queryByRole('button', { name: 'Thu hồi home-pc' })).toBeNull();
   });
+
+  describe('shared worker note (spec 003 FR-044)', () => {
+    const NOTE = 'Bài học của bạn được chuẩn bị bởi máy xử lý chung. Bạn không cần đăng ký máy riêng.';
+    const meta = (on: boolean) => ({
+      'GET /meta': [json(200, { signupEnabled: false, sharedWorkerEnabled: on })],
+    });
+
+    it('is shown when the shared worker is on and the learner has no active worker', async () => {
+      const fetch = mockBackend({ ...signedIn, ...meta(true), 'GET /devices': [json(200, [revokedDevice])] });
+      renderApp('/settings', fetch);
+      expect(await screen.findByText(NOTE)).toBeInTheDocument();
+    });
+
+    it('is hidden when the learner has an active worker, or the switch is off', async () => {
+      const withDevice = mockBackend({
+        ...signedIn,
+        ...meta(true),
+        'GET /devices': [json(200, [activeDevice])],
+      });
+      const { unmount } = renderApp('/settings', withDevice);
+      expect(await screen.findByText('home-pc')).toBeInTheDocument();
+      expect(screen.queryByText(NOTE)).not.toBeInTheDocument();
+      unmount();
+
+      const off = mockBackend({ ...signedIn, ...meta(false), 'GET /devices': [json(200, [])] });
+      renderApp('/settings', off);
+      expect(await screen.findByText('Chưa có worker nào.')).toBeInTheDocument();
+      expect(screen.queryByText(NOTE)).not.toBeInTheDocument();
+    });
+  });
 });

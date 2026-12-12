@@ -8,11 +8,12 @@ import { ProblemException } from '../common/http/problem';
 import { INGEST_CONTRACT_HEADER, parseContractMajor, supportedIngestMajors } from './ingest-contract';
 
 export interface IngestRequest extends Request {
-  device?: { id: string; userId: string };
+  device?: { id: string; userId: string; isShared: boolean };
 }
 
 /**
- * Guards every ingest route: Bearer device token (SHA-256 lookup), revoked → 401,
+ * Guards every ingest route: Bearer device token (SHA-256 lookup), revoked device or owner not
+ * `active` (spec 003 FR-035) → 401,
  * `X-Ingest-Contract` must be the current or previous major, then `last_seen_at` is updated.
  */
 @Injectable()
@@ -25,10 +26,16 @@ export class IngestDeviceGuard implements CanActivate {
     const device = token
       ? await this.prisma.device.findUnique({
           where: { tokenHash: sha256Hex(token) },
-          select: { id: true, userId: true, revokedAt: true },
+          select: {
+            id: true,
+            userId: true,
+            revokedAt: true,
+            isShared: true,
+            user: { select: { status: true } },
+          },
         })
       : null;
-    if (!device || device.revokedAt) {
+    if (!device || device.revokedAt || device.user.status !== 'active') {
       throw new ProblemException(401, {
         code: 'invalid_device_token',
         detail: 'The device token is missing, unknown or revoked',
@@ -57,7 +64,7 @@ export class IngestDeviceGuard implements CanActivate {
       where: { id: device.id },
       data: { lastSeenAt: new Date() },
     });
-    req.device = { id: device.id, userId: device.userId };
+    req.device = { id: device.id, userId: device.userId, isShared: device.isShared };
     return true;
   }
 }

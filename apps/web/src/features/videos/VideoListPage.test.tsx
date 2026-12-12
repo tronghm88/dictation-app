@@ -2,7 +2,7 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Video } from '../../api';
-import { json, mockBackend, renderApp } from '../../test/renderApp';
+import { codedProblem, json, mockBackend, renderApp } from '../../test/renderApp';
 import { VIDEO_LIST_POLL_MS, videoListPollInterval } from './VideoListPage';
 
 const video = (over: Partial<Video>): Video => ({
@@ -187,6 +187,21 @@ describe('VideoListPage (US1, FR-010..FR-012)', () => {
     await user.click(screen.getByRole('button', { name: 'Thêm video' }));
 
     expect(await screen.findByRole('status')).toHaveTextContent('Video này đã có trong danh sách');
+  });
+
+  it('explains the waiting limit on 409 too_many_waiting (spec 003 FR-043)', async () => {
+    const fetch = mockBackend({
+      ...signedIn,
+      'GET /videos': [json(200, [])],
+      'POST /videos': [codedProblem(409, 'too_many_waiting', { limit: 3 })],
+    });
+    renderApp('/videos', fetch);
+    const user = userEvent.setup();
+    await user.type(await screen.findByLabelText('Link YouTube'), 'https://youtu.be/dQw4w9WgXcQ');
+    await user.click(screen.getByRole('button', { name: 'Thêm video' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Bạn đang có 3 video chờ xử lý. Hãy thêm video mới khi một video đã sẵn sàng.',
+    );
   });
 
   it('shows the problem detail when the link is not a valid YouTube video (422)', async () => {

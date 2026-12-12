@@ -1,0 +1,131 @@
+import { screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+import { codedProblem, json, mockBackend, problem, renderApp } from '../../test/renderApp';
+
+const OPEN = { 'GET /meta': [json(200, { signupEnabled: true, sharedWorkerEnabled: false })] };
+const ANON = { 'POST /auth/refresh': [problem(401, 'Unauthorized')] };
+
+interface FillOptions {
+  email?: string;
+  password?: string;
+  again?: string;
+  accept?: boolean;
+}
+
+async function fill(user: ReturnType<typeof userEvent.setup>, options: FillOptions = {}) {
+  const { email = 'new@example.com', password = 'a fine password', accept = true } = options;
+  const again = options.again ?? password;
+  await user.type(await screen.findByLabelText('Email'), email);
+  await user.type(screen.getByLabelText('Mật khẩu'), password);
+  await user.type(screen.getByLabelText('Nhập lại mật khẩu'), again);
+  if (accept) await user.click(screen.getByRole('checkbox', { name: 'Tôi đã hiểu và đồng ý.' }));
+  await user.click(screen.getByRole('button', { name: 'Tạo tài khoản' }));
+}
+
+describe('SignupPage (spec 003 US1)', () => {
+  it('sends the request and shows the waiting-for-approval message; the person stays signed out', async () => {
+    const fetch = mockBackend({ ...ANON, ...OPEN, 'POST /auth/signup': [json(202, { status: 'pending' })] });
+    const { api } = renderApp('/signup', fetch);
+    const user = userEvent.setup();
+
+    expect(await screen.findByText(/được xử lý trên một máy do chủ ứng dụng vận hành/)).toBeInTheDocument();
+    await fill(user, { email: '  New@Example.com ' });
+
+    expect(await screen.findByRole('status')).toHaveTextContent('Tài khoản đang chờ quản trị viên duyệt');
+    const call = fetch.mock.calls.find(([u]) => u === '/api/auth/signup');
+    expect(JSON.parse(String(call?.[1].body))).toEqual({
+      email: 'New@Example.com',
+      password: 'a fine password',
+      acceptDataNote: true,
+    });
+    expect(api.getAccessToken()).toBeNull();
+  });
+
+  it('shows that sign-up is closed when the switch is off', async () => {
+    const fetch = mockBackend({
+      ...ANON,
+      'GET /meta': [json(200, { signupEnabled: false, sharedWorkerEnabled: false })],
+    });
+    renderApp('/signup', fetch);
+    expect(await screen.findByText('Hiện chưa mở đăng ký.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Tạo tài khoản' })).not.toBeInTheDocument();
+  });
+});
+
+describe('SignupPage input errors (spec 003 US2)', () => {
+  it('says the passwords do not match without calling the api', async () => {
+    const fetch = mockBackend({ ...ANON, ...OPEN });
+    renderApp('/signup', fetch);
+    const user = userEvent.setup();
+    await fill(user, { again: 'another password' });
+    expect(await screen.findByText('Hai mật khẩu không khớp.')).toBeInTheDocument();
+    expect(fetch.mock.calls.some(([u]) => u === '/api/auth/signup')).toBe(false);
+  });
+
+  it('asks to accept the note when the box is not ticked', async () => {
+    const fetch = mockBackend({ ...ANON, ...OPEN });
+    renderApp('/signup', fetch);
+    const user = userEvent.setup();
+    await fill(user, { accept: false });
+    expect(await screen.findByText('Hãy đọc và đồng ý với ghi chú để tiếp tục.')).toBeInTheDocument();
+    expect(fetch.mock.calls.some(([u]) => u === '/api/auth/signup')).toBe(false);
+  });
+
+  it('says the password is too short without calling the api', async () => {
+    const fetch = mockBackend({ ...ANON, ...OPEN });
+    renderApp('/signup', fetch);
+    const user = userEvent.setup();
+    await fill(user, { password: 'short' });
+    expect(await screen.findByText('Mật khẩu cần ít nhất 8 ký tự.')).toBeInTheDocument();
+    expect(fetch.mock.calls.some(([u]) => u === '/api/auth/signup')).toBe(false);
+  });
+
+  it('maps a server field error, keeps the email and clears both passwords', async () => {
+    const fetch = mockBackend({
+      ...ANON,
+      ...OPEN,
+      'POST /auth/signup': [
+        codedProblem(422, 'validation_error', {
+          errors: [{ path: '/email', message: 'x', keyword: 'format' }],
+        }),
+      ],
+    });
+    renderApp('/signup', fetch);
+    const user = userEvent.setup();
+    await fill(user, { email: 'odd@example' });
+    expect(await screen.findByText('Hãy nhập một địa chỉ email hợp lệ.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Email')).toHaveValue('odd@example');
+    expect(screen.getByLabelText('Mật khẩu')).toHaveValue('');
+    expect(screen.getByLabelText('Nhập lại mật khẩu')).toHaveValue('');
+  });
+
+  it('shows how many minutes to wait after too many attempts', async () => {
+    const fetch = mockBackend({
+      ...ANON,
+      ...OPEN,
+      'POST /auth/signup': [codedProblem(429, 'too_many_signup_attempts', { retryAfterS: 600 })],
+    });
+    renderApp('/signup', fetch);
+    const user = userEvent.setup();
+    await fill(user);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Hãy thử lại sau 10 phút.');
+  });
+});
+
+describe('SignupPage links (spec 003 US8)', () => {
+  it('links back to the sign-in page', async () => {
+    const fetch = mockBackend({ ...ANON, ...OPEN });
+    const { router } = renderApp('/signup', fetch);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('link', { name: 'Đã có tài khoản? Đăng nhập' }));
+    expect(router.state.location.pathname).toBe('/login');
+  });
+
+  it('sends a signed-in learner to the lesson list', async () => {
+    const fetch = mockBackend({ ...OPEN, 'POST /auth/refresh': [json(200, { accessToken: 'tok' })] });
+    const { router } = renderApp('/signup', fetch);
+    expect(await screen.findByRole('heading', { name: 'Video' })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/videos');
+  });
+});

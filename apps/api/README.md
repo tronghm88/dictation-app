@@ -21,6 +21,13 @@ start-up when missing (`src/common/config`). Secrets are never logged.
 | `LOGIN_RATE_LIMIT_WINDOW_S` | no | `900` | rate-limit window (15 minutes) |
 | `INGEST_RATE_LIMIT_MAX` | no | `60` | ingest requests (`/api/ingest/jobs/*`) allowed per worker device in one window, then `429` |
 | `INGEST_RATE_LIMIT_WINDOW_S` | no | `60` | ingest rate-limit window |
+| `SIGNUP_ENABLED` | no | `false` | spec 003: public sign-up page and `POST /api/auth/signup`. Keep `false` until legal advice (constitution 4.0.0) |
+| `SIGNUP_RATE_LIMIT_MAX` | no | `5` | sign-up attempts allowed per IP in one window, then `429` |
+| `SIGNUP_RATE_LIMIT_WINDOW_S` | no | `900` | sign-up rate-limit window |
+| `SIGNUP_DATA_NOTE_VERSION` | no | `2026-12-1` | version of the data-handling note saved with each sign-up; change it when the note text changes |
+| `SHARED_WORKER_ENABLED` | no | `false` | spec 003: a device marked with `device:share` prepares lessons for every active learner. Keep `false` until legal advice |
+| `ADMIN_IDLE_TIMEOUT_MIN` | no | `30` | admin session ends after this many minutes without a request |
+| `ADMIN_MAX_SESSION_H` | no | `8` | admin session ends this many hours after sign-in |
 | `AI_REPORTS_ENABLED` | no | `false` | research R16 |
 | `AI_PROVIDER` | when AI on | — | `anthropic` \| `openai` \| `gemini` |
 | `AI_MODEL` | when AI on | — | free text model id |
@@ -29,7 +36,8 @@ start-up when missing (`src/common/config`). Secrets are never logged.
 | `AI_MAX_OUTPUT_TOKENS` | no | `4000` | |
 
 Server-side defaults that are not environment variables (job retry limits, stuck-job reaper
-interval, daily video limit, segmentation, device-flow expiry) live in `SERVER_DEFAULTS` in `src/common/config/config.ts`
+interval, daily video limit, segmentation, device-flow expiry, waiting videos per learner,
+admin page size) live in `SERVER_DEFAULTS` in `src/common/config/config.ts`
 (data-model.md §7).
 
 Local Postgres values from the dev compose file:
@@ -39,7 +47,10 @@ Local Postgres values from the dev compose file:
 
 ```bash
 npm run prisma:migrate -w apps/api          # dev migrations (production: human-approved `prisma migrate deploy`)
-npm run seed:owner -w apps/api -- --email you@example.com   # prompts for the password (hidden); needs DATABASE_URL
+npm run seed:user -w apps/api -- --email you@example.com   # creates an active learner, or sets a new password (hidden prompt); needs DATABASE_URL
+npm run seed:admin -w apps/api -- --email admin@example.com # creates an admin, or sets a new password and ends its sessions
+npm run device:share -w apps/api -- --list                  # devices with masked owner email; then:
+npm run device:share -w apps/api -- --id <device-uuid> [--off]  # mark (or unmark) the shared worker
 npm run seed:fixture -w apps/api            # one ready fixture lesson (dev / tests)
 npm run dev -w apps/api
 npm test -w apps/api                        # unit + contract

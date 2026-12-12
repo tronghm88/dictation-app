@@ -15,6 +15,14 @@ export const problem = (status: number, title: string) =>
 
 export const noContent = () => new Response(null, { status: 204 });
 
+/** A problem with the api's `urn:dictation:problem:<code>` type and extra members. */
+export const codedProblem = (status: number, code: string, extra: Record<string, unknown> = {}) =>
+  json(
+    status,
+    { type: `urn:dictation:problem:${code}`, title: code, status, code, ...extra },
+    'application/problem+json',
+  );
+
 type Handler = (init: RequestInit) => Response | Promise<Response>;
 
 /**

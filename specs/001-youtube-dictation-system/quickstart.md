@@ -35,7 +35,7 @@ cp apps/api/.env.example apps/api/.env          # DATABASE_URL, JWT secrets (loc
 # AI_MODEL=<model id>, AI_API_KEY=<your key> — never commit .env
 docker compose -f infra/compose/docker-compose.dev.yml up -d postgres
 npm run prisma:migrate -w apps/api
-npm run seed:owner -w apps/api -- --email you@example.com  # prompts for a password
+npm run seed:user -w apps/api -- --email you@example.com  # prompts for a password
 npm run dev -w apps/api    # http://localhost:3000/api
 npm run dev -w apps/web    # http://localhost:5173
 ```

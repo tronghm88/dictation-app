@@ -1,6 +1,7 @@
 import { Navigate } from 'react-router';
 import type { RouteObject } from 'react-router';
 import { LoginPage } from '../features/settings/LoginPage';
+import { SignupPage } from '../features/signup/SignupPage';
 import { SettingsLayout } from '../features/settings/SettingsLayout';
 import { WorkersPage } from '../features/settings/WorkersPage';
 import { LessonPage } from '../features/lesson/LessonPage';
@@ -11,9 +12,35 @@ import { RequireAuth } from './auth/RequireAuth';
 import { AppLayout } from './layout/AppLayout';
 import { NotFoundPage, PlaceholderPage } from './pages/PlaceholderPage';
 
+const admin = () => import('../admin');
+
+/**
+ * Admin area (spec 003 US3–US7): its own lazy chunk, its own session (cookie) and layout.
+ * No learner page links here.
+ */
+const adminRoute: RouteObject = {
+  path: '/admin',
+  lazy: async () => ({ Component: (await admin()).AdminRoot }),
+  children: [
+    { index: true, element: <Navigate to="/admin/users" replace /> },
+    { path: 'login', lazy: async () => ({ Component: (await admin()).AdminLoginPage }) },
+    {
+      lazy: async () => ({ Component: (await admin()).RequireAdmin }),
+      children: [
+        {
+          lazy: async () => ({ Component: (await admin()).AdminLayout }),
+          children: [{ path: 'users', lazy: async () => ({ Component: (await admin()).UsersPage }) }],
+        },
+      ],
+    },
+  ],
+};
+
 /** Route table, shared by the browser router and the memory router used in tests. */
 export const routes: RouteObject[] = [
   { path: '/login', element: <LoginPage /> },
+  { path: '/signup', element: <SignupPage /> },
+  adminRoute,
   {
     element: <RequireAuth />,
     children: [

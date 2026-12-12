@@ -66,6 +66,12 @@ export class DeviceFlowService {
   }
 
   async confirm(userId: string, rawUserCode: string): Promise<void> {
+    // spec 003 FR-035: a disabled (or pending) learner cannot link a new worker. The access token
+    // may still be valid for up to 15 minutes after disable, so the status is read here.
+    const owner = await this.prisma.user.findUnique({ where: { id: userId }, select: { status: true } });
+    if (owner?.status !== 'active') {
+      throw new ProblemException(403, { code: 'account_disabled', detail: 'This account cannot link a worker' });
+    }
     const userCode = rawUserCode.replace(/[\s-]/g, '').toUpperCase();
     const req = await this.prisma.deviceAuthRequest.findUnique({ where: { userCode } });
     const notFound = new ProblemException(404, { code: 'unknown_user_code', detail: 'Unknown code' });

@@ -6,9 +6,11 @@ import { randomToken, sha256Hex } from '../common/crypto';
 import { PrismaService } from '../common/db/prisma.service';
 import { userScoped } from '../common/db/user-scoped';
 import { ProblemException } from '../common/http/problem';
+import { AuditService } from '../audit/audit.service';
 import { signAccessToken } from './access-token';
+import { normalizeEmail } from './email';
 import { LoginRateLimiter } from './login-rate-limiter';
-import { burnPasswordCheck, verifyPassword } from './password';
+import { burnPasswordCheck, hashPassword, verifyPassword } from './password';
 
 export interface IssuedTokens {
   accessToken: string;
@@ -21,6 +23,13 @@ const invalidCredentials = () =>
   new ProblemException(401, { code: 'invalid_credentials', detail: 'Wrong email or password' });
 const invalidRefresh = () =>
   new ProblemException(401, { code: 'invalid_refresh_token', detail: 'Please sign in again' });
+const notActive = (status: 'pending' | 'disabled') =>
+  status === 'pending'
+    ? new ProblemException(403, { code: 'account_pending', detail: 'Your account is waiting for approval.' })
+    : new ProblemException(403, {
+        code: 'account_disabled',
+        detail: 'This account is disabled. Contact the administrator.',
+      });
 
 /** Learner authentication (research R5). */
 @Injectable()
@@ -28,8 +37,25 @@ export class AuthService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly limiter: LoginRateLimiter,
+    private readonly audit: AuditService,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
+
+  /**
+   * Learner sign-up (spec 003 R3). The same work runs for a new and for an existing email (one
+   * Argon2 hash + one insert attempt), and the caller gives the same answer, so neither the body
+   * nor the time tells which emails have accounts (FR-010). An existing row is never changed.
+   */
+  async signup(email: string, password: string, ip: string | undefined): Promise<void> {
+    const normalized = normalizeEmail(email);
+    const passwordHash = await hashPassword(password);
+    const inserted = await this.prisma.$executeRaw`
+      INSERT INTO users (id, email, password_hash, status, data_note_version, data_note_accepted_at)
+      VALUES (${uuidv7()}::uuid, ${normalized}, ${passwordHash}, 'pending'::user_status,
+              ${this.config.signup.dataNoteVersion}, now())
+      ON CONFLICT (email) DO NOTHING`;
+    await this.audit.record({ kind: 'signup', outcome: inserted === 1 ? 'created' : 'duplicate', ip });
+  }
 
   async login(email: string, password: string, ip: string | undefined): Promise<IssuedTokens> {
     const key = LoginRateLimiter.key(email, ip);
@@ -48,7 +74,13 @@ export class AuthService {
       this.limiter.recordFailure(key);
       throw invalidCredentials();
     }
+    // spec 003 R2: the account state is told only to someone who knows the password
+    if (user.status !== 'active') {
+      this.limiter.recordFailure(key);
+      throw notActive(user.status);
+    }
     this.limiter.clear(key);
+    await this.prisma.user.update({ where: { id: user.id }, data: { lastSignInAt: new Date() } });
     return this.issue(user.id);
   }
 
@@ -67,6 +99,9 @@ export class AuthService {
       throw invalidRefresh();
     }
     if (row.expiresAt <= now) throw invalidRefresh();
+    // spec 003 R2: disable and admin set-password revoke tokens; this also covers a race
+    const owner = await this.prisma.user.findUnique({ where: { id: row.userId }, select: { status: true } });
+    if (owner?.status !== 'active') throw invalidRefresh();
 
     const rotated = await this.prisma.refreshToken.updateMany({
       where: { id: row.id, userId: row.userId, revokedAt: null },

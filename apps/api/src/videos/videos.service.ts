@@ -1,7 +1,10 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { Prisma, type Video } from '@prisma/client';
 import { uuidv7 } from 'uuidv7';
+import type { AppConfig } from '../common/config/config';
+import { APP_CONFIG } from '../common/config/config.module';
 import { PrismaService } from '../common/db/prisma.service';
+import { ProblemException } from '../common/http/problem';
 import { userScoped } from '../common/db/user-scoped';
 
 export interface VideoDto {
@@ -29,7 +32,10 @@ export function toVideoDto(v: Video): VideoDto {
 /** The learner's videos (F-01..F-03). Every query is scoped by the learner's id. */
 @Injectable()
 export class VideosService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Inject(APP_CONFIG) private readonly config: AppConfig,
+  ) {}
 
   /**
    * Adds a video and queues one `transcribe` job. If the learner already has this video, the
@@ -40,6 +46,19 @@ export class VideosService {
     if (existing) return { video: existing, created: false };
     try {
       const video = await this.prisma.$transaction(async (tx) => {
+        // spec 003 FR-043: at most N videos waiting (queued or processing) per learner, so one
+        // learner cannot fill the shared worker. The advisory lock serialises parallel adds of
+        // the same learner until commit.
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${userId}))`;
+        const limit = this.config.defaults.videos.maxWaitingPerUser;
+        const waiting = await userScoped(tx.video, userId).count({ where: { status: { in: ['queued', 'processing'] } } });
+        if (waiting >= limit) {
+          throw new ProblemException(409, {
+            code: 'too_many_waiting',
+            detail: `At most ${limit} videos can wait for preparation. Try again when one is ready.`,
+            limit,
+          });
+        }
         const v = await userScoped(tx.video, userId).create({ data: { id: uuidv7(), youtubeId, status: 'queued' } });
         await userScoped(tx.job, userId).create({ data: { id: uuidv7(), type: 'transcribe', refId: v.id } });
         return v;

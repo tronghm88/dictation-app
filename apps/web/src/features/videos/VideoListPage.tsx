@@ -2,7 +2,7 @@ import { useId, useState } from 'react';
 import type { FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router';
-import { isApiError } from '../../api';
+import { isApiError, problemCode, problemMember } from '../../api';
 import type { Video } from '../../api';
 import { useApi } from '../../app/auth/AuthContext';
 import styles from './videos.module.css';
@@ -58,6 +58,10 @@ function formatDuration(seconds: number | null | undefined): string | null {
 const videoTitle = (v: Video) => v.title || v.youtubeId || 'Video';
 
 function addErrorMessage(err: unknown): string {
+  if (problemCode(err) === 'too_many_waiting') {
+    const limit = Number(problemMember(err, 'limit')) || 3;
+    return `Bạn đang có ${limit} video chờ xử lý. Hãy thêm video mới khi một video đã sẵn sàng.`;
+  }
   if (isApiError(err) && err.status === 422) {
     return err.detail ?? 'Link này không phải video YouTube hợp lệ.';
   }

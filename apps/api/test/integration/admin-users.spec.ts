@@ -1,0 +1,293 @@
+import type { INestApplication } from '@nestjs/common';
+import request from 'supertest';
+import { uuidv7 } from 'uuidv7';
+import { LoginRateLimiter } from '../../src/auth/login-rate-limiter';
+import { verifyPassword } from '../../src/auth/password';
+import { SignupRateLimiter } from '../../src/auth/signup-rate-limiter';
+import { expectMatchesContract } from '../contract/openapi-validator';
+import {
+  TEST_ORIGIN,
+  adminLogin,
+  cookieFrom,
+  createAdmin,
+  createTestApp,
+  createUser,
+  disconnectTestPrisma,
+  testPrisma,
+  truncateAll,
+} from './setup';
+
+describe('admin user management (spec 003 US4, US6, US7)', () => {
+  let app: INestApplication;
+  let cookie: string;
+  const http = () => request(app.getHttpServer());
+  const list = (query: Record<string, string | number> = {}) =>
+    http().get('/api/admin/users').query(query).set('Cookie', cookie);
+  const act = (id: string, action: string, body?: object) =>
+    http()
+      .post(`/api/admin/users/${id}/${action}`)
+      .set('Origin', TEST_ORIGIN)
+      .set('Cookie', cookie)
+      .send(body);
+  const login = (email: string, password: string) => http().post('/api/auth/login').send({ email, password });
+
+  /** Inserts users with created_at one second apart, oldest first. */
+  async function seedUsers(n: number, status: 'pending' | 'active' = 'pending'): Promise<void> {
+    const base = Date.now() - n * 1000;
+    await testPrisma().user.createMany({
+      data: Array.from({ length: n }, (_, i) => ({
+        id: uuidv7(),
+        email: `user${String(i).padStart(3, '0')}@example.com`,
+        passwordHash: 'x',
+        status,
+        createdAt: new Date(base + i * 1000),
+      })),
+    });
+  }
+
+  beforeAll(async () => {
+    app = await createTestApp({ SIGNUP_ENABLED: 'true' });
+  });
+  afterAll(async () => {
+    await app.close();
+    await disconnectTestPrisma();
+  });
+  beforeEach(async () => {
+    await truncateAll();
+    app.get(LoginRateLimiter).reset();
+    app.get(SignupRateLimiter).reset();
+    await createAdmin();
+    cookie = await adminLogin(app);
+  });
+
+  describe('US4: list', () => {
+    it('lists newest first, 50 per page, with total and pendingCount, and only the five fields', async () => {
+      await seedUsers(100, 'pending');
+      await seedUsers(0);
+      await createUser('owner@example.com', 'owner password', 'active');
+      const first = await list();
+      expect(first.status).toBe(200);
+      expectMatchesContract(first, 'GET', '/admin/users');
+      expect(first.body).toMatchObject({ page: 1, pageSize: 50, total: 101, pendingCount: 100 });
+      expect(first.body.items).toHaveLength(50);
+      expect(first.body.items[0].email).toBe('owner@example.com');
+      expect(first.body.items[1].email).toBe('user099@example.com');
+      expect(Object.keys(first.body.items[0]).sort()).toEqual([
+        'createdAt',
+        'email',
+        'id',
+        'lastSignInAt',
+        'status',
+      ]);
+
+      const third = await list({ page: 3 });
+      expect(third.body.items).toHaveLength(1);
+      expect(third.body.items[0].email).toBe('user000@example.com');
+    });
+
+    it('filters by status and searches the email (case-insensitive, % and _ literal)', async () => {
+      await createUser('anna@example.com', 'some password', 'pending');
+      await createUser('Bob_1@example.com'.toLowerCase(), 'some password', 'active');
+      await createUser('bobx1@example.com', 'some password', 'active');
+      await createUser('c%d@example.com', 'some password', 'disabled');
+
+      expect((await list({ q: 'ANN' })).body.items.map((u: { email: string }) => u.email)).toEqual([
+        'anna@example.com',
+      ]);
+      expect((await list({ q: 'bob_' })).body.items.map((u: { email: string }) => u.email)).toEqual([
+        'bob_1@example.com',
+      ]);
+      expect((await list({ q: '%' })).body.items.map((u: { email: string }) => u.email)).toEqual([
+        'c%d@example.com',
+      ]);
+      const active = await list({ status: 'active' });
+      expect(active.body.total).toBe(2);
+      expect(active.body.pendingCount).toBe(1);
+    });
+
+    it('rejects a bad query with 422', async () => {
+      expect((await list({ status: 'nope' })).status).toBe(422);
+      expect((await list({ page: 0 })).status).toBe(422);
+    });
+  });
+
+  describe('US4: approve and reject', () => {
+    it('approves a pending account; the learner can sign in and sees an empty list', async () => {
+      const u = await createUser('new@example.com', 'learner password', 'pending');
+      const res = await act(u.id, 'approve');
+      expect(res.status).toBe(200);
+      expectMatchesContract(res, 'POST', '/admin/users/{id}/approve');
+      expect(res.body).toMatchObject({ id: u.id, status: 'active' });
+
+      const signIn = await login(u.email, u.password);
+      expect(signIn.status).toBe(200);
+      const videos = await http()
+        .get('/api/videos')
+        .set('Authorization', `Bearer ${signIn.body.accessToken}`);
+      expect(videos.status).toBe(200);
+      expect(videos.body).toEqual([]);
+
+      const audit = await testPrisma().auditEvent.findMany({ where: { kind: 'approve' } });
+      expect(audit).toHaveLength(1);
+      expect(audit[0]).toMatchObject({
+        outcome: 'ok',
+        targetUserId: u.id,
+        targetEmailMasked: 'n***@example.com',
+      });
+    });
+
+    it('rejects a pending account: the row is gone and the email can sign up again', async () => {
+      const u = await createUser('gone@example.com', 'learner password', 'pending');
+      expect((await act(u.id, 'reject')).status).toBe(204);
+      expect(await testPrisma().user.findUnique({ where: { id: u.id } })).toBeNull();
+      expect((await login(u.email, u.password)).status).toBe(401);
+
+      const again = await http()
+        .post('/api/auth/signup')
+        .send({ email: u.email, password: 'another password', acceptDataNote: true });
+      expect(again.status).toBe(202);
+      const row = await testPrisma().user.findUniqueOrThrow({ where: { email: u.email } });
+      expect(row.id).not.toBe(u.id);
+      expect(row.status).toBe('pending');
+
+      const audit = await testPrisma().auditEvent.findMany({ where: { kind: 'reject' } });
+      expect(audit[0]).toMatchObject({
+        outcome: 'ok',
+        targetUserId: u.id,
+        targetEmailMasked: 'g***@example.com',
+      });
+    });
+
+    it('answers 409 status_changed with the current status, and 404 for an unknown id', async () => {
+      const active = await createUser('a@example.com', 'learner password', 'active');
+      const res = await act(active.id, 'approve');
+      expect(res.status).toBe(409);
+      expectMatchesContract(res, 'POST', '/admin/users/{id}/approve');
+      expect(res.body).toMatchObject({ code: 'status_changed', currentStatus: 'active' });
+      expect((await act(active.id, 'reject')).body.currentStatus).toBe('active');
+
+      expect((await act(uuidv7(), 'approve')).status).toBe(404);
+      expect((await act('not-a-uuid', 'approve')).status).toBe(404);
+      const conflicts = await testPrisma().auditEvent.findMany({ where: { outcome: 'status_changed' } });
+      expect(conflicts).toHaveLength(2);
+    });
+
+    it('lets exactly one of a parallel approve and reject win', async () => {
+      const u = await createUser('race@example.com', 'learner password', 'pending');
+      const [a, r] = await Promise.all([act(u.id, 'approve'), act(u.id, 'reject')]);
+      const codes = [a.status, r.status].sort();
+      expect(codes.filter((c) => c === 409)).toHaveLength(1);
+      expect(codes.some((c) => c === 200 || c === 204)).toBe(true);
+    });
+
+    it('needs an admin session and the right Origin', async () => {
+      const u = await createUser('p@example.com', 'learner password', 'pending');
+      expect((await http().post(`/api/admin/users/${u.id}/approve`).set('Origin', TEST_ORIGIN)).status).toBe(
+        401,
+      );
+      expect((await http().post(`/api/admin/users/${u.id}/approve`).set('Cookie', cookie)).status).toBe(403);
+    });
+  });
+
+  describe('SC-003: learners are isolated, and the admin sees no learning data', () => {
+    it('each learner sees only their own videos and notebook', async () => {
+      const a = await createUser('a@example.com', 'learner password a');
+      const b = await createUser('b@example.com', 'learner password b');
+      const ta = (await login(a.email, a.password)).body.accessToken as string;
+      const tb = (await login(b.email, b.password)).body.accessToken as string;
+      await http()
+        .post('/api/videos')
+        .set('Authorization', `Bearer ${ta}`)
+        .send({ url: 'https://youtu.be/aaaaaaaaaaa' })
+        .expect(201);
+      await http()
+        .post('/api/videos')
+        .set('Authorization', `Bearer ${tb}`)
+        .send({ url: 'https://youtu.be/bbbbbbbbbbb' })
+        .expect(201);
+
+      const va = await http().get('/api/videos').set('Authorization', `Bearer ${ta}`);
+      const vb = await http().get('/api/videos').set('Authorization', `Bearer ${tb}`);
+      expect(va.body.map((v: { youtubeId: string }) => v.youtubeId)).toEqual(['aaaaaaaaaaa']);
+      expect(vb.body.map((v: { youtubeId: string }) => v.youtubeId)).toEqual(['bbbbbbbbbbb']);
+      const na = await http().get('/api/notebook').set('Authorization', `Bearer ${ta}`);
+      expect(na.status).toBe(200);
+
+      const admin = await list();
+      expect(JSON.stringify(admin.body)).not.toMatch(/aaaaaaaaaaa|bbbbbbbbbbb/);
+    });
+  });
+
+  describe('US6: disable and enable', () => {
+    it('disables an active account and revokes its refresh tokens; enable restores sign-in', async () => {
+      const u = await createUser('d@example.com', 'learner password', 'active');
+      const signIn = await login(u.email, u.password);
+      const refresh = cookieFrom(signIn.headers['set-cookie'] as unknown as string[], 'refresh_token')!;
+
+      const off = await act(u.id, 'disable');
+      expect(off.status).toBe(200);
+      expectMatchesContract(off, 'POST', '/admin/users/{id}/disable');
+      expect(off.body.status).toBe('disabled');
+      expect(await testPrisma().refreshToken.count({ where: { userId: u.id, revokedAt: null } })).toBe(0);
+      expect((await http().post('/api/auth/refresh').set('Cookie', refresh)).status).toBe(401);
+      expect((await login(u.email, u.password)).body.code).toBe('account_disabled');
+
+      const on = await act(u.id, 'enable');
+      expect(on.status).toBe(200);
+      expect(on.body.status).toBe('active');
+      expect((await login(u.email, u.password)).status).toBe(200);
+
+      const kinds = (
+        await testPrisma().auditEvent.findMany({ where: { targetUserId: u.id }, orderBy: { at: 'asc' } })
+      ).map((e) => e.kind);
+      expect(kinds).toEqual(['disable', 'enable']);
+    });
+
+    it('refuses disable on a pending account and enable on an active one', async () => {
+      const p = await createUser('p@example.com', 'learner password', 'pending');
+      const a = await createUser('a@example.com', 'learner password', 'active');
+      expect((await act(p.id, 'disable')).body).toMatchObject({
+        code: 'status_changed',
+        currentStatus: 'pending',
+      });
+      expect((await act(a.id, 'enable')).body).toMatchObject({
+        code: 'status_changed',
+        currentStatus: 'active',
+      });
+    });
+  });
+
+  describe('US7: set a new password', () => {
+    it.each(['active', 'pending', 'disabled'] as const)(
+      'replaces the password of a %s account, revokes refresh tokens and keeps the status',
+      async (status) => {
+        const u = await createUser(`${status}@example.com`, 'old password 1', 'active');
+        const signIn = await login(u.email, u.password);
+        const refresh = cookieFrom(signIn.headers['set-cookie'] as unknown as string[], 'refresh_token')!;
+        await testPrisma().user.update({ where: { id: u.id }, data: { status } });
+
+        const res = await act(u.id, 'password', { password: 'brand new password' });
+        expect(res.status).toBe(204);
+        const row = await testPrisma().user.findUniqueOrThrow({ where: { id: u.id } });
+        expect(row.status).toBe(status);
+        expect(await verifyPassword(row.passwordHash, 'brand new password')).toBe(true);
+        expect((await http().post('/api/auth/refresh').set('Cookie', refresh)).status).toBe(401);
+        if (status === 'active') {
+          expect((await login(u.email, 'old password 1')).status).toBe(401);
+          expect((await login(u.email, 'brand new password')).status).toBe(200);
+        }
+        const audit = await testPrisma().auditEvent.findMany({ where: { kind: 'set_password' } });
+        expect(audit).toHaveLength(1);
+        expect(JSON.stringify(audit)).not.toContain('brand new password');
+      },
+    );
+
+    it('answers 422 for a too short or too long password', async () => {
+      const u = await createUser('x@example.com', 'old password 1');
+      const short = await act(u.id, 'password', { password: 'short' });
+      expect(short.status).toBe(422);
+      expect(short.body.code).toBe('validation_error');
+      expect((await act(u.id, 'password', { password: 'x'.repeat(257) })).status).toBe(422);
+    });
+  });
+});

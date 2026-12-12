@@ -4,7 +4,10 @@ import type { AppConfig } from '../common/config/config';
 import { APP_CONFIG } from '../common/config/config.module';
 import { validateBody } from '../common/http/validate';
 import { AuthService, type IssuedTokens } from './auth.service';
+import { AuditService } from '../audit/audit.service';
+import { ProblemException } from '../common/http/problem';
 import { CurrentUserId, JwtAuthGuard } from './jwt-auth.guard';
+import { SignupRateLimiter } from './signup-rate-limiter';
 
 export const REFRESH_COOKIE = 'refresh_token';
 
@@ -18,13 +21,67 @@ const LOGIN_SCHEMA = {
   },
 } as const;
 
-/** No sign-up route on purpose: the owner account is created by `npm run seed:owner`. */
+/** Same rules as `SignupRequest` in packages/contracts/openapi.yaml (spec 003). */
+const SIGNUP_SCHEMA = {
+  type: 'object',
+  required: ['email', 'password', 'acceptDataNote'],
+  additionalProperties: false,
+  properties: {
+    email: { type: 'string', format: 'email', maxLength: 320 },
+    password: { type: 'string', minLength: 8, maxLength: 256 },
+    acceptDataNote: { const: true },
+  },
+} as const;
+
+/**
+ * Learner auth. Sign-up creates a pending account that an admin approves (spec 003); it is off
+ * unless SIGNUP_ENABLED=true. Accounts can also be made with `npm run seed:user`.
+ */
 @Controller('auth')
 export class AuthController {
   constructor(
     private readonly auth: AuthService,
+    private readonly signupLimiter: SignupRateLimiter,
+    private readonly audit: AuditService,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
+
+  /**
+   * Always `202 { status: 'pending' }` for a valid request, new or existing email (FR-010).
+   * Order: closed → rate limit (every attempt counts) → validation → sign-up.
+   */
+  @Post('signup')
+  @HttpCode(202)
+  async signup(@Body() body: unknown, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    if (!this.config.signup.enabled) {
+      await this.audit.record({ kind: 'signup', outcome: 'closed', ip: req.ip });
+      throw new ProblemException(404, { code: 'signup_closed', detail: 'Sign-up is closed' });
+    }
+    const key = SignupRateLimiter.key(req.ip);
+    const wait = this.signupLimiter.retryAfterS(key);
+    if (wait > 0) {
+      await this.audit.record({ kind: 'signup', outcome: 'rate_limited', ip: req.ip });
+      throw new ProblemException(429, {
+        code: 'too_many_signup_attempts',
+        detail: 'Too many sign-up attempts. Try again later.',
+        retryAfterS: wait,
+        headers: { 'Retry-After': String(wait) },
+      });
+    }
+    this.signupLimiter.hit(key);
+
+    let input: { email: string; password: string };
+    try {
+      // trim before validation, so "New@Example.com " is accepted (FR-003)
+      input = validateBody<{ email: string; password: string }>(SIGNUP_SCHEMA, trimEmail(body), 422);
+    } catch (err) {
+      await this.audit.record({ kind: 'signup', outcome: 'invalid', ip: req.ip });
+      throw err;
+    }
+    await this.auth.signup(input.email, input.password, req.ip);
+    res.setHeader('Cache-Control', 'no-store');
+    return { status: 'pending' as const };
+  }
 
   @Post('login')
   @HttpCode(200)
@@ -61,4 +118,10 @@ export class AuthController {
     res.setHeader('Cache-Control', 'no-store');
     return { accessToken: t.accessToken, expiresIn: t.expiresIn };
   }
+}
+
+function trimEmail(body: unknown): unknown {
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) return body;
+  const b = body as Record<string, unknown>;
+  return typeof b.email === 'string' ? { ...b, email: b.email.trim() } : body;
 }

@@ -1,0 +1,6 @@
+/** Admin area entry: loaded lazily, so this code is not in the learner bundle (spec 003 R11). */
+export { AdminRoot } from './AdminRoot';
+export { AdminLayout } from './AdminLayout';
+export { AdminLoginPage } from './AdminLoginPage';
+export { RequireAdmin } from './RequireAdmin';
+export { UsersPage } from './UsersPage';

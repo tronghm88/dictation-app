@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { JobStatus, JobType, Prisma } from '@prisma/client';
+import { Prisma, type JobStatus, type JobType } from '@prisma/client';
 import type { AppConfig } from '../common/config/config';
 import { APP_CONFIG } from '../common/config/config.module';
 import { PrismaService } from '../common/db/prisma.service';
@@ -20,6 +20,8 @@ export interface JobRow {
 export interface ClaimingDevice {
   id: string;
   userId: string;
+  /** Marked by the operator with `device:share` (spec 003 FR-040, constitution III). */
+  isShared: boolean;
 }
 
 /**
@@ -36,7 +38,10 @@ export class JobsService {
   ) {}
 
   /**
-   * Claims the oldest queued job of the device owner with `FOR UPDATE SKIP LOCKED`.
+   * Claims the oldest queued job of the device owner with `FOR UPDATE SKIP LOCKED`. A shared
+   * device (spec 003 FR-040), while SHARED_WORKER_ENABLED is on, claims the oldest queued job of
+   * any `active` learner instead (FIFO across accounts, FR-041). Jobs of pending or disabled
+   * learners are never claimed; they wait until the account is active again.
    * If the device already holds a processing job (the worker retried the call after a network
    * error, or restarted), that job is returned again: a device never holds two jobs, and the
    * attempt is not counted twice. `locked_at` is not refreshed, so the reaper still bounds it.
@@ -46,21 +51,26 @@ export class JobsService {
       // One claim at a time per device, so two parallel retries cannot take two jobs.
       await tx.$queryRaw`SELECT id FROM devices WHERE id = ${device.id}::uuid FOR UPDATE`;
 
-      const held = await userScoped(tx.job, device.userId).findFirst({
+      // By device, not by owner: a shared device may hold a job of another learner.
+      const held = await tx.job.findFirst({
         where: { deviceId: device.id, status: 'processing', type: { in: types } },
         orderBy: { lockedAt: 'desc' },
       });
       if (held) return toRow(held);
+
+      const shared = device.isShared && this.config.sharedWorker.enabled;
+      const owner = shared ? Prisma.empty : Prisma.sql`AND j.user_id = ${device.userId}::uuid`;
 
       const rows = await tx.$queryRaw<JobRow[]>`
         UPDATE jobs
         SET status = 'processing', locked_at = now(), device_id = ${device.id}::uuid,
             attempts = attempts + 1, updated_at = now()
         WHERE id = (
-          SELECT id FROM jobs
-          WHERE user_id = ${device.userId}::uuid AND status = 'queued' AND type = ANY(${types}::job_type[])
-          ORDER BY created_at
-          FOR UPDATE SKIP LOCKED
+          SELECT j.id FROM jobs j
+          JOIN users u ON u.id = j.user_id AND u.status = 'active'
+          WHERE j.status = 'queued' AND j.type = ANY(${types}::job_type[]) ${owner}
+          ORDER BY j.created_at, j.id
+          FOR UPDATE OF j SKIP LOCKED
           LIMIT 1
         )
         RETURNING id::text, user_id::text AS "userId", type::text, ref_id::text AS "refId",

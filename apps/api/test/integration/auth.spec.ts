@@ -4,7 +4,7 @@ import jwt from 'jsonwebtoken';
 import request from 'supertest';
 import { LoginRateLimiter } from '../../src/auth/login-rate-limiter';
 import { verifyPassword } from '../../src/auth/password';
-import { seedOwner } from '../../src/auth/seed-owner';
+import { seedUser } from '../../src/auth/seed-user';
 import { expectMatchesContract } from '../contract/openapi-validator';
 import {
   TEST_JWT_SECRET,
@@ -206,13 +206,15 @@ describe('learner auth (research R5)', () => {
     });
   });
 
-  describe('seed:owner (no public sign-up)', () => {
-    it('creates the owner, then updates the password and revokes old refresh tokens', async () => {
-      const created = await seedOwner(testPrisma(), 'Owner@Example.com', 'first password 1');
+  describe('seed:user (spec 003 FR-050, was seed:owner)', () => {
+    it('creates an active learner with a lower-case email, then updates the password and revokes old refresh tokens', async () => {
+      const created = await seedUser(testPrisma(), ' Owner@Example.com ', 'first password 1');
       expect(created.action).toBe('created');
+      const row = await testPrisma().user.findUniqueOrThrow({ where: { id: created.userId } });
+      expect(row).toMatchObject({ email: 'owner@example.com', status: 'active', dataNoteVersion: null });
       expect((await login('owner@example.com', 'first password 1')).status).toBe(200);
 
-      const updated = await seedOwner(testPrisma(), 'owner@example.com', 'second password 2');
+      const updated = await seedUser(testPrisma(), 'owner@example.com', 'second password 2');
       expect(updated).toEqual({ action: 'updated', userId: created.userId });
       const user = await testPrisma().user.findUniqueOrThrow({ where: { id: created.userId } });
       expect(user.passwordHash).toMatch(/^\$argon2id\$/);
@@ -221,7 +223,20 @@ describe('learner auth (research R5)', () => {
       expect(await testPrisma().user.count()).toBe(1);
     });
 
-    it('has no sign-up route', async () => {
+    it('keeps the status of an existing account (approval goes through the admin page)', async () => {
+      const pending = await createUser('wait@example.com', 'old password 1', 'pending');
+      await seedUser(testPrisma(), 'wait@example.com', 'new password 22');
+      const row = await testPrisma().user.findUniqueOrThrow({ where: { id: pending.id } });
+      expect(row.status).toBe('pending');
+      expect(await verifyPassword(row.passwordHash, 'new password 22')).toBe(true);
+    });
+
+    it('rejects a bad email or password', async () => {
+      await expect(seedUser(testPrisma(), 'nope', 'long enough 1')).rejects.toThrow(/email/);
+      await expect(seedUser(testPrisma(), 'a@example.com', 'short')).rejects.toThrow(/Password/);
+    });
+
+    it('has no register route', async () => {
       const res = await http().post('/api/auth/register').send({ email: 'x@example.com', password: 'password123' });
       expect(res.status).toBe(404);
       expect(res.headers['content-type']).toMatch(/^application\/problem\+json/);

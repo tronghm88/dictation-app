@@ -35,4 +35,28 @@ describe('OpenAPI contract helper', () => {
     expect(() => validateResponse('GET', '/auth/login', 200, {})).toThrow(/no operation/);
     expect(() => validateResponse('POST', '/auth/login', 500, {})).toThrow(/does not declare status 500/);
   });
+
+  describe('spec 003 sign-up and status codes', () => {
+    it('declares POST /auth/signup with a strict 202 body', () => {
+      expect(validateResponse('POST', '/auth/signup', 202, { status: 'pending' }).valid).toBe(true);
+      expect(validateResponse('POST', '/auth/signup', 202, { status: 'active' }).valid).toBe(false);
+      expect(validateResponse('POST', '/auth/signup', 202, { status: 'pending', userId: 'x' }).valid).toBe(false);
+    });
+
+    it('declares the 404, 422 and 429 problems of sign-up', () => {
+      const problem = { type: 'urn:dictation:problem:x', title: 't', status: 404 };
+      for (const status of [404, 422, 429]) {
+        expect(validateResponse('POST', '/auth/signup', status, { ...problem, status }, 'application/problem+json').valid).toBe(
+          true,
+        );
+      }
+    });
+
+    it('declares 403 on login and device confirm, and 409 on adding a video', () => {
+      const p = (status: number) => ({ type: 'urn:dictation:problem:x', title: 't', status });
+      expect(validateResponse('POST', '/auth/login', 403, p(403), 'application/problem+json').valid).toBe(true);
+      expect(validateResponse('POST', '/auth/device/confirm', 403, p(403), 'application/problem+json').valid).toBe(true);
+      expect(validateResponse('POST', '/videos', 409, p(409), 'application/problem+json').valid).toBe(true);
+    });
+  });
 });

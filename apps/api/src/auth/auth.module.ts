@@ -1,12 +1,15 @@
 import { Module } from '@nestjs/common';
+import { AuditModule } from '../audit/audit.module';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { JwtAuthGuard } from './jwt-auth.guard';
 import { LoginRateLimiter } from './login-rate-limiter';
+import { SignupRateLimiter } from './signup-rate-limiter';
 
 @Module({
+  imports: [AuditModule],
   controllers: [AuthController],
-  providers: [AuthService, LoginRateLimiter, JwtAuthGuard],
-  exports: [JwtAuthGuard],
+  providers: [AuthService, LoginRateLimiter, SignupRateLimiter, JwtAuthGuard],
+  exports: [JwtAuthGuard, LoginRateLimiter],
 })
 export class AuthModule {}

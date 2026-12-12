@@ -24,6 +24,19 @@ export function isApiError(err: unknown): err is ApiError {
   return err instanceof ApiError;
 }
 
+/** The api's problem code (`urn:dictation:problem:<code>`), or undefined for other errors. */
+export function problemCode(err: unknown): string | undefined {
+  if (!isApiError(err)) return undefined;
+  const m = /^urn:dictation:problem:(.+)$/.exec(err.type);
+  return m?.[1];
+}
+
+/** An extension member of the problem body (for example `limit` or `errors`). */
+export function problemMember(err: unknown, name: string): unknown {
+  if (!isApiError(err) || !err.problem) return undefined;
+  return (err.problem as Record<string, unknown>)[name];
+}
+
 function isProblem(value: unknown): value is Problem {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
   const v = value as Record<string, unknown>;

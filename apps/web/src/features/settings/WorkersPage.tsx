@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { isApiError } from '../../api';
+import { useMeta } from '../../app/meta';
 import type { Device } from '../../api';
 import { useApi } from '../../app/auth/AuthContext';
 import styles from './settings.module.css';
@@ -176,6 +177,9 @@ function DeviceRow({ device }: { device: Device }) {
 function DeviceList() {
   const api = useApi();
   const devices = useQuery({ queryKey: devicesQueryKey, queryFn: () => api.get('/devices') });
+  const { sharedWorkerEnabled } = useMeta();
+  // spec 003 FR-044: a learner without their own worker gets lessons from the shared worker
+  const hasActive = devices.isSuccess && devices.data.some((d) => !d.revokedAt);
 
   return (
     <section aria-labelledby="worker-list-title">
@@ -184,6 +188,11 @@ function DeviceList() {
       {devices.isError && (
         <p role="alert" className="alert-error">
           Không tải được danh sách worker.
+        </p>
+      )}
+      {devices.isSuccess && sharedWorkerEnabled && !hasActive && (
+        <p className="hint">
+          Bài học của bạn được chuẩn bị bởi máy xử lý chung. Bạn không cần đăng ký máy riêng.
         </p>
       )}
       {devices.isSuccess && devices.data.length === 0 && <p className="hint">Chưa có worker nào.</p>}

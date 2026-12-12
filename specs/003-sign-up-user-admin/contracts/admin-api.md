@@ -71,6 +71,6 @@ All actions: `POST /api/admin/users/{id}/<action>`. `{id}` not a UUID or not fou
 | `reject` | `pending →` deleted | — | `204` | Row deleted; email free for a new sign-up |
 | `disable` | `active → disabled` | — | `200` user item | All refresh tokens revoked |
 | `enable` | `disabled → active` | — | `200` user item | — |
-| `password` | `active`, `disabled` or `pending` (unchanged) | `{ "password": "..." }` (8–256) | `204` | Password hash replaced; all refresh tokens revoked. `422 validation_failed` for a bad password |
+| `password` | `active`, `disabled` or `pending` (unchanged) | `{ "password": "..." }` (8–256) | `204` | Password hash replaced; all refresh tokens revoked. `422 validation_error` for a bad password |
 
 The confirmation step (FR-033a, FR-034) is in the web UI; the api does not need a second call.

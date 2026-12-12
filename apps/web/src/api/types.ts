@@ -67,3 +67,5 @@ export type TimeRange = components['schemas']['TimeRange'];
 export type VocabItem = components['schemas']['VocabItem'];
 export type NotebookEntry = components['schemas']['NotebookEntry'];
 export type Card = components['schemas']['Card'];
+export type Meta = components['schemas']['Meta'];
+export type SignupRequest = components['schemas']['SignupRequest'];

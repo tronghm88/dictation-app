@@ -21,6 +21,10 @@ export interface ServerDefaults {
   deviceAuth: { userCodeTtlS: number; pollIntervalS: number };
   /** Learner-facing player values; sent to the web in the lesson's effective config. */
   player: { padMs: number; minRangeS: number };
+  /** Videos `queued` or `processing` one learner may have at a time (spec 003 FR-043). */
+  videos: { maxWaitingPerUser: number };
+  /** Rows per page on the admin user list (spec 003 FR-030). */
+  admin: { pageSize: number };
 }
 
 export const SERVER_DEFAULTS: Readonly<ServerDefaults> = Object.freeze({
@@ -36,6 +40,8 @@ export const SERVER_DEFAULTS: Readonly<ServerDefaults> = Object.freeze({
   deviceAuth: { userCodeTtlS: 600, pollIntervalS: 5 },
   // sentence padding (F-10, range 150–250 ms) and minimum time-range length (clarification Q4)
   player: { padMs: 200, minRangeS: 0.5 },
+  videos: { maxWaitingPerUser: 3 },
+  admin: { pageSize: 50 },
 });
 
 export interface AppConfig {
@@ -51,6 +57,12 @@ export interface AppConfig {
   /** Requests per device on `/ingest/*` (Principle III: rate limits on the ingest API). */
   ingestRateLimit: { max: number; windowS: number };
   webPublicUrl: string;
+  /** Learner sign-up (spec 003). Off by default until phase B is opened (constitution 4.0.0). */
+  signup: { enabled: boolean; rateLimit: { max: number; windowS: number }; dataNoteVersion: string };
+  /** A device marked shared prepares jobs of every active account (spec 003 R8). Off by default. */
+  sharedWorker: { enabled: boolean };
+  /** Admin sessions: idle timeout and maximum age (spec 003 FR-024). */
+  admin: { idleTimeoutMin: number; maxSessionH: number };
   /**
    * Express `trust proxy`: which reverse proxy may set X-Forwarded-For (e.g. nginx on the same
    * VPS → `loopback`). `false` = no proxy; the client address is the socket address.
@@ -148,6 +160,13 @@ export function loadConfig(env: Env = process.env): AppConfig {
     },
     ingestRateLimit: { max: int('INGEST_RATE_LIMIT_MAX', 60), windowS: int('INGEST_RATE_LIMIT_WINDOW_S', 60) },
     webPublicUrl,
+    signup: {
+      enabled: bool('SIGNUP_ENABLED', false),
+      rateLimit: { max: int('SIGNUP_RATE_LIMIT_MAX', 5), windowS: int('SIGNUP_RATE_LIMIT_WINDOW_S', 900) },
+      dataNoteVersion: str('SIGNUP_DATA_NOTE_VERSION') ?? '2026-12-1',
+    },
+    sharedWorker: { enabled: bool('SHARED_WORKER_ENABLED', false) },
+    admin: { idleTimeoutMin: int('ADMIN_IDLE_TIMEOUT_MIN', 30), maxSessionH: int('ADMIN_MAX_SESSION_H', 8) },
     trustProxy: trustProxy ?? false,
     ai: {
       enabled: aiEnabled,

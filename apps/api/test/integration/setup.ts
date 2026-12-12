@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import { PrismaClient } from '@prisma/client';
+import { PrismaClient, type UserStatus } from '@prisma/client';
 import request from 'supertest';
 import { uuidv7 } from 'uuidv7';
 import { AppModule } from '../../src/app.module';
@@ -27,6 +27,18 @@ export function setTestEnv(overrides: Record<string, string> = {}): void {
   delete process.env.INGEST_RATE_LIMIT_WINDOW_S;
   delete process.env.AI_REPORTS_ENABLED;
   delete process.env.TRUST_PROXY;
+  // spec 003: switches default off; tests turn them on with overrides
+  for (const name of [
+    'SIGNUP_ENABLED',
+    'SIGNUP_RATE_LIMIT_MAX',
+    'SIGNUP_RATE_LIMIT_WINDOW_S',
+    'SIGNUP_DATA_NOTE_VERSION',
+    'SHARED_WORKER_ENABLED',
+    'ADMIN_IDLE_TIMEOUT_MIN',
+    'ADMIN_MAX_SESSION_H',
+  ]) {
+    delete process.env[name];
+  }
   Object.assign(process.env, overrides);
 }
 
@@ -62,15 +74,50 @@ export async function truncateAll(client: PrismaClient = testPrisma()): Promise<
   await client.$executeRawUnsafe(`TRUNCATE TABLE ${list} RESTART IDENTITY CASCADE`);
 }
 
-export async function createUser(email = 'owner@example.com', password = 'correct horse battery'): Promise<{
+/** Creates a learner. Default status `active` (the owner and approved learners, spec 003). */
+export async function createUser(
+  email = 'owner@example.com',
+  password = 'correct horse battery',
+  status: UserStatus = 'active',
+): Promise<{
   id: string;
   email: string;
   password: string;
 }> {
   const user = await testPrisma().user.create({
-    data: { id: uuidv7(), email, passwordHash: await hashPassword(password) },
+    data: { id: uuidv7(), email, passwordHash: await hashPassword(password), status },
   });
   return { id: user.id, email: user.email, password };
+}
+
+/** Creates an admin account (spec 003 FR-021); `seed:admin` does the same in production. */
+export async function createAdmin(
+  email = 'admin@example.com',
+  password = 'admin password 123',
+): Promise<{ id: string; email: string; password: string }> {
+  const admin = await testPrisma().admin.create({
+    data: { id: uuidv7(), email, passwordHash: await hashPassword(password) },
+  });
+  return { id: admin.id, email: admin.email, password };
+}
+
+/** The Origin the admin api accepts in tests (WEB_PUBLIC_URL of setTestEnv). */
+export const TEST_ORIGIN = 'http://localhost:5173';
+
+/** Signs in on the admin api and returns the `admin_session=…` cookie pair. */
+export async function adminLogin(
+  app: INestApplication,
+  email = 'admin@example.com',
+  password = 'admin password 123',
+): Promise<string> {
+  const res = await request(app.getHttpServer())
+    .post('/api/admin/login')
+    .set('Origin', TEST_ORIGIN)
+    .send({ email, password });
+  if (res.status !== 200) throw new Error(`admin login failed with ${res.status}`);
+  const cookie = cookieFrom(res.headers['set-cookie'] as unknown as string[], 'admin_session');
+  if (!cookie) throw new Error('admin login set no admin_session cookie');
+  return cookie;
 }
 
 /** Extracts `name=value` of a Set-Cookie header, for sending the cookie back. */

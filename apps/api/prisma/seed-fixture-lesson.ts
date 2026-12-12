@@ -5,7 +5,7 @@
  *
  *   npm run seed:fixture -w apps/api -- --email you@example.com [--youtube-id abcdefghijk]
  *
- * Needs DATABASE_URL only, and an existing user (see `seed:owner`). When the user already has
+ * Needs DATABASE_URL only, and an existing user (see `seed:user`). When the user already has
  * the fixture video, nothing is changed. The text is written for this project (no transcript
  * of a real video); the YouTube id is a placeholder unless `--youtube-id` is given.
  */
@@ -264,7 +264,7 @@ async function main(): Promise<void> {
   const prisma = new PrismaClient();
   try {
     const user = await prisma.user.findUnique({ where: { email: email.trim() }, select: { id: true } });
-    if (!user) throw new Error('No user with this email; create it first with seed:owner');
+    if (!user) throw new Error('No user with this email; create it first with seed:user');
     const result = await seedFixtureLesson(prisma, user.id, youtubeId);
     process.stdout.write(
       `Fixture lesson ${result.created ? 'created' : 'already exists'}: video ${result.videoId} (${result.segmentIds.length} sentences)\n`,

@@ -21,6 +21,12 @@
   margin-top: 4px;
 }
 
+.switchLink {
+  display: block;
+  margin-top: 14px;
+  text-align: center;
+}
+
 /* Settings tabs */
 .tabs {
   display: flex;

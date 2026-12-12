@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ScheduleModule } from '@nestjs/schedule';
+import { AdminModule } from './admin/admin.module';
 import { AuthModule } from './auth/auth.module';
 import { ConfigModule } from './common/config/config.module';
 import { PrismaModule } from './common/db/prisma.service';
@@ -8,6 +9,7 @@ import { HealthController } from './health.controller';
 import { IngestModule } from './ingest/ingest.module';
 import { JobsModule } from './jobs/jobs.module';
 import { LessonsModule } from './lessons/lessons.module';
+import { MetaModule } from './meta/meta.module';
 import { NotebookModule } from './notebook/notebook.module';
 import { PracticeModule } from './practice/practice.module';
 import { VideosModule } from './videos/videos.module';
@@ -25,6 +27,8 @@ import { VideosModule } from './videos/videos.module';
     LessonsModule,
     PracticeModule,
     NotebookModule,
+    MetaModule,
+    AdminModule,
   ],
   controllers: [HealthController],
 })

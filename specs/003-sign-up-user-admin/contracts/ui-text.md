@@ -22,11 +22,11 @@ No learner page links to `/admin/*` (US8).
 |---|---|---|
 | Create an account (link) | `/login` | Tạo tài khoản |
 | Already have an account? Sign in | `/signup` | Đã có tài khoản? Đăng nhập |
-| Enter a valid email address | `invalid_email` | Hãy nhập một địa chỉ email hợp lệ. |
-| Password needs at least 8 characters | `too_short` | Mật khẩu cần ít nhất 8 ký tự. |
-| Password is too long (over 256) | `too_long` | Mật khẩu dài quá 256 ký tự. |
+| Enter a valid email address | `/email` `format` or `maxLength` | Hãy nhập một địa chỉ email hợp lệ. |
+| Password needs at least 8 characters | `/password` `minLength` | Mật khẩu cần ít nhất 8 ký tự. |
+| Password is too long (over 256) | `/password` `maxLength` | Mật khẩu dài quá 256 ký tự. |
 | Passwords do not match | web only | Hai mật khẩu không khớp. |
-| Please read and accept the note to continue | `acceptDataNote` `required` | Hãy đọc và đồng ý với ghi chú để tiếp tục. |
+| Please read and accept the note to continue | `/acceptDataNote` `const`, or `required` | Hãy đọc và đồng ý với ghi chú để tiếp tục. |
 | Thanks. Your account is waiting for approval… | `202 pending` | Cảm ơn bạn. Tài khoản đang chờ quản trị viên duyệt. Bạn có thể đăng nhập sau khi được duyệt. |
 | Too many attempts, try again later | `429` | Bạn đã thử quá nhiều lần. Hãy thử lại sau {n} phút. |
 | Sign-up is closed | `404 signup_closed` | Hiện chưa mở đăng ký. |

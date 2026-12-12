@@ -111,6 +111,47 @@ describe('videos (US1)', () => {
     });
   });
 
+  describe('waiting limit (spec 003 FR-043)', () => {
+    const url = (i: number) => ({ url: `https://youtu.be/vid${String(i).padStart(8, '0')}` });
+
+    it('409 too_many_waiting for the 4th waiting video; an existing video is still returned', async () => {
+      const { accessToken } = await loginAs(app);
+      for (let i = 0; i < 3; i += 1) expect((await addVideo(accessToken, url(i))).status).toBe(201);
+      const fourth = await addVideo(accessToken, url(3));
+      expect(fourth.status).toBe(409);
+      expectMatchesContract(fourth, 'POST', '/videos');
+      expect(fourth.body).toMatchObject({ code: 'too_many_waiting', limit: 3 });
+      expect((await addVideo(accessToken, url(0))).status).toBe(200);
+    });
+
+    it('ready and failed videos do not count', async () => {
+      const { userId, accessToken } = await loginAs(app);
+      for (let i = 0; i < 3; i += 1) await addVideo(accessToken, url(i));
+      const [a, b] = await testPrisma().video.findMany({ where: { userId }, orderBy: { createdAt: 'asc' }, take: 2 });
+      await testPrisma().video.update({ where: { id: a!.id }, data: { status: 'ready' } });
+      await testPrisma().video.update({ where: { id: b!.id }, data: { status: 'failed' } });
+      expect((await addVideo(accessToken, url(3))).status).toBe(201);
+      expect((await addVideo(accessToken, url(4))).status).toBe(201);
+      expect((await addVideo(accessToken, url(5))).status).toBe(409);
+    });
+
+    it('5 parallel adds with 2 waiting create exactly 1 video', async () => {
+      const { userId, accessToken } = await loginAs(app);
+      for (let i = 0; i < 2; i += 1) await addVideo(accessToken, url(i));
+      const results = await Promise.all([10, 11, 12, 13, 14].map((i) => addVideo(accessToken, url(i))));
+      expect(results.filter((r) => r.status === 201)).toHaveLength(1);
+      expect(results.filter((r) => r.status === 409)).toHaveLength(4);
+      expect(await testPrisma().video.count({ where: { userId } })).toBe(3);
+    });
+
+    it('the limit is per learner', async () => {
+      const a = await loginAs(app, 'a@example.com');
+      const b = await loginAs(app, 'b@example.com');
+      for (let i = 0; i < 3; i += 1) await addVideo(a.accessToken, url(i));
+      expect((await addVideo(b.accessToken, url(0))).status).toBe(201);
+    });
+  });
+
   describe('GET /api/videos', () => {
     it('lists only the learner\'s videos, newest first, with status and latest error', async () => {
       const owner = await loginAs(app);

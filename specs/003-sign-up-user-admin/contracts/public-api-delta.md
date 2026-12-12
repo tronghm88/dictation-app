@@ -1,8 +1,11 @@
 # Contract: Learner and public API changes (web ↔ api)
 
 Delta on `packages/contracts/openapi.yaml`. Errors use the existing RFC 9457 problem format
-(`application/problem+json`, `code` member). Field errors use the `errors` member:
-`[{ "field": "email", "code": "invalid_email" }]`.
+(`application/problem+json`, `code` member). Field errors use the existing
+`validation_error` problem of `validateBody` (`apps/api/src/common/http/validate.ts`):
+`errors: [{ "path": "/email", "message": "...", "keyword": "format" }]`. The `keyword` member
+(the JSON Schema keyword that failed) is **new and additive**; the web app maps
+`path` + `keyword` to its message (`contracts/ui-text.md`).
 
 ## `GET /api/meta` (new, public)
 
@@ -32,8 +35,9 @@ Responses:
 - `202` — `{ "status": "pending" }`. The **same** body and about the same time for a new
   account and for an email that already has an account (FR-010). No cookie and no token are
   set: the person is not signed in (FR-007).
-- `422 validation_failed` — `errors[]` with `field` in `email | password | acceptDataNote` and
-  `code` in `invalid_email | too_short | too_long | required`.
+- `422 validation_error` — `errors[]` with `path` in `/email | /password | /acceptDataNote`
+  (or `/` with keyword `required` for a missing member) and `keyword` in
+  `format | maxLength | minLength | required | const`.
 - `429 too_many_signup_attempts` — `Retry-After` header (seconds) (FR-011).
 - `404 signup_closed` — `SIGNUP_ENABLED=false`.
 

@@ -110,14 +110,19 @@ export class IngestService {
     });
   }
 
-  /** Locks the job row. 404 when it is not the device owner's job; 409 when another device holds it. */
+  /**
+   * Locks the job row. A job is visible to a device when the device holds it (a shared device may
+   * hold another learner's job, spec 003 FR-040) or when it belongs to the device owner.
+   * 404 otherwise; 409 when another device holds it. Writes always go to `job.userId`.
+   */
   private async lockJob(tx: Prisma.TransactionClient, device: ClaimingDevice, jobId: string): Promise<JobRow> {
     const notFound = new ProblemException(404, { code: 'job_not_found', detail: 'Job not found' });
     if (!UUID.test(jobId)) throw notFound;
     const rows = await tx.$queryRaw<JobRow[]>`
       SELECT id::text, user_id::text AS "userId", type::text, ref_id::text AS "refId", status::text,
              attempts, error, device_id::text AS "deviceId"
-      FROM jobs WHERE id = ${jobId}::uuid AND user_id = ${device.userId}::uuid
+      FROM jobs
+      WHERE id = ${jobId}::uuid AND (device_id = ${device.id}::uuid OR user_id = ${device.userId}::uuid)
       FOR UPDATE`;
     const job = rows[0];
     if (!job) throw notFound;

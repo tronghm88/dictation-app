@@ -1,7 +1,7 @@
 import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import { json, mockBackend, problem, renderApp } from '../../test/renderApp';
+import { codedProblem, json, mockBackend, problem, renderApp } from '../../test/renderApp';
 
 describe('LoginPage', () => {
   it('signs in and returns to the page the user wanted', async () => {
@@ -65,5 +65,41 @@ describe('LoginPage', () => {
 
     expect(await screen.findByRole('heading', { name: 'Video' })).toBeInTheDocument();
     expect(router.state.location.pathname).toBe('/videos');
+  });
+
+  it.each([
+    ['account_pending', 'Tài khoản của bạn đang chờ duyệt.'],
+    ['account_disabled', 'Tài khoản này đã bị khóa. Hãy liên hệ quản trị viên.'],
+  ])('shows its own message for 403 %s (spec 003)', async (code, message) => {
+    const fetch = mockBackend({
+      'POST /auth/refresh': [problem(401, 'Unauthorized')],
+      'POST /auth/login': [codedProblem(403, code)],
+    });
+    renderApp('/login', fetch);
+    const user = userEvent.setup();
+    await user.type(await screen.findByLabelText('Email'), 'me@example.com');
+    await user.type(screen.getByLabelText('Mật khẩu'), 'right-pass');
+    await user.click(screen.getByRole('button', { name: 'Đăng nhập' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(message);
+  });
+
+  it('links to the sign-up page only when sign-up is open (spec 003 US8)', async () => {
+    const open = mockBackend({
+      'POST /auth/refresh': [problem(401, 'Unauthorized')],
+      'GET /meta': [json(200, { signupEnabled: true, sharedWorkerEnabled: false })],
+    });
+    const { router, unmount } = renderApp('/login', open);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('link', { name: 'Tạo tài khoản' }));
+    expect(router.state.location.pathname).toBe('/signup');
+    unmount();
+
+    const closed = mockBackend({
+      'POST /auth/refresh': [problem(401, 'Unauthorized')],
+      'GET /meta': [json(200, { signupEnabled: false, sharedWorkerEnabled: false })],
+    });
+    renderApp('/login', closed);
+    expect(await screen.findByRole('button', { name: 'Đăng nhập' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Tạo tài khoản' })).not.toBeInTheDocument();
   });
 });

@@ -21,6 +21,33 @@ describe('loadConfig', () => {
     expect(c.defaults).toEqual(SERVER_DEFAULTS);
   });
 
+  it('has the sign-up, shared-worker and admin settings, with both switches off (spec 003 R1)', () => {
+    const c = loadConfig(base);
+    expect(c.signup).toEqual({ enabled: false, rateLimit: { max: 5, windowS: 900 }, dataNoteVersion: '2026-12-1' });
+    expect(c.sharedWorker).toEqual({ enabled: false });
+    expect(c.admin).toEqual({ idleTimeoutMin: 30, maxSessionH: 8 });
+    expect(c.defaults.videos).toEqual({ maxWaitingPerUser: 3 });
+    expect(c.defaults.admin).toEqual({ pageSize: 50 });
+  });
+
+  it('reads the sign-up, shared-worker and admin settings from the environment', () => {
+    const c = loadConfig({
+      ...base,
+      SIGNUP_ENABLED: 'true',
+      SIGNUP_RATE_LIMIT_MAX: '3',
+      SIGNUP_RATE_LIMIT_WINDOW_S: '60',
+      SIGNUP_DATA_NOTE_VERSION: '2027-01-1',
+      SHARED_WORKER_ENABLED: 'true',
+      ADMIN_IDLE_TIMEOUT_MIN: '10',
+      ADMIN_MAX_SESSION_H: '2',
+    });
+    expect(c.signup).toEqual({ enabled: true, rateLimit: { max: 3, windowS: 60 }, dataNoteVersion: '2027-01-1' });
+    expect(c.sharedWorker).toEqual({ enabled: true });
+    expect(c.admin).toEqual({ idleTimeoutMin: 10, maxSessionH: 2 });
+    expect(() => loadConfig({ ...base, SIGNUP_ENABLED: 'yes' })).toThrow(/SIGNUP_ENABLED/);
+    expect(() => loadConfig({ ...base, ADMIN_IDLE_TIMEOUT_MIN: '0' })).toThrow(/ADMIN_IDLE_TIMEOUT_MIN/);
+  });
+
   it('fails fast listing the names of all missing variables', () => {
     expect(() => loadConfig({})).toThrow(ConfigError);
     try {
