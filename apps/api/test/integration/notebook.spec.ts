@@ -282,4 +282,37 @@ describe('notebook, cards and reviews (US4)', () => {
       expect(await testPrisma().review.count()).toBe(0);
     });
   });
+
+  describe('spec 002 US4: audio lessons', () => {
+    it('an entry from an audio sentence returns the source videoId and segmentId; the lesson opens at that sentence', async () => {
+      const { accessToken, videoId, segmentIds, vocabId } = await setup();
+      // the fixture lesson as an audio lesson (no YouTube id)
+      await testPrisma().video.update({
+        where: { id: videoId },
+        data: {
+          source: 'audio',
+          youtubeId: null,
+          audioSha256: 'c'.repeat(64),
+          audioKey: 'audio/0b6f3c2e-8d1a-4c9b-9f3e-2a7d5c1e4b60.m4a',
+          title: 'My recording',
+        },
+      });
+
+      const saved = await save(accessToken, { vocabItemId: vocabId('take a break') });
+      expect(saved.status).toBe(201);
+      expectMatchesContract(saved, 'POST', '/notebook');
+      expect(saved.body).toMatchObject({ videoId, segmentId: segmentIds[8], videoTitle: 'My recording' });
+
+      const listed = await list(accessToken);
+      expect(listed.body).toEqual([expect.objectContaining({ videoId, segmentId: segmentIds[8] })]);
+      const cards = await due(accessToken);
+      expect(cards.body[0]).toMatchObject({ sentenceText: "Let's take a break and grab a coffee." });
+
+      const lesson = await http().get(`/api/videos/${videoId}/lesson`).set('Authorization', auth(accessToken));
+      expect(lesson.status).toBe(200);
+      expect(lesson.body.video).toMatchObject({ id: videoId, source: 'audio', youtubeId: null });
+      const sentence = (lesson.body.segments as Array<{ id: string; idx: number }>).find((x) => x.id === segmentIds[8]);
+      expect(sentence?.idx).toBe(8);
+    });
+  });
 });

@@ -4,7 +4,7 @@ import { ProblemException } from '../common/http/problem';
 import { IngestDeviceGuard, type IngestRequest } from '../devices/ingest-device.guard';
 import { type ClaimingDevice, DailyCapReached } from '../jobs/jobs.service';
 import { IngestRateLimitGuard } from './ingest-rate-limit.guard';
-import { type JobEnvelope, IngestService } from './ingest.service';
+import { type JobAudioUploadUrl, type JobEnvelope, IngestService } from './ingest.service';
 
 /** Sent with `204` when today's worker job cap is used up (spec 004 research R7). */
 export const DAILY_CAP_HEADER = 'X-Daily-Cap-Reached';
@@ -44,6 +44,13 @@ export class IngestController {
   @HttpCode(204)
   async stage(@Req() req: IngestRequest, @Param('jobId') jobId: string, @Body() body: unknown): Promise<void> {
     await this.ingest.stage(deviceOf(req), jobId, body);
+  }
+
+  /** spec 004 (transcribe_audio only): presigned PUT for the playback M4A; 409 job_not_held for another device. */
+  @Post(':jobId/audio-upload-url')
+  @HttpCode(200)
+  audioUploadUrl(@Req() req: IngestRequest, @Param('jobId') jobId: string): Promise<JobAudioUploadUrl> {
+    return this.ingest.audioUploadUrl(deviceOf(req), jobId);
   }
 
   @Post(':jobId/result')

@@ -1999,6 +1999,8 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
+                409: components["responses"]["StatusChanged"];
+                422: components["responses"]["Problem"];
             };
         };
         post?: never;
@@ -2253,6 +2255,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
+                422: components["responses"]["Problem"];
             };
         };
         delete?: never;
@@ -2468,6 +2471,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
+                422: components["responses"]["Problem"];
                 /** @description Code audio_store_unavailable */
                 502: {
                     headers: {
@@ -2983,8 +2987,8 @@ export interface components {
             createdAt: string;
             /** Format: date-time */
             lastSignInAt: string | null;
-            libraryAccess?: boolean;
-            dailyLessonQuota?: components["schemas"]["AdminDailyQuota"];
+            libraryAccess: boolean;
+            dailyLessonQuota: components["schemas"]["AdminDailyQuota"];
         };
         /** @description default: value is the current LESSON_DAILY_QUOTA_DEFAULT; custom: 0–1000; unlimited: value is null */
         AdminDailyQuota: {
@@ -3377,6 +3381,8 @@ export interface components {
             sentenceText: string;
         };
         NotebookEntry: {
+            /** @description spec 004 FR-009: the source lesson was removed or is no longer readable ("This lesson was removed.") */
+            sourceRemoved: boolean;
             /** Format: uuid */
             id: string;
             /**

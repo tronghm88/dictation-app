@@ -38,6 +38,7 @@ const vocab: VocabItem[] = [
 ];
 
 const entry = (over: Partial<NotebookEntry> = {}): NotebookEntry => ({
+  sourceRemoved: false,
   id: 'n-1',
   vocabItemId: 'v-1',
   segmentId: SEG,

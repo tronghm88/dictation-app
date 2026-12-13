@@ -507,6 +507,8 @@ paths:
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/Problem' }
         '404': { description: Unknown id, or the library account, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+        '409': { $ref: '#/components/responses/StatusChanged' }
+        '422': { $ref: '#/components/responses/Problem' }
   /admin/users/{id}/daily-quota:
     put:
       tags: [admin]
@@ -590,6 +592,7 @@ paths:
         '403': { $ref: '#/components/responses/Problem' }
         '404': { $ref: '#/components/responses/Problem' }
         '409': { description: 'Code already_in_library (the library already has a YouTube id or audio content; nothing moved) or not_ready', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+        '422': { $ref: '#/components/responses/Problem' }
   /admin/library/{id}:
     get:
       tags: [admin]
@@ -646,6 +649,7 @@ paths:
         '403': { $ref: '#/components/responses/Problem' }
         '404': { $ref: '#/components/responses/Problem' }
         '409': { description: 'Code cannot_return: origin is not moved, or the original learner no longer exists', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+        '422': { $ref: '#/components/responses/Problem' }
         '502': { description: Code audio_store_unavailable, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
 
   /admin/categories:
@@ -861,7 +865,7 @@ components:
         libraryAccess and dailyLessonQuota (FR-011, FR-012, FR-021).
       type: object
       additionalProperties: false
-      required: [id, email, status, createdAt, lastSignInAt]
+      required: [id, email, status, createdAt, lastSignInAt, libraryAccess, dailyLessonQuota]
       properties:
         id: { type: string, format: uuid }
         email: { type: string }
@@ -1288,8 +1292,9 @@ components:
         sentenceText: { type: string, description: 'Source sentence, coalesce(editedText, text)' }
     NotebookEntry:
       type: object
-      required: [id, vocabItemId, segmentId, videoId, videoTitle, text, note, meaningEn, meaningVi, sentenceText, createdAt, card]
+      required: [id, vocabItemId, segmentId, videoId, videoTitle, text, note, meaningEn, meaningVi, sentenceText, createdAt, card, sourceRemoved]
       properties:
+        sourceRemoved: { type: boolean, description: 'spec 004 FR-009: the source lesson was removed or is no longer readable ("This lesson was removed.")' }
         id: { type: string, format: uuid }
         vocabItemId: { type: [string, 'null'], format: uuid, description: null for a manual phrase (F-25), or when the vocabulary was replaced by a new worker result }
         segmentId: { type: string, format: uuid }

@@ -35,6 +35,8 @@ export interface AudioLookupResponse {
     audio: { maxBytes: number };
   };
   limits: { maxDurationS: number };
+  /** `LEVEL_ESTIMATE_*` settings for this import, as in the job payloads (spec 004 research R12, R15). */
+  levelEstimate: AppConfig['levelEstimate'];
 }
 
 export interface AudioUploadUrlResponse {
@@ -81,6 +83,7 @@ export class AudioIngestService {
       imported: rows.map((r) => ({ sha256: r.audioSha256!, videoId: r.id, title: r.title })),
       config: { segmentation, asr, audio: { maxBytes: this.config.defaults.audio.maxBytes } },
       limits: { maxDurationS: this.maxDurationS() },
+      levelEstimate: { ...this.config.levelEstimate },
     };
   }
 

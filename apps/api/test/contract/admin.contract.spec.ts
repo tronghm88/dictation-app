@@ -22,6 +22,19 @@ describe('admin api contract (spec 003 FR-032, spec 004 FR-011/FR-021)', () => {
     expect(validateResponse('GET', '/admin/users', 200, { ...page, items: [missing] }).valid).toBe(false);
   });
 
+  it('libraryAccess and dailyLessonQuota are required on every user item (spec 004 FR-011/FR-021)', () => {
+    const page = (item: object) => ({ items: [item], page: 1, pageSize: 50, total: 1, pendingCount: 0 });
+    const { libraryAccess: _a, ...noAccess } = user;
+    const { dailyLessonQuota: _q, ...noQuota } = user;
+    expect(validateResponse('GET', '/admin/users', 200, page(noAccess)).valid).toBe(false);
+    expect(validateResponse('GET', '/admin/users', 200, page(noQuota)).valid).toBe(false);
+    expect(validateResponse('PUT', '/admin/users/{id}/library-access', 200, noAccess).valid).toBe(false);
+    expect(validateResponse('PUT', '/admin/users/{id}/library-access', 200, { ...user, libraryAccess: true }).valid).toBe(
+      true,
+    );
+    expect(validateResponse('POST', '/admin/users/{id}/approve', 200, noQuota).valid).toBe(false);
+  });
+
   it('dailyLessonQuota is { mode: default | custom | unlimited, value: 0–1000 | null } and nothing else', () => {
     const page = (q: unknown) => ({ items: [{ ...user, dailyLessonQuota: q }], page: 1, pageSize: 50, total: 1, pendingCount: 0 });
     for (const q of [
