@@ -40,3 +40,6 @@ apps/web/playwright-report/
 # Local Claude Code state
 .claude/settings.local.json
 .claude/.context-loads.json
+
+# agent worktrees (local only)
+.claude/worktrees/
