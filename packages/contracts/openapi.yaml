@@ -861,7 +861,7 @@ components:
         libraryAccess and dailyLessonQuota (FR-011, FR-012, FR-021).
       type: object
       additionalProperties: false
-      required: [id, email, status, createdAt, lastSignInAt]
+      required: [id, email, status, createdAt, lastSignInAt, libraryAccess, dailyLessonQuota]
       properties:
         id: { type: string, format: uuid }
         email: { type: string }

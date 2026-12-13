@@ -2983,8 +2983,8 @@ export interface components {
             createdAt: string;
             /** Format: date-time */
             lastSignInAt: string | null;
-            libraryAccess?: boolean;
-            dailyLessonQuota?: components["schemas"]["AdminDailyQuota"];
+            libraryAccess: boolean;
+            dailyLessonQuota: components["schemas"]["AdminDailyQuota"];
         };
         /** @description default: value is the current LESSON_DAILY_QUOTA_DEFAULT; custom: 0–1000; unlimited: value is null */
         AdminDailyQuota: {
