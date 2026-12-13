@@ -1,5 +1,7 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { JobType, Prisma } from '@prisma/client';
+import { AUDIO_STORE, type AudioStore, newAudioKey, PLAYBACK_CONTENT_TYPE } from '../audio/audio-store';
+import { storeCall } from '../audio/store-call';
 import type { AppConfig } from '../common/config/config';
 import { APP_CONFIG } from '../common/config/config.module';
 import { libraryAccountId } from '../common/db/lesson-access';
@@ -23,12 +25,43 @@ import { storeLessonData } from './store-lesson-data';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** A result can hold up to 5 000 segments and 20 000 vocabulary items (ingest schema). */
 const RESULT_TX_TIMEOUT_MS = 60_000;
+/** Lifetime of the presigned GET of a learner's original upload in a job payload (data-model §3). */
+const UPLOAD_GET_TTL_S = 3600;
+
+type JobLimits = { maxDurationS: number };
+
+/** `transcribe` (YouTube) payload. */
+export interface TranscribePayload {
+  youtubeId: string;
+  config: Record<string, unknown>;
+  limits: JobLimits;
+}
+
+/**
+ * `transcribe_audio` payload (learner upload, spec 002 US5). `audioUrl` is a presigned GET: a
+ * bearer credential until it expires, never logged. No account data (spec 003 FR-042).
+ */
+export interface TranscribeAudioPayload {
+  audioUrl: string;
+  sha256: string;
+  title: string;
+  config: Record<string, unknown>;
+  limits: JobLimits;
+  levelEstimate: AppConfig['levelEstimate'];
+}
 
 export interface JobEnvelope {
   jobId: string;
   type: JobType;
   attempt: number;
-  payload: { youtubeId: string; config: Record<string, unknown>; limits: { maxDurationS: number } };
+  payload: TranscribePayload | TranscribeAudioPayload;
+}
+
+/** `POST /ingest/jobs/{id}/audio-upload-url`: presigned PUT of the playback M4A (a bearer credential). */
+export interface JobAudioUploadUrl {
+  url: string;
+  key: string;
+  expiresIn: number;
 }
 
 /**
@@ -39,16 +72,20 @@ export interface JobEnvelope {
  */
 @Injectable()
 export class IngestService {
+  private readonly logger = new Logger(IngestService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly jobs: JobsService,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
+    @Inject(AUDIO_STORE) private readonly store: AudioStore,
   ) {}
 
   async next(device: ClaimingDevice, body: unknown): Promise<JobEnvelope | null> {
     const { types } = validateBody<JobsNextRequestIn>(INGEST_SCHEMAS.JobsNextRequest, body, 422);
     const job = await this.jobs.claim(device, types);
     if (!job) return null;
+    if (job.type === 'transcribe_audio') return this.audioEnvelope(job);
     const video = await userScoped(this.prisma.video, job.userId).findFirst({
       where: { id: job.refId },
       select: { youtubeId: true },
@@ -65,11 +102,67 @@ export class IngestService {
     };
   }
 
-  /** spec 004 research R9: learner YouTube jobs `YOUTUBE_MAX_DURATION_MIN`, library jobs `LIBRARY_MAX_DURATION_MIN`. */
-  private async limitsFor(job: JobRow): Promise<{ maxDurationS: number }> {
+  /**
+   * spec 004 research R9: learner YouTube jobs `YOUTUBE_MAX_DURATION_MIN`, learner uploads
+   * `LEARNER_AUDIO_MAX_DURATION_MIN`, library jobs `LIBRARY_MAX_DURATION_MIN`.
+   */
+  private async limitsFor(job: JobRow): Promise<JobLimits> {
     const library = job.userId === (await libraryAccountId(this.prisma));
-    const { youtubeMaxDurationMin, libraryMaxDurationMin } = this.config.limits;
-    return { maxDurationS: (library ? libraryMaxDurationMin : youtubeMaxDurationMin) * 60 };
+    const { youtubeMaxDurationMin, learnerAudioMaxDurationMin, libraryMaxDurationMin } = this.config.limits;
+    const learnerMin = job.type === 'transcribe_audio' ? learnerAudioMaxDurationMin : youtubeMaxDurationMin;
+    return { maxDurationS: (library ? libraryMaxDurationMin : learnerMin) * 60 };
+  }
+
+  /**
+   * Envelope of a `transcribe_audio` job (spec 004 data-model §3): a presigned GET (1 h) of the
+   * learner's original upload, its fingerprint and title, the server settings and the learner
+   * length limit. No account data.
+   */
+  private async audioEnvelope(job: JobRow): Promise<JobEnvelope> {
+    const video = await userScoped(this.prisma.video, job.userId).findFirst({
+      where: { id: job.refId },
+      select: { uploadKey: true, audioSha256: true, title: true },
+    });
+    if (!video) throw new Error(`Job ${job.id} refers to a missing video`);
+    const { uploadKey, audioSha256 } = video;
+    if (uploadKey === null || audioSha256 === null) {
+      throw new Error(`Job ${job.id} refers to a lesson without an uploaded original`);
+    }
+    const link = await storeCall(() => this.store.presignGet(uploadKey, UPLOAD_GET_TTL_S));
+    const { segmentation, asr } = this.config.defaults;
+    return {
+      jobId: job.id,
+      type: job.type,
+      attempt: job.attempts,
+      payload: {
+        audioUrl: link.url,
+        sha256: audioSha256,
+        title: video.title ?? 'Audio',
+        config: { segmentation, asr },
+        limits: await this.limitsFor(job),
+        levelEstimate: { ...this.config.levelEstimate },
+      },
+    };
+  }
+
+  /**
+   * Presigned PUT for the playback M4A of a `transcribe_audio` job under a new opaque key
+   * `audio/{uuid}.m4a` (spec 004 contracts/ingest-api-delta.md). Only the device that holds the
+   * processing job gets one (`409 job_not_held`, `409 job_not_processing`); other job types →
+   * `409 not_audio_job`.
+   */
+  async audioUploadUrl(device: ClaimingDevice, jobId: string): Promise<JobAudioUploadUrl> {
+    await this.prisma.$transaction(async (tx) => {
+      const job = await this.lockJob(tx, device, jobId);
+      if (job.status !== 'processing') throw notProcessing();
+      if (job.type !== 'transcribe_audio') {
+        throw new ProblemException(409, { code: 'not_audio_job', detail: 'This job has no audio file to upload' });
+      }
+    });
+    const { maxBytes, uploadUrlTtlS } = this.config.defaults.audio;
+    const key = newAudioKey();
+    const put = await storeCall(() => this.store.presignPut(key, PLAYBACK_CONTENT_TYPE, maxBytes, uploadUrlTtlS));
+    return { url: put.url, key, expiresIn: uploadUrlTtlS };
   }
 
   /**
@@ -100,23 +193,39 @@ export class IngestService {
       if (!(err instanceof ProblemException)) throw err;
       invalid = err;
     }
+    // transcribe_audio (spec 002 US5): the playback file must be in the store before the lesson is stored
+    let playback: PlaybackFile | undefined;
+    if (!invalid && (await this.isAudioJob(jobId))) {
+      const checked = await this.checkPlayback(data!);
+      if (checked instanceof ProblemException) invalid = checked;
+      else playback = checked;
+    }
 
-    await this.prisma.$transaction(
-      async (tx) => {
+    const outcome = await this.prisma.$transaction(
+      async (tx): Promise<{ job: JobRow; ended: JobRow['status'] } | null> => {
         const job = await this.lockJob(tx, device, jobId);
         if (invalid) {
-          if (job.status === 'processing') {
-            await this.jobs.recordFailure(tx, job, `Result rejected by the api: ${summary(invalid)}`, true);
-          }
-          return;
+          if (job.status !== 'processing') return null;
+          const next = await this.jobs.recordFailure(tx, job, `Result rejected by the api: ${summary(invalid)}`, true);
+          return { job, ended: next.status };
         }
-        if (job.status === 'done') return; // repeated call: already stored
+        if (job.status === 'done') return null; // repeated call: already stored
         if (job.status !== 'processing') throw notProcessing();
-        await this.storeResult(tx, job, data!);
+        if (job.type === 'transcribe_audio') {
+          if (!playback) throw new Error(`Job ${job.id}: the playback file was not checked`);
+          await this.storeAudioResult(tx, job, data!, playback);
+        } else {
+          await this.storeResult(tx, job, data!);
+        }
         await this.jobs.complete(tx, job);
+        return { job, ended: 'done' };
       },
       { timeout: RESULT_TX_TIMEOUT_MS },
     );
+    if (outcome && outcome.job.type === 'transcribe_audio' && outcome.ended !== 'queued') {
+      // ready: the playback copy replaces the original; failed for good: nothing needs it any more
+      await this.deleteOriginal(outcome.job);
+    }
     if (invalid) throw invalid;
   }
 
@@ -124,15 +233,72 @@ export class IngestService {
     const { error, retryable, code } = validateBody<JobFailIn>(INGEST_SCHEMAS.JobFail, body, 422);
     // spec 004 research R6: final codes skip the retries; the final failure releases the quota use
     const final = code !== undefined && FINAL_FAIL_CODES.has(code);
-    await this.prisma.$transaction(async (tx) => {
+    const ended = await this.prisma.$transaction(async (tx): Promise<JobRow | null> => {
       const job = await this.lockJob(tx, device, jobId);
-      if (job.status === 'processing') {
-        await this.jobs.recordFailure(tx, job, error, retryable && !final, code ?? null);
-        return;
-      }
+      if (job.status === 'processing') return this.jobs.recordFailure(tx, job, error, retryable && !final, code ?? null);
       // repeated call after the job was already given back by this device: nothing to do
-      if (job.status === 'queued' || job.status === 'failed') return;
+      if (job.status === 'queued' || job.status === 'failed') return null;
       throw notProcessing();
+    });
+    // spec 002 US5: a learner upload that failed for good keeps no original in the store
+    if (ended && ended.type === 'transcribe_audio' && ended.status === 'failed') await this.deleteOriginal(ended);
+  }
+
+  private async isAudioJob(jobId: string): Promise<boolean> {
+    if (!UUID.test(jobId)) return false;
+    const job = await this.prisma.job.findUnique({ where: { id: jobId }, select: { type: true } });
+    return job?.type === 'transcribe_audio';
+  }
+
+  /**
+   * The playback file of a `transcribe_audio` result (spec 004 research R10): `audioKey` is
+   * required, the object must exist as `audio/mp4`, be used by no lesson yet and be at most
+   * `audio.maxBytes` (a too large object is deleted). A refusal is returned as a 422 problem and
+   * counts as a failed attempt; a store that cannot be reached → 502 and nothing changes.
+   */
+  private async checkPlayback(r: TranscribeResultIn): Promise<PlaybackFile | ProblemException> {
+    const key = r.audioKey;
+    if (!key) return resultProblem([{ path: '/audioKey', message: 'required for transcribe_audio jobs' }]);
+    const object = await storeCall(() => this.store.head(key));
+    const keyInUse = (await this.prisma.video.count({ where: { audioKey: key } })) > 0;
+    if (!object || keyInUse || object.contentType !== PLAYBACK_CONTENT_TYPE) {
+      return new ProblemException(422, {
+        code: 'audio_not_uploaded',
+        detail: 'No new playback file (audio/mp4) was found for this key. Upload it first.',
+      });
+    }
+    const { maxBytes } = this.config.defaults.audio;
+    if (object.bytes > maxBytes) {
+      await storeCall(() => this.store.delete(key));
+      return new ProblemException(422, {
+        code: 'audio_too_large',
+        detail: `The playback file is larger than ${maxBytes} bytes`,
+        maxBytes,
+      });
+    }
+    return { key, bytes: object.bytes };
+  }
+
+  /**
+   * Deletes the learner's original upload, then clears `upload_key`. Best effort: when the store
+   * cannot be reached the key stays, and deleting the lesson removes it later.
+   */
+  private async deleteOriginal(job: JobRow): Promise<void> {
+    const video = await userScoped(this.prisma.video, job.userId).findFirst({
+      where: { id: job.refId },
+      select: { uploadKey: true },
+    });
+    const key = video?.uploadKey;
+    if (!key) return;
+    try {
+      await this.store.delete(key);
+    } catch (err) {
+      this.logger.warn(`Job ${job.id}: the uploaded original could not be deleted (${err instanceof Error ? err.name : 'unknown error'})`);
+      return;
+    }
+    await userScoped(this.prisma.video, job.userId).updateMany({
+      where: { id: job.refId, uploadKey: key },
+      data: { uploadKey: null },
     });
   }
 
@@ -174,6 +340,38 @@ export class IngestService {
     });
     await storeLessonData(tx, job.userId, video.id, r);
   }
+
+  /**
+   * A learner upload's result (spec 002 US5): the lesson keeps the title from the file name
+   * (FR-020) and gets the checked playback file; the content is stored like a YouTube result.
+   * The original upload is deleted after the commit (`deleteOriginal`).
+   */
+  private async storeAudioResult(
+    tx: Prisma.TransactionClient,
+    job: JobRow,
+    r: TranscribeResultIn,
+    playback: PlaybackFile,
+  ): Promise<void> {
+    const videos = userScoped(tx.video, job.userId);
+    const video = await videos.findFirst({ where: { id: job.refId }, select: { id: true } });
+    if (!video) throw new ProblemException(409, { code: 'video_missing', detail: 'The video of this job no longer exists' });
+    await videos.updateMany({
+      where: { id: video.id },
+      data: {
+        durationS: r.durationS,
+        pipelineVersion: r.pipelineVersion,
+        audioKey: playback.key,
+        audioBytes: BigInt(playback.bytes),
+      },
+    });
+    await storeLessonData(tx, job.userId, video.id, r);
+  }
+}
+
+/** A checked playback file of a `transcribe_audio` result. */
+interface PlaybackFile {
+  key: string;
+  bytes: number;
 }
 
 function notProcessing(): ProblemException {

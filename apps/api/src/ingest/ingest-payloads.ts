@@ -60,6 +60,8 @@ export interface TranscribeResultIn {
   words: WordIn[];
   segments: SegmentIn[];
   vocabItems: VocabItemIn[];
+  /** `transcribe_audio` jobs only: key of the uploaded playback file (from `audio-upload-url`) */
+  audioKey?: string;
 }
 
 export interface JobsNextRequestIn {
