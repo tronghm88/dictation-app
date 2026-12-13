@@ -53,11 +53,16 @@ SENTENCES = [
 # Two short transcripts for the level prompt: one easy, one harder (written for this spike).
 LEVEL_TEXTS = {
     "easy": [
-        "Hi, my name is Anna.", "I live in a small house with my family.",
-        "Every morning I drink coffee and eat bread.", "Then I go to work by bus.",
-        "I work in a shop in the city.", "After work I like to cook dinner.",
-        "On Sundays we go to the park.", "My brother plays football there.",
-        "I like reading books in the evening.", "What do you do on the weekend?",
+        "Hi, my name is Anna.",
+        "I live in a small house with my family.",
+        "Every morning I drink coffee and eat bread.",
+        "Then I go to work by bus.",
+        "I work in a shop in the city.",
+        "After work I like to cook dinner.",
+        "On Sundays we go to the park.",
+        "My brother plays football there.",
+        "I like reading books in the evening.",
+        "What do you do on the weekend?",
     ],
     "hard": [
         "The committee's reluctance to endorse the proposal was hardly surprising.",
@@ -108,8 +113,18 @@ def load_whisper() -> float:
     with tempfile.TemporaryDirectory() as tmp:
         wav = Path(tmp) / "silence.wav"
         subprocess.run(
-            ["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "anullsrc=r=16000:cl=mono",
-             "-t", "3", str(wav)],
+            [
+                "ffmpeg",
+                "-loglevel",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "anullsrc=r=16000:cl=mono",
+                "-t",
+                "3",
+                str(wav),
+            ],
             check=True,
         )
         t = time.time()
@@ -133,24 +148,33 @@ def main() -> None:
     vi = translate_sentences(SENTENCES, llm, batch_size=10)
     report["translateS"] = round(time.time() - t, 1)
     report["translated"] = f"{sum(v is not None for v in vi)}/{len(SENTENCES)}"
-    report["translations"] = [{"en": en, "vi": v} for en, v in zip(SENTENCES, vi)]
+    report["translations"] = [{"en": en, "vi": v} for en, v in zip(SENTENCES, vi, strict=False)]
 
     report["level"] = {}
     for name, sents in LEVEL_TEXTS.items():
         text = " ".join(sents)
         words = len(text.split())
-        metrics = {"words": words, "meanWordsPerSentence": round(words / len(sents), 1),
-                   "wordsPerMinute": 150.0, "unclearShare": 0.0}
+        metrics = {
+            "words": words,
+            "meanWordsPerSentence": round(words / len(sents), 1),
+            "wordsPerMinute": 150.0,
+            "unclearShare": 0.0,
+        }
         results = []
         for _ in range(runs):
             t = time.time()
             raw = llm.complete(level_prompt(sents, metrics))
             parsed = parse_level(raw, text)
-            results.append({"s": round(time.time() - t, 1), "valid": parsed is not None,
-                            "level": parsed and parsed["level"],
-                            "confidence": parsed and parsed.get("confidence"),
-                            "reasons": parsed and parsed.get("reasons"),
-                            "hardWordsNotInText": parsed and parsed["hardWordsNotInText"]})
+            results.append(
+                {
+                    "s": round(time.time() - t, 1),
+                    "valid": parsed is not None,
+                    "level": parsed and parsed["level"],
+                    "confidence": parsed and parsed.get("confidence"),
+                    "reasons": parsed and parsed.get("reasons"),
+                    "hardWordsNotInText": parsed and parsed["hardWordsNotInText"],
+                }
+            )
         report["level"][name] = results
 
     report["peakMemoryGB"] = round(mx.get_peak_memory() / 1e9, 2)
