@@ -47,7 +47,7 @@ class FakeClient:
         self.stages: list[tuple[str, str]] = []
 
     def next_job(self, types):
-        assert list(types) == ["transcribe", "transcribe_audio"]
+        assert list(types) == ["transcribe", "transcribe_audio", "estimate_level"]
         self.next_calls += 1
         if self.cap_after is not None and self.handed_out >= self.cap_after:
             raise DailyCapReached("cap", 204)
