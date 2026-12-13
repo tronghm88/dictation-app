@@ -24,7 +24,7 @@ start-up when missing (`src/common/config`). Secrets are never logged.
 | `SIGNUP_ENABLED` | no | `false` | spec 003: public sign-up page and `POST /api/auth/signup`. Keep `false` until legal advice (constitution 4.0.0) |
 | `SIGNUP_RATE_LIMIT_MAX` | no | `5` | sign-up attempts allowed per IP in one window, then `429` |
 | `SIGNUP_RATE_LIMIT_WINDOW_S` | no | `900` | sign-up rate-limit window |
-| `SIGNUP_DATA_NOTE_VERSION` | no | `2026-12-1` | version of the data-handling note saved with each sign-up; change it when the note text changes |
+| `SIGNUP_DATA_NOTE_VERSION` | no | `2026-12-2` | version of the data-handling note saved with each sign-up; change it when the note text changes |
 | `SHARED_WORKER_ENABLED` | no | `false` | spec 003: a device marked with `device:share` prepares lessons for every active learner. Keep `false` until legal advice |
 | `ADMIN_IDLE_TIMEOUT_MIN` | no | `30` | admin session ends after this many minutes without a request |
 | `ADMIN_MAX_SESSION_H` | no | `8` | admin session ends this many hours after sign-in |
@@ -35,10 +35,46 @@ start-up when missing (`src/common/config`). Secrets are never logged.
 | `AI_TIMEOUT_MS` | no | `60000` | |
 | `AI_MAX_OUTPUT_TOKENS` | no | `4000` | |
 
+### Master library, limits and level estimate (spec 004, research R15)
+
+An invalid value (not a whole number, below the minimum, above the maximum, or an unknown time
+zone) stops the start-up with the variable name.
+
+| Variable | Required | Default | Notes |
+|---|---|---|---|
+| `LIBRARY_ENABLED` | no | `false` | spec 004: the master library for learners. Keep `false` until it is opened to a private group |
+| `LESSON_DAILY_QUOTA_DEFAULT` | no | `1` | new lessons one learner may add per quota day (YouTube link or audio file); min `0`. The admin can set another value per learner |
+| `QUOTA_TIME_ZONE` | no | `Asia/Ho_Chi_Minh` | IANA time zone name; the quota day and the worker cap day start at 00:00 in this zone |
+| `WORKER_DAILY_JOB_CAP` | no | `50` | jobs all workers together may claim per quota day (every claim counts, also a retry); then `GET /api/ingest/jobs/next` answers `204` with `X-Daily-Cap-Reached: 1`. min `1` |
+| `YOUTUBE_MAX_DURATION_MIN` | no | `30` | longest YouTube video for a learner lesson (minutes); sent to the worker in the job payload; min `1` |
+| `LEARNER_AUDIO_MAX_MB` | no | `50` | largest audio file a learner may upload (`POST /api/videos/audio`); bigger → `413 file_too_large`. Set nginx `client_max_body_size` to this + 1 MB (see [docs/trust-proxy.md](../../docs/trust-proxy.md)); min `1` |
+| `LEARNER_AUDIO_MAX_DURATION_MIN` | no | `30` | longest uploaded audio (minutes); checked by the worker; min `1` |
+| `LIBRARY_MAX_DURATION_MIN` | no | `90` | longest library lesson (admin YouTube link or folder import, minutes); min `1` |
+| `LEVEL_ESTIMATE_ENABLED` | no | `true` | the worker estimates the CEFR level of new lessons with the local model (research R12) |
+| `LEVEL_ESTIMATE_RUNS` | no | `1` | times the level prompt runs per lesson; the middle answer is kept; `1`–`5` |
+| `LEVEL_ESTIMATE_MAX_WORDS` | no | `6000` | longer transcripts are sampled down to this many words for the level prompt; min `500` |
+
+### Audio store (spec 002, research R3)
+
+One private S3-compatible bucket (for example Supabase Storage) keeps the playback files of
+audio lessons and the learners' uploaded files. All five required values must be set to turn
+the store on. When any of them is missing, the api still starts: audio endpoints answer
+`503 audio_store_not_configured` and YouTube lessons keep working. The credentials are never
+logged.
+
+| Variable | Required | Default | Notes |
+|---|---|---|---|
+| `AUDIO_STORE_ENDPOINT` | for audio | — | http or https URL of the S3 API, e.g. `https://<project-ref>.supabase.co/storage/v1/s3` |
+| `AUDIO_STORE_REGION` | for audio | — | e.g. `<region>` from the storage provider |
+| `AUDIO_STORE_BUCKET` | for audio | — | private bucket name, e.g. `dictation-audio` |
+| `AUDIO_STORE_ACCESS_KEY_ID` | for audio | — | secret; S3 access key id from the provider |
+| `AUDIO_STORE_SECRET_ACCESS_KEY` | for audio | — | secret; never logged |
+| `AUDIO_STORE_FORCE_PATH_STYLE` | no | `true` | `true` \| `false`; Supabase needs `true` |
+
 Server-side defaults that are not environment variables (job retry limits, stuck-job reaper
-interval, daily video limit, segmentation, device-flow expiry, waiting videos per learner,
-admin page size) live in `SERVER_DEFAULTS` in `src/common/config/config.ts`
-(data-model.md §7).
+interval, segmentation, device-flow expiry, waiting videos per learner, admin page size,
+largest stored playback file and presigned link lifetimes for audio) live in `SERVER_DEFAULTS`
+in `src/common/config/config.ts` (data-model.md §7).
 
 Local Postgres values from the dev compose file:
 `DATABASE_URL=postgresql://dictation:dictation_dev_only@localhost:5432/dictation`.
@@ -51,8 +87,26 @@ npm run seed:user -w apps/api -- --email you@example.com   # creates an active l
 npm run seed:admin -w apps/api -- --email admin@example.com # creates an admin, or sets a new password and ends its sessions
 npm run device:share -w apps/api -- --list                  # devices with masked owner email; then:
 npm run device:share -w apps/api -- --id <device-uuid> [--off]  # mark (or unmark) the shared worker
+npm run device:library -w apps/api -- --list                # devices with masked owner email, shared and library flags
+npm run device:library -w apps/api -- --id <device-uuid> [--off]  # let (or stop) a worker serve the master library
+npm run level:eval -w apps/api              # read-only check of the AI level estimate against admin-confirmed levels
 npm run seed:fixture -w apps/api            # one ready fixture lesson (dev / tests)
 npm run dev -w apps/api
 npm test -w apps/api                        # unit + contract
 npm run test:integration -w apps/api        # Testcontainers Postgres (Docker required)
 ```
+
+`device:library` and `level:eval` need `DATABASE_URL` only (spec 004 `contracts/setup-cli.md`):
+
+- `device:library --id` marks a device that may add lessons to the master library (folder
+  import with `worker import-audio`) and claim library jobs (admin YouTube links), besides its
+  own account's jobs. It prints `library on <id>` or `library off <id>` and writes one audit row
+  (actor `cli`). An unknown or revoked device ends with exit code `1`.
+- `level:eval` compares the latest AI level estimate of library lessons with the level the admin
+  confirmed, and checks whether two estimates of the same prompt version and model agree. It
+  prints counts and rates only (no titles, text or ids):
+
+  ```text
+  checked <n>, exact <x>%, within one level <y>%
+  repeat agreement <z>% (<m> lessons)
+  ```

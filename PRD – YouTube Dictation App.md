@@ -66,6 +66,21 @@ Người học nghe từng câu qua YouTube player nhúng, gõ lại, được c
 - F-02: Video đã có (cùng người dùng) thì mở bài học ngay, không tạo job mới.
 - F-03: Danh sách video hiển thị trạng thái `queued / processing / ready / failed` và lý do lỗi.
 
+### 4.1a Audio file lessons (note, owner to review)
+
+A lesson can also come from an audio file, not only from YouTube. Details are in
+`specs/002-audio-file-dictation/spec.md` (changed by `specs/004-master-library/research.md` R14).
+
+- The operator imports a folder of audio files on the worker machine
+  (`worker import-audio <folder>`); the files become master library lessons.
+- A learner can upload one audio file on the add page (size and length limits from the api).
+- The worker prepares the lesson on the owner's machine, as for YouTube. A playback copy is kept
+  in a private third-party storage bucket; the browser plays it through short-lived links.
+- Audio lessons work the same as YouTube lessons in practice, notebook, flashcards and reports.
+  A learner can delete their own lessons.
+- The sign-up data note says that uploaded audio is stored with a third-party storage provider
+  and is not sent to any AI service (note version `2026-12-2`).
+
 ### 4.2 Player và phát lại
 
 - F-04: Phát video bằng YouTube IFrame Player API (không phát từ file tải về).
