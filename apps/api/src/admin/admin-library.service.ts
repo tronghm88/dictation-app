@@ -249,7 +249,9 @@ export class AdminLibraryService {
     await this.prisma.$transaction(async (tx) => {
       const changed = await userScoped(tx.video, libraryId).updateMany({
         where: { id: video.id, removedAt: null },
-        data: { removedAt: new Date(), audioKey: null, uploadKey: null },
+        // `audio_key` stays (check constraint of audio rows); the object itself is deleted above
+        // and a removed lesson is never readable, so no link to it is ever made
+        data: { removedAt: new Date(), uploadKey: null },
       });
       if (changed.count !== 1) throw notFound();
       await tx.lessonProgress.deleteMany({ where: { videoId: video.id } });
