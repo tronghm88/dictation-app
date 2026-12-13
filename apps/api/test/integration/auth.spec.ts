@@ -220,7 +220,7 @@ describe('learner auth (research R5)', () => {
       expect(user.passwordHash).toMatch(/^\$argon2id\$/);
       expect(await verifyPassword(user.passwordHash, 'second password 2')).toBe(true);
       expect(await testPrisma().refreshToken.count({ where: { userId: user.id, revokedAt: null } })).toBe(0);
-      expect(await testPrisma().user.count()).toBe(1);
+      expect(await testPrisma().user.count({ where: { kind: 'learner' } })).toBe(1);
     });
 
     it('keeps the status of an existing account (approval goes through the admin page)', async () => {

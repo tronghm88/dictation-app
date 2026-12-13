@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import { PrismaClient, type UserStatus } from '@prisma/client';
+import { PrismaClient, type User, type UserStatus } from '@prisma/client';
 import request from 'supertest';
 import { uuidv7 } from 'uuidv7';
 import { AppModule } from '../../src/app.module';
@@ -78,13 +78,31 @@ export async function disconnectTestPrisma(): Promise<void> {
   prisma = undefined;
 }
 
-/** Empties every table except Prisma's migration history. Call in beforeEach. */
+/**
+ * Empties every table except Prisma's migration history. Call in beforeEach. The system library
+ * account inserted by the migration `master_library` (spec 004) is put back with the same id
+ * and values, as it exists in every real database.
+ */
 export async function truncateAll(client: PrismaClient = testPrisma()): Promise<void> {
   const rows = await client.$queryRaw<Array<{ tablename: string }>>`
     SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename <> '_prisma_migrations'`;
   if (rows.length === 0) return;
+  libraryAccount ??= await client.user.findFirst({ where: { kind: 'library' } });
   const list = rows.map((r) => `"public"."${r.tablename.replace(/"/g, '""')}"`).join(', ');
   await client.$executeRawUnsafe(`TRUNCATE TABLE ${list} RESTART IDENTITY CASCADE`);
+  if (libraryAccount) {
+    const { id, email, passwordHash, status, kind, createdAt } = libraryAccount;
+    await client.user.create({ data: { id, email, passwordHash, status, kind, createdAt } });
+  }
+}
+
+/** The library account as the migration created it (read once per test file). */
+let libraryAccount: User | null | undefined;
+
+/** Id of the system library account (spec 004 research R1). */
+export async function libraryAccountIdForTest(client: PrismaClient = testPrisma()): Promise<string> {
+  const row = await client.user.findFirstOrThrow({ where: { kind: 'library' }, select: { id: true } });
+  return row.id;
 }
 
 /** Creates a learner. Default status `active` (the owner and approved learners, spec 003). */

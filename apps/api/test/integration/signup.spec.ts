@@ -47,7 +47,7 @@ describe('POST /api/auth/signup (spec 003 US1, US2)', () => {
     it('stores the email trimmed and lower-cased (FR-003)', async () => {
       const res = await signup(valid('  New@Example.com '));
       expect(res.status).toBe(202);
-      const rows = await testPrisma().user.findMany();
+      const rows = await testPrisma().user.findMany({ where: { kind: 'learner' } });
       expect(rows.map((u) => u.email)).toEqual(['new@example.com']);
     });
 
@@ -68,7 +68,7 @@ describe('POST /api/auth/signup (spec 003 US1, US2)', () => {
           .send(valid('new@example.com'));
         expect(res.status).toBe(404);
         expect(res.body.code).toBe('signup_closed');
-        expect(await testPrisma().user.count()).toBe(0);
+        expect(await testPrisma().user.count({ where: { kind: 'learner' } })).toBe(0);
       } finally {
         await closed.close();
       }
@@ -107,7 +107,7 @@ describe('POST /api/auth/signup (spec 003 US1, US2)', () => {
         );
         const results = await Promise.all(emails.map((e) => signup(valid(e))));
         expect(results.every((r) => r.status === 202)).toBe(true);
-        expect(await testPrisma().user.count()).toBe(1);
+        expect(await testPrisma().user.count({ where: { kind: 'learner' } })).toBe(1);
       } finally {
         jest.restoreAllMocks();
       }
@@ -158,7 +158,7 @@ describe('POST /api/auth/signup (spec 003 US1, US2)', () => {
       expect(res.body.code).toBe('validation_error');
       expect(res.body.errors).toEqual(expect.arrayContaining([expect.objectContaining({ path, keyword })]));
       expect(JSON.stringify(res.body)).not.toContain(PASSWORD);
-      expect(await testPrisma().user.count()).toBe(0);
+      expect(await testPrisma().user.count({ where: { kind: 'learner' } })).toBe(0);
       const events = await testPrisma().auditEvent.findMany();
       expect(events.map((e) => e.outcome)).toEqual(['invalid']);
     });
