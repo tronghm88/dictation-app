@@ -12,7 +12,7 @@ import pytest
 
 from worker.api_client import ApiUnavailable, Conflict, DailyCapReached, ValidationRejected
 from worker.config import WorkerConfig
-from worker.models.ingest import JobEnvelope, TranscribeResult
+from worker.models.ingest import EstimateLevelResult, JobEnvelope, TranscribeResult
 from worker.pipeline.align import AlignedSegment, RawWord
 from worker.pipeline.download import DownloadedAudio
 from worker.pipeline.errors import PipelineError
@@ -42,6 +42,7 @@ class FakeClient:
         self.next_calls = 0
         self.handed_out = 0
         self.results: list[tuple[str, TranscribeResult]] = []
+        self.level_results: list[tuple[str, EstimateLevelResult]] = []
         self.fails: list[tuple[str, str, bool]] = []
         self.fail_codes: list[str | None] = []
         self.stages: list[tuple[str, str]] = []
@@ -60,6 +61,11 @@ class FakeClient:
         if self.result_error:
             raise self.result_error
         self.results.append((job_id, result))
+
+    def post_level_result(self, job_id, result):
+        if self.result_error:
+            raise self.result_error
+        self.level_results.append((job_id, result))
 
     def post_fail(self, job_id, error, retryable, code=None):
         self.fails.append((job_id, error, retryable))
@@ -145,12 +151,22 @@ class FakeNer:
 
 
 class FakeLlm:
-    def __init__(self, error: Exception | None = None) -> None:
+    def __init__(self, error: Exception | None = None, level_answer: str | Exception | None = None) -> None:
         self.error = error
+        # answer to the level prompt (spec 004 R12); None: the level prompt is not expected
+        self.level_answer = level_answer
+        self.level_prompts: list[str] = []
 
     def complete(self, prompt: str) -> str:
         if self.error:
             raise self.error
+        if "Estimate the CEFR level" in prompt:
+            self.level_prompts.append(prompt)
+            if self.level_answer is None:
+                raise ValueError("no level answer configured")
+            if isinstance(self.level_answer, Exception):
+                raise self.level_answer
+            return self.level_answer
         items = json.loads(prompt[prompt.index("[{") : prompt.rindex("}]") + 2])
         if all("candidates" in it for it in items):  # vocabulary prompt
             return json.dumps(
@@ -661,3 +677,151 @@ def test_a_failing_stage_call_does_not_fail_the_job(tmp_path, error):
 
 def test_daily_video_limit_default_is_50():
     assert WorkerConfig().dailyVideoLimit == 50
+
+
+# ---- level estimate (spec 004 US7, T072) ---------------------------------------------------
+
+LEVEL_ON = {"enabled": True, "runs": 1, "maxWords": 6000}
+LEVEL_ANSWER = json.dumps(
+    {
+        "level": "A2",
+        "confidence": "medium",
+        "reasons": ["Câu ngắn, từ thông dụng."],
+        "hardWords": ["years old"],
+    },
+    ensure_ascii=False,
+)
+
+
+def level_job(level: dict | None) -> dict:
+    data = job()
+    if level is not None:
+        data["payload"]["levelEstimate"] = level
+    return data
+
+
+def sent_body(result) -> dict:
+    # as the api client sends it (exclude_unset)
+    return result.model_dump(mode="json", exclude_unset=True)
+
+
+def test_level_step_runs_after_vocabulary_and_the_result_carries_the_estimate(tmp_path):
+    h = Harness(tmp_path, jobs=[level_job(LEVEL_ON)])
+    h.steps.llm.level_answer = LEVEL_ANSWER
+    h.config = WorkerConfig.model_validate({"dailyVideoLimit": 1, "llmModel": "test-model"})
+    h.runner().run_once()
+    stages = [stage for _, stage in h.client.stages]
+    assert stages[-2:] == ["vocabulary", "estimating_level"]
+    assert len(h.steps.llm.level_prompts) == 1
+    assert "Hello there." in h.steps.llm.level_prompts[0]
+    assert h.client.fails == []
+    body = sent_body(h.client.results[0][1])
+    assert body["levelEstimate"] == {
+        "level": "A2",
+        "confidence": "medium",
+        "reasons": ["Câu ngắn, từ thông dụng."],
+        "hardWords": ["years old"],
+        "metrics": {"wpm": 140.0, "meanWords": 3.5, "unclearShare": 0.5, "words": 7},
+        "promptVersion": "level-v1",
+        "model": "test-model",
+    }
+
+
+def test_level_runs_come_from_the_payload(tmp_path):
+    h = Harness(tmp_path, jobs=[level_job({"enabled": True, "runs": 3, "maxWords": 6000})])
+    h.steps.llm.level_answer = LEVEL_ANSWER
+    h.runner().run_once()
+    assert len(h.steps.llm.level_prompts) == 3
+    assert sent_body(h.client.results[0][1])["levelEstimate"]["level"] == "A2"
+
+
+@pytest.mark.parametrize("level", [None, {"enabled": False, "runs": 1, "maxWords": 6000}, {"enabled": "x"}])
+def test_level_step_off_when_disabled_absent_or_invalid(tmp_path, level):
+    h = Harness(tmp_path, jobs=[level_job(level)])
+    h.steps.llm.level_answer = LEVEL_ANSWER
+    h.runner().run_once()
+    assert h.steps.llm.level_prompts == []
+    assert "estimating_level" not in [stage for _, stage in h.client.stages]
+    assert h.client.fails == []
+    assert "levelEstimate" not in sent_body(h.client.results[0][1])
+
+
+@pytest.mark.parametrize(
+    "level_answer",
+    [
+        RuntimeError("metal out of memory"),
+        "not JSON",
+        LEVEL_ANSWER.replace("years old", "call into question"),  # not in the transcript
+    ],
+)
+def test_a_level_error_or_invalid_answer_still_stores_the_lesson(tmp_path, level_answer):
+    h = Harness(tmp_path, jobs=[level_job(LEVEL_ON)])
+    h.steps.llm.level_answer = level_answer
+    h.runner().run_once()
+    assert h.client.fails == []
+    assert len(h.client.results) == 1
+    assert "levelEstimate" not in sent_body(h.client.results[0][1])
+
+
+def test_an_unexpected_error_in_the_level_step_still_stores_the_lesson(tmp_path, monkeypatch):
+    import worker.lesson
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("bug")
+
+    monkeypatch.setattr(worker.lesson, "estimate_level", boom)
+    h = Harness(tmp_path, jobs=[level_job(LEVEL_ON)])
+    h.runner().run_once()
+    assert h.client.fails == [] and len(h.client.results) == 1
+    assert "levelEstimate" not in sent_body(h.client.results[0][1])
+
+
+def estimate_job(payload: dict | None = None) -> dict:
+    if payload is None:
+        payload = {
+            "sentences": ["Hello there.", "I am 20 years old."],
+            "metrics": {"wpm": 120.0, "meanWords": 3.5, "unclearShare": 0.0, "words": 7},
+            "levelEstimate": {"runs": 1, "maxWords": 6000},
+        }
+    return {"jobId": str(uuid.uuid4()), "type": "estimate_level", "attempt": 1, "payload": payload}
+
+
+def test_estimate_level_job_posts_only_the_level_estimate(tmp_path):
+    h = Harness(tmp_path, jobs=[estimate_job()])
+    h.steps.llm.level_answer = LEVEL_ANSWER
+    h.config = WorkerConfig.model_validate({"dailyVideoLimit": 1, "llmModel": "test-model"})
+    summary = h.runner().run_once()
+    assert summary.processed == 1
+    assert h.client.results == [] and h.client.fails == []
+    assert h.tracker.audio_paths == []  # nothing downloaded
+    (job_id, result) = h.client.level_results[0]
+    body = sent_body(result)
+    assert list(body) == ["levelEstimate"]
+    assert body["levelEstimate"]["level"] == "A2"
+    assert body["levelEstimate"]["metrics"] == {
+        "wpm": 120.0,
+        "meanWords": 3.5,
+        "unclearShare": 0.0,
+        "words": 7,
+    }
+    assert body["levelEstimate"]["model"] == "test-model"
+    assert h.client.stages == [(job_id, "estimating_level")]
+    assert "I am 20 years old." in h.steps.llm.level_prompts[0]
+    assert h.audio_left() == []
+
+
+@pytest.mark.parametrize("level_answer", ["not JSON", RuntimeError("metal")])
+def test_estimate_level_job_without_a_valid_answer_fails_without_retry(tmp_path, level_answer):
+    h = Harness(tmp_path, jobs=[estimate_job()])
+    h.steps.llm.level_answer = level_answer
+    h.runner().run_once()
+    assert h.client.level_results == [] and h.client.results == []
+    assert len(h.client.fails) == 1 and h.client.fails[0][2] is False
+
+
+def test_estimate_level_job_with_an_invalid_payload_fails_without_retry(tmp_path):
+    h = Harness(tmp_path, jobs=[estimate_job({"sentences": ["Hi."]})])
+    h.runner().run_once()
+    assert h.steps.llm.level_prompts == []
+    assert h.client.fails[0][1] == "invalid estimate_level job payload"
+    assert h.client.fails[0][2] is False
