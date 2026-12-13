@@ -68,8 +68,7 @@ reports `checking` before `downloading`; a `transcribe_audio` job reports `downl
 
 ```bash
 cd apps/worker
-uv sync --extra pipeline                       # heavy, Apple-Silicon-only libraries
-uv run python -m spacy download en_core_web_sm # or the model you set in spacyModel
+uv sync --extra pipeline                       # heavy, Apple-Silicon-only libraries + spaCy model en_core_web_sm 3.8.0
 uv run worker register --api https://<your-domain> --name "Mac mini"
 # confirm the user code in the web app: Settings → Workers
 ```
@@ -94,7 +93,7 @@ All settings are in `~/Library/Application Support/dictation-worker/config.json`
 | `vocabLevel` | `B1` | learner level for the vocabulary pre-filter: a word whose `wordfreq` Zipf frequency is at or above the level's threshold (A1 5.5 … C2 3.0, `pipeline/vocab.py`) is treated as known. TODO(T013): check on real lessons. |
 | `vocabBatchSize` | 10 | sentences per vocabulary prompt. |
 | `vocabMaxPerSentence` | 6 | most vocabulary items kept per sentence after validation. |
-| `spacyModel` | `en_core_web_sm` | spaCy model for proper nouns. |
+| `spacyModel` | `en_core_web_sm` | spaCy model for proper nouns. `en_core_web_sm` 3.8.0 comes with `uv sync --extra pipeline`; another model must be installed into the environment by hand (`uv pip install <wheel URL>`; `spacy download` needs pip, which uv environments do not have). |
 | `dailyVideoLimit` | 50 | machine safety limit: jobs this machine claims per local day (FR-016, spec 004 R7). The api also has a global cap for all workers (`WORKER_DAILY_JOB_CAP`, default 50); **the lower of the worker and api caps applies**. `0` pauses the worker. |
 | `randomDelayMaxS` | 600 | random wait (0..value s) after a job is claimed, before the download (FR-016, PRD R-05). |
 | `segmentation.pauseS` / `maxWords` / `maxSeconds` | 0.6 / 30 / 15 | data-model §7 (#20261211-165505; was 15 / 8). |

@@ -37,8 +37,7 @@ The database is NOT in this archive: the new machine starts empty (add the video
 
 ```bash
 cd apps/worker
-uv sync --extra pipeline                         # versions pinned in uv.lock
-uv run python -m spacy download en_core_web_sm   # spaCy 3.8 model (en-core-web-sm 3.8.0)
+uv sync --extra pipeline                         # versions pinned in uv.lock, incl. spaCy model en_core_web_sm 3.8.0
 uv run worker register --api http://localhost:3000 --name "My Mac"
 ```
 
@@ -59,7 +58,7 @@ Then put the model names in `~/Library/Application Support/dictation-worker/conf
 | Speech to text (mlx-whisper) | `mlx-community/whisper-large-v3-turbo` | automatically from Hugging Face on the first job |
 | Translation and vocabulary (mlx-lm) | `mlx-community/gemma-4-12B-it-4bit` | automatically from Hugging Face on the first job (several GB) |
 | Word timing (whisperx align) | whisperx default English wav2vec2 (`alignModel` not set) | automatically on the first job |
-| Grammar / proper nouns (spaCy) | `en_core_web_sm` | by the `spacy download` command above |
+| Grammar / proper nouns (spaCy) | `en_core_web_sm` | by `uv sync --extra pipeline` above (pinned wheel in `pyproject.toml`; `spacy download` does not work in a uv environment, it needs pip) |
 
 To download the two Hugging Face models before the first job:
 
