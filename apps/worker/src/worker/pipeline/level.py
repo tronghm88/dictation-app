@@ -43,8 +43,9 @@ MAX_HARD_WORDS = 10
 MAX_HARD_WORD_LENGTH = 100
 UNKNOWN_MODEL = "unknown"
 
-# Used when the api sends no settings for a run (the folder import's lookup answer has none):
-# research R15 defaults (LEVEL_ESTIMATE_ENABLED, _RUNS, _MAX_WORDS).
+# Used when the api sends no settings for a run (an older api without `levelEstimate` in a job
+# payload or in the folder import's lookup answer): research R15 defaults
+# (LEVEL_ESTIMATE_ENABLED, _RUNS, _MAX_WORDS).
 DEFAULT_SETTINGS = LevelEstimateSettings(enabled=True, runs=1, maxWords=6000)
 
 log = logging.getLogger(__name__)

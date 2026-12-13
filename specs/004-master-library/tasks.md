@@ -222,10 +222,10 @@ lesson route. Requires 002 Phase 2 (audio columns, `AudioStore`, fake store).
 
 ## Phase 10: Polish & Cross-Cutting Concerns
 
-- [ ] T081 [P] Document the research R15 variables in `apps/api/README.md` (env table) and list them for the owner to add to `apps/api/.env.example` (the owner edits that file); document `device:library` and `level:eval`
-- [ ] T082 [P] Document in `apps/worker/README.md`: `dailyVideoLimit` default 50 and "the lower of the worker and api caps applies", the level step, stages, `import-audio` needs `device:library`
-- [ ] T083 [P] Add `client_max_body_size` (= `LEARNER_AUDIO_MAX_MB` + 1 MB) for `/api/videos/audio` to the nginx notes in `docs/trust-proxy.md` (or a new `docs/nginx.md`)
-- [ ] T084 [P] Data note: add the uploaded-audio sentence from `contracts/ui-text.md` to the sign-up page and change the `SIGNUP_DATA_NOTE_VERSION` default to `2026-12-2`. Files: `apps/web/src/features/signup/SignupPage.tsx`, `apps/api/src/common/config/config.ts`
+- [X] T081 [P] Document the research R15 variables in `apps/api/README.md` (env table) and list them for the owner to add to `apps/api/.env.example` (the owner edits that file); document `device:library` and `level:eval`
+- [X] T082 [P] Document in `apps/worker/README.md`: `dailyVideoLimit` default 50 and "the lower of the worker and api caps applies", the level step, stages, `import-audio` needs `device:library`
+- [X] T083 [P] Add `client_max_body_size` (= `LEARNER_AUDIO_MAX_MB` + 1 MB) for `/api/videos/audio` to the nginx notes in `docs/trust-proxy.md` (or a new `docs/nginx.md`)
+- [X] T084 [P] Data note: add the uploaded-audio sentence from `contracts/ui-text.md` to the sign-up page and change the `SIGNUP_DATA_NOTE_VERSION` default to `2026-12-2`. Files: `apps/web/src/features/signup/SignupPage.tsx`, `apps/api/src/common/config/config.ts`
 - [X] T085 e2e: learner with and without access; quota refusal; cancel; admin adds a link and sets meta; filters; suggestion approve. File: `apps/web/tests/e2e/master-library.spec.ts`
 - [ ] T086 Security review of the diff: every learner read path uses `readableVideoWhere`; admin DTOs have no practice data (counts only) and masked emails; no store keys, presigned URLs or tokens in code, logs or tests; job payloads have no account data; uploads never buffered in memory (`apps/api/src/`, `apps/worker/src/worker/`)
 - [X] T087 Run `npm run lint`, `npm run typecheck`, `npm test` (all workspaces), `npm run test:e2e -w apps/web`, `uv run ruff check` and `uv run pytest` in `apps/worker`; fix findings in this feature's files
