@@ -19,6 +19,7 @@
     "seed:user": "ts-node --transpile-only src/auth/seed-user.ts",
     "seed:admin": "ts-node --transpile-only src/admin/seed-admin.ts",
     "device:share": "ts-node --transpile-only src/devices/device-share.ts",
+    "device:library": "ts-node --transpile-only src/devices/device-library.ts",
     "seed:fixture": "ts-node --transpile-only prisma/seed-fixture-lesson.ts"
   },
   "dependencies": {

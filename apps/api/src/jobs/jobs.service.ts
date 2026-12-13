@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { Prisma, type JobStatus, type JobType } from '@prisma/client';
 import type { AppConfig } from '../common/config/config';
 import { APP_CONFIG } from '../common/config/config.module';
+import { libraryAccountId } from '../common/db/lesson-access';
 import { PrismaService } from '../common/db/prisma.service';
 import { userScoped } from '../common/db/user-scoped';
 import { JobStatusService } from './job-status.service';
@@ -22,6 +23,11 @@ export interface ClaimingDevice {
   userId: string;
   /** Marked by the operator with `device:share` (spec 003 FR-040, constitution III). */
   isShared: boolean;
+  /**
+   * Marked by the operator with `device:library` (spec 004 research R11): also claims library
+   * account jobs, and may write folder imports to the library.
+   */
+  servesLibrary: boolean;
 }
 
 /**
@@ -41,7 +47,9 @@ export class JobsService {
    * Claims the oldest queued job of the device owner with `FOR UPDATE SKIP LOCKED`. A shared
    * device (spec 003 FR-040), while SHARED_WORKER_ENABLED is on, claims the oldest queued job of
    * any `active` learner instead (FIFO across accounts, FR-041). Jobs of pending or disabled
-   * learners are never claimed; they wait until the account is active again.
+   * learners are never claimed; they wait until the account is active again. A device marked
+   * `serves_library` (spec 004 research R11) also claims library account jobs, even when
+   * SHARED_WORKER_ENABLED is off (same order and locking).
    * If the device already holds a processing job (the worker retried the call after a network
    * error, or restarted), that job is returned again: a device never holds two jobs, and the
    * attempt is not counted twice. `locked_at` is not refreshed, so the reaper still bounds it.
@@ -59,7 +67,11 @@ export class JobsService {
       if (held) return toRow(held);
 
       const shared = device.isShared && this.config.sharedWorker.enabled;
-      const owner = shared ? Prisma.empty : Prisma.sql`AND j.user_id = ${device.userId}::uuid`;
+      const owner = shared
+        ? Prisma.empty
+        : device.servesLibrary
+          ? Prisma.sql`AND j.user_id IN (${device.userId}::uuid, ${await libraryAccountId(this.prisma)}::uuid)`
+          : Prisma.sql`AND j.user_id = ${device.userId}::uuid`;
 
       const rows = await tx.$queryRaw<JobRow[]>`
         UPDATE jobs

@@ -8,7 +8,7 @@ import { ProblemException } from '../common/http/problem';
 import { INGEST_CONTRACT_HEADER, parseContractMajor, supportedIngestMajors } from './ingest-contract';
 
 export interface IngestRequest extends Request {
-  device?: { id: string; userId: string; isShared: boolean };
+  device?: { id: string; userId: string; isShared: boolean; servesLibrary: boolean };
 }
 
 /**
@@ -31,6 +31,7 @@ export class IngestDeviceGuard implements CanActivate {
             userId: true,
             revokedAt: true,
             isShared: true,
+            servesLibrary: true,
             user: { select: { status: true } },
           },
         })
@@ -64,7 +65,12 @@ export class IngestDeviceGuard implements CanActivate {
       where: { id: device.id },
       data: { lastSeenAt: new Date() },
     });
-    req.device = { id: device.id, userId: device.userId, isShared: device.isShared };
+    req.device = {
+      id: device.id,
+      userId: device.userId,
+      isShared: device.isShared,
+      servesLibrary: device.servesLibrary,
+    };
     return true;
   }
 }

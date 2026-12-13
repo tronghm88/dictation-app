@@ -81,6 +81,8 @@ describe('ingest API (US1)', () => {
         payload: {
           youtubeId: 'dQw4w9WgXcQ',
           config: { segmentation: SERVER_DEFAULTS.segmentation, asr: SERVER_DEFAULTS.asr },
+          // spec 004 research R9: YOUTUBE_MAX_DURATION_MIN default 30
+          limits: { maxDurationS: 1800 },
         },
       });
 

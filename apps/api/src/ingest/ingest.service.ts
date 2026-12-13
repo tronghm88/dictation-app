@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { JobType, Prisma } from '@prisma/client';
 import type { AppConfig } from '../common/config/config';
 import { APP_CONFIG } from '../common/config/config.module';
+import { libraryAccountId } from '../common/db/lesson-access';
 import { PrismaService } from '../common/db/prisma.service';
 import { userScoped } from '../common/db/user-scoped';
 import { ProblemException } from '../common/http/problem';
@@ -25,7 +26,7 @@ export interface JobEnvelope {
   jobId: string;
   type: JobType;
   attempt: number;
-  payload: { youtubeId: string; config: Record<string, unknown> };
+  payload: { youtubeId: string; config: Record<string, unknown>; limits: { maxDurationS: number } };
 }
 
 /**
@@ -54,11 +55,15 @@ export class IngestService {
     // Only YouTube lessons have transcribe jobs (spec 002 data-model §1); audio rows have no youtubeId.
     if (video.youtubeId === null) throw new Error(`Job ${job.id} refers to a lesson without a YouTube id`);
     const { segmentation, asr } = this.config.defaults;
+    // spec 004 research R9: library jobs (admin links) get the library length limit
+    const { libraryMaxDurationMin, youtubeMaxDurationMin } = this.config.limits;
+    const isLibrary = job.userId === (await libraryAccountId(this.prisma));
+    const maxDurationS = (isLibrary ? libraryMaxDurationMin : youtubeMaxDurationMin) * 60;
     return {
       jobId: job.id,
       type: job.type,
       attempt: job.attempts,
-      payload: { youtubeId: video.youtubeId, config: { segmentation, asr } },
+      payload: { youtubeId: video.youtubeId, config: { segmentation, asr }, limits: { maxDurationS } },
     };
   }
 
