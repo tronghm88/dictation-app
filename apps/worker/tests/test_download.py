@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import subprocess
 from pathlib import Path
 
@@ -133,3 +134,28 @@ def test_ffmpeg_failure_is_retryable(tmp_path):
     with pytest.raises(PipelineError) as err:
         YtDlpDownloader(runner=tools).download(VIDEO, tmp_path)
     assert err.value.retryable is True
+
+
+def test_error_text_has_no_local_paths(tmp_path, caplog):
+    """Security review L2: the error sent to the api has no work folder or user name; the full
+    yt-dlp text is only in the local DEBUG log."""
+    work = tmp_path / "operator" / "job 1"
+    work.mkdir(parents=True)
+    stderr = (
+        "WARNING: something\n"
+        f"ERROR: unable to open for writing: {work}/source.wav: Permission denied "
+        "(cache /Users/operator/Library/Caches/yt-dlp)\n"
+    )
+    tools = FakeTools(fail={"download": (1, stderr)})
+    with (
+        caplog.at_level(logging.DEBUG, logger="worker.pipeline.download"),
+        pytest.raises(PipelineError) as err,
+    ):
+        YtDlpDownloader(runner=tools).download(VIDEO, work)
+    reason = str(err.value)
+    assert reason == (
+        "yt-dlp download failed: ERROR: unable to open for writing: <file>/source.wav: "
+        "Permission denied (cache <file>)"
+    )
+    assert str(tmp_path) not in reason and "operator" not in reason
+    assert f"{work}/source.wav" in caplog.text  # the full stderr is only in the local log

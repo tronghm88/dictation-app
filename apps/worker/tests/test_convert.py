@@ -9,8 +9,9 @@ from pathlib import Path
 
 import pytest
 
-from worker.pipeline.convert import FfmpegConverter, scrub_paths
+from worker.pipeline.convert import FfmpegConverter
 from worker.pipeline.errors import PipelineError
+from worker.pipeline.scrub import scrub_paths
 
 
 class FakeTools:

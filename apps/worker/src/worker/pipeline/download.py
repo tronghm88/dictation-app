@@ -16,6 +16,7 @@ yt-dlp and ffmpeg are external tools (Homebrew), called as subprocesses without 
 from __future__ import annotations
 
 import json
+import logging
 import re
 import subprocess
 from collections.abc import Callable, Sequence
@@ -24,6 +25,7 @@ from pathlib import Path
 from typing import Protocol
 
 from worker.pipeline.errors import PipelineError
+from worker.pipeline.scrub import scrub_paths
 
 YOUTUBE_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
 
@@ -43,6 +45,9 @@ NON_RETRYABLE_MESSAGES = (
 )
 
 MAX_ERROR_DETAIL = 500
+MAX_LOGGED_STDERR = 4000
+
+log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -206,14 +211,17 @@ class YtDlpDownloader:
         except subprocess.TimeoutExpired as exc:
             raise PipelineError(f"{step}: timed out after {self.timeout_s:.0f} s", retryable=True) from exc
         if result.returncode != 0:
-            detail = _last_error_line(result.stderr)
+            # The full text stays in the local log; the error (sent to the api as `lastError`)
+            # has no local paths (work folder, the operator's user name).
+            log.debug("%s stderr: %s", step, (result.stderr or "")[-MAX_LOGGED_STDERR:])
+            detail = _last_error_line(result.stderr, args)
             retryable = not any(p.search(result.stderr or "") for p in NON_RETRYABLE_MESSAGES)
             raise PipelineError(f"{step} failed: {detail}", retryable=retryable)
         return result
 
 
-def _last_error_line(stderr: str | None) -> str:
+def _last_error_line(stderr: str | None, args: Sequence[str] = ()) -> str:
     lines = [line.strip() for line in (stderr or "").splitlines() if line.strip()]
     errors = [line for line in lines if line.startswith("ERROR")]
     line = (errors or lines or ["no error message"])[-1]
-    return line[:MAX_ERROR_DETAIL]
+    return scrub_paths(line, args)[:MAX_ERROR_DETAIL]
