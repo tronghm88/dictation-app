@@ -204,7 +204,8 @@ changed here directly where 004 needs it (R14).
   `POST /ingest/jobs/{id}/audio-upload-url`, and posts the result; the api `HeadObject`-checks
   the playback file and deletes the original upload. Playback key:
   `audio/{uuid}.m4a` (opaque; the owner is in the database, not the key, so a move needs no
-  object rename). nginx `client_max_body_size` = `LEARNER_AUDIO_MAX_MB` + 1 MB.
+  object rename); for a `transcribe_audio` job the uuid is the job id, so repeated
+  `audio-upload-url` calls give one key per job (security review M2). nginx `client_max_body_size` = `LEARNER_AUDIO_MAX_MB` + 1 MB.
 - **Rationale**: one place for all checks (quota, size, magic bytes, duplicate) before anything
   is stored; no CORS rules on the bucket; the browser never sees store credentials or upload
   URLs. 50 MB uploads for a small group are fine on the VPS.

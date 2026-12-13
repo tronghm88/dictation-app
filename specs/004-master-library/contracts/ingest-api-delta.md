@@ -26,7 +26,9 @@ retry) and release the quota use (research R6).
 
 ## `POST /api/ingest/jobs/{id}/audio-upload-url` (new, `transcribe_audio` only)
 
-→ `200 { url, key, expiresIn }`: presigned PUT for the playback M4A (`audio/{uuid}.m4a`).
+→ `200 { url, key, expiresIn }`: presigned PUT for the playback M4A (`audio/{jobId}.m4a`). The key
+depends only on the job, so a repeated call gives the same key and a device can store at most
+one object per job (security review M2).
 
 ## `POST /api/ingest/jobs/{id}/result` (changed)
 

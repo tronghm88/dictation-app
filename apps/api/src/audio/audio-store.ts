@@ -71,6 +71,17 @@ export function newAudioKey(): string {
   return `audio/${randomUUID()}.m4a`;
 }
 
+/**
+ * Key of the playback file of a `transcribe_audio` job: `audio/{jobId}.m4a` (security review M2).
+ * Job ids are UUIDs (v7), so the key has the same `audio/{uuid}.m4a` form. Only the job's
+ * `audio-upload-url` makes keys from job ids; every other key is a random `newAudioKey()`.
+ */
+export function jobAudioKey(jobId: string): string {
+  const id = jobId.toLowerCase();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id)) throw new Error('Invalid job id');
+  return `audio/${id}.m4a`;
+}
+
 /** Key of a learner's original upload while the lesson is prepared: `uploads/{userId}/{uuid}`. */
 export function uploadKey(userId: string): string {
   return `uploads/${requireUserId(userId)}/${randomUUID()}`;

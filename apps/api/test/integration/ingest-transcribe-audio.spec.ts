@@ -99,7 +99,7 @@ describe('transcribe_audio jobs (spec 002 US5)', () => {
     expect(JSON.stringify(payload)).not.toMatch(/email|userId|deviceId/i);
   });
 
-  it('audio-upload-url: a presigned PUT for audio/{uuid}.m4a, only for the holding device', async () => {
+  it('audio-upload-url: a presigned PUT for audio/{jobId}.m4a, only for the holding device', async () => {
     await uploadLesson();
     const { jobId } = (await next(device.token)).body as { jobId: string };
 
@@ -107,11 +107,13 @@ describe('transcribe_audio jobs (spec 002 US5)', () => {
     expect(res.status).toBe(200);
     expect(schemaOf('JobAudioUploadUrlResponse')(res.body)).toBe(true);
     expect(res.body.key).toMatch(new RegExp(`^audio/${UUID}\\.m4a$`));
+    expect(res.body.key).toBe(`audio/${jobId}.m4a`);
     expect(res.body.expiresIn).toBe(900);
     expect(store.calls).toContainEqual({ method: 'presignPut', key: res.body.key, ttlS: 900 });
-    // a new key each time
+    // the same key each time (security review M2): at most one stored object per job
     const again = await ingest(device.token, `/jobs/${jobId}/audio-upload-url`);
-    expect(again.body.key).not.toBe(res.body.key);
+    expect(again.status).toBe(200);
+    expect(again.body.key).toBe(res.body.key);
 
     const otherOwnDevice = await createDeviceToken(learner.userId, 'Laptop');
     const notHeld = await ingest(otherOwnDevice.token, `/jobs/${jobId}/audio-upload-url`);

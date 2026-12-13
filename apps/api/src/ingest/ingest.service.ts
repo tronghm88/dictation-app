@@ -1,6 +1,6 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { JobType, Prisma } from '@prisma/client';
-import { AUDIO_STORE, type AudioStore, newAudioKey, PLAYBACK_CONTENT_TYPE } from '../audio/audio-store';
+import { AUDIO_STORE, type AudioStore, jobAudioKey, PLAYBACK_CONTENT_TYPE } from '../audio/audio-store';
 import { storeCall } from '../audio/store-call';
 import type { AppConfig } from '../common/config/config';
 import { APP_CONFIG } from '../common/config/config.module';
@@ -206,21 +206,23 @@ export class IngestService {
   }
 
   /**
-   * Presigned PUT for the playback M4A of a `transcribe_audio` job under a new opaque key
-   * `audio/{uuid}.m4a` (spec 004 contracts/ingest-api-delta.md). Only the device that holds the
-   * processing job gets one (`409 job_not_held`, `409 job_not_processing`); other job types →
-   * `409 not_audio_job`.
+   * Presigned PUT for the playback M4A of a `transcribe_audio` job under the key
+   * `audio/{jobId}.m4a` (spec 004 contracts/ingest-api-delta.md). The key depends only on the job
+   * (security review M2): a repeated call gives the same key, so a device can store at most one
+   * object per job. Only the device that holds the processing job gets one (`409 job_not_held`,
+   * `409 job_not_processing`); other job types → `409 not_audio_job`.
    */
   async audioUploadUrl(device: ClaimingDevice, jobId: string): Promise<JobAudioUploadUrl> {
-    await this.prisma.$transaction(async (tx) => {
-      const job = await this.lockJob(tx, device, jobId);
-      if (job.status !== 'processing') throw notProcessing();
-      if (job.type !== 'transcribe_audio') {
+    const job = await this.prisma.$transaction(async (tx) => {
+      const held = await this.lockJob(tx, device, jobId);
+      if (held.status !== 'processing') throw notProcessing();
+      if (held.type !== 'transcribe_audio') {
         throw new ProblemException(409, { code: 'not_audio_job', detail: 'This job has no audio file to upload' });
       }
+      return held;
     });
     const { maxBytes, uploadUrlTtlS } = this.config.defaults.audio;
-    const key = newAudioKey();
+    const key = jobAudioKey(job.id);
     const put = await storeCall(() => this.store.presignPut(key, PLAYBACK_CONTENT_TYPE, maxBytes, uploadUrlTtlS));
     return { url: put.url, key, expiresIn: uploadUrlTtlS };
   }
