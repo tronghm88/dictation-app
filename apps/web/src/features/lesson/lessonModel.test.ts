@@ -28,3 +28,22 @@ describe('toLessonData — scores (segmentScore)', () => {
     expect(toLessonData({ segments: [seg('a', 0)] }, 'v').scores).toEqual({ a: null });
   });
 });
+
+describe('toLessonData — source (spec 002 T049)', () => {
+  it('reads a YouTube lesson; an older api without source means youtube', () => {
+    const data = toLessonData({ video: { id: 'v', youtubeId: 'abcdefghijk', title: null } }, 'v');
+    expect(data.source).toBe('youtube');
+    expect(data.youtubeId).toBe('abcdefghijk');
+    expect(data.title).toBe('abcdefghijk');
+  });
+
+  it('reads an audio lesson with a null youtubeId; the title falls back to "Bài học"', () => {
+    const data = toLessonData({ video: { id: 'v', source: 'audio', youtubeId: null, title: null } }, 'v');
+    expect(data.source).toBe('audio');
+    expect(data.youtubeId).toBeNull();
+    expect(data.title).toBe('Bài học');
+    expect(toLessonData({ video: { source: 'audio', youtubeId: null, title: 'Unit 3' } }, 'v').title).toBe(
+      'Unit 3',
+    );
+  });
+});

@@ -29,11 +29,20 @@ const fakePlayer = vi.hoisted(() => ({
     return [0.5, 0.75, 1, 2];
   },
   destroy() {},
+  setSource() {},
 }));
 
 vi.mock('../../player/youtube', () => ({
   createYouTubePlayer: vi.fn(() => Promise.resolve(fakePlayer)),
 }));
+
+// Audio lessons (spec 002 US2): the same fake behind the audio adapter.
+vi.mock('../../player/audio', () => ({
+  createAudioPlayer: vi.fn(() => fakePlayer),
+}));
+
+const { createYouTubePlayer } = await import('../../player/youtube');
+const { createAudioPlayer } = await import('../../player/audio');
 
 const VIDEO = 'aaaaaaaa-0000-4000-8000-000000000001';
 const S1 = 'bbbbbbbb-0000-4000-8000-000000000001';
@@ -119,6 +128,8 @@ beforeEach(() => {
   installMatchMedia({ width: 1440, finePointer: true });
   fakePlayer.calls = [];
   fakePlayer.time = 0;
+  vi.mocked(createYouTubePlayer).mockClear();
+  vi.mocked(createAudioPlayer).mockClear();
 });
 
 afterEach(() => installMatchMedia.restore());
@@ -596,5 +607,60 @@ describe('LessonPage vocabulary (US4, T100)', () => {
     await user.keyboard('{Alt>}{ArrowUp}{/Alt}');
     expect(await screen.findByText('Câu 1 / 2')).toBeInTheDocument();
     expect(within(screen.getByTestId('vocab-panel')).queryByText(/vừa xong/)).not.toBeInTheDocument();
+  });
+});
+
+describe('LessonPage audio lesson (spec 002 US2, T043)', () => {
+  const audioLesson = () =>
+    lesson({ video: { id: VIDEO, source: 'audio', youtubeId: null, title: 'Small talk', status: 'ready' } });
+  const audioBackend = (extra: Parameters<typeof mockBackend>[0] = {}) =>
+    backend({
+      [`GET /videos/${VIDEO}/lesson`]: [json(200, audioLesson())],
+      [`GET /videos/${VIDEO}/audio`]: [
+        json(200, { url: 'https://store.test/audio/one.m4a', expiresAt: '2026-12-13T10:15:00Z' }),
+      ],
+      ...extra,
+    });
+
+  it('shows the placeholder with the title, loads no YouTube player and no caption cover', async () => {
+    const user = userEvent.setup();
+    const { fetch } = await openLesson(audioBackend());
+    const placeholder = screen.getByTestId('audio-placeholder');
+    expect(placeholder.querySelector('img')).toHaveAttribute('src', '/audio-placeholder.svg');
+    expect(within(placeholder).getByText('Small talk')).toBeInTheDocument();
+    expect(createYouTubePlayer).not.toHaveBeenCalled();
+    expect(document.querySelector('script[src*="youtube"]')).toBeNull();
+    expect(createAudioPlayer).toHaveBeenCalledWith(
+      expect.any(HTMLElement),
+      'https://store.test/audio/one.m4a',
+      expect.anything(),
+    );
+    expect(calls(fetch, 'GET', `/videos/${VIDEO}/audio`)).toHaveLength(1);
+    expect(screen.queryByTestId('caption-cover')).not.toBeInTheDocument();
+
+    // Plays the sentence with the same pad as a video lesson.
+    await user.click(screen.getByRole('button', { name: 'Nghe lại câu' }));
+    expect(fakePlayer.calls).toContain('seek 0.80');
+  });
+
+  it('"hide video" hides the placeholder', async () => {
+    const user = userEvent.setup();
+    await openLesson(audioBackend());
+    await user.click(screen.getByRole('button', { name: 'Ẩn video' }));
+    expect(screen.queryByTestId('audio-placeholder')).not.toBeInTheDocument();
+    expect(screen.getByText('Ảnh bài học đang ẩn')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Ẩn video' }));
+    expect(screen.getByTestId('audio-placeholder')).toBeInTheDocument();
+  });
+
+  it('uses audio wording when the audio cannot be played', async () => {
+    const fetch = audioBackend({
+      [`GET /videos/${VIDEO}/audio`]: [
+        json(502, { type: 'urn:dictation:problem:audio_store_unavailable', status: 502 }, 'application/problem+json'),
+      ],
+    });
+    renderApp(`/videos/${VIDEO}`, fetch);
+    expect(await screen.findByText(/Không phát được audio của bài học này/)).toBeInTheDocument();
+    expect(screen.queryByText(/Không phát được video này/)).not.toBeInTheDocument();
   });
 });
