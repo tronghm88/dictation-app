@@ -68,7 +68,9 @@ export class AuthService {
       });
     }
 
-    const user = await this.prisma.user.findUnique({ where: { email: email.trim() } });
+    const found = await this.prisma.user.findUnique({ where: { email: email.trim() } });
+    // spec 004 research R1: the system library account never signs in; same answer as a wrong password
+    const user = found?.kind === 'learner' ? found : null;
     const ok = user ? await verifyPassword(user.passwordHash, password) : (await burnPasswordCheck(password), false);
     if (!user || !ok) {
       this.limiter.recordFailure(key);
@@ -100,8 +102,8 @@ export class AuthService {
     }
     if (row.expiresAt <= now) throw invalidRefresh();
     // spec 003 R2: disable and admin set-password revoke tokens; this also covers a race
-    const owner = await this.prisma.user.findUnique({ where: { id: row.userId }, select: { status: true } });
-    if (owner?.status !== 'active') throw invalidRefresh();
+    const owner = await this.prisma.user.findUnique({ where: { id: row.userId }, select: { status: true, kind: true } });
+    if (owner?.status !== 'active' || owner.kind !== 'learner') throw invalidRefresh();
 
     const rotated = await this.prisma.refreshToken.updateMany({
       where: { id: row.id, userId: row.userId, revokedAt: null },
