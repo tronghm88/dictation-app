@@ -25,22 +25,13 @@ from datetime import date
 from pathlib import Path
 from typing import Protocol
 
-from worker import __version__
 from worker.api_client import ApiError, ApiUnavailable, Conflict, Unauthorized, ValidationRejected
 from worker.config import WorkerConfig, job_settings
-from worker.models.ingest import JobEnvelope, Segment, TranscribeResult
-from worker.pipeline.align import Aligner, finalize_words, low_confidence_indexes
-from worker.pipeline.download import Downloader, validate_youtube_id
+from worker.lesson import PipelineSteps, build_lesson
+from worker.models.ingest import JobEnvelope, TranscribeResult
+from worker.pipeline.download import validate_youtube_id
 from worker.pipeline.errors import PipelineError
-from worker.pipeline.phrases import PhraseAnalyzer
-from worker.pipeline.proper_nouns import ProperNounExtractor, extract_all
-from worker.pipeline.segment import split_sentences, tight_boundaries
-from worker.pipeline.tail import drop_hallucinated_tail
-from worker.pipeline.transcribe import Transcriber
-from worker.pipeline.translate import LlmClient, translate_sentences
-from worker.pipeline.vocab import Analyzer, Zipf, extract_vocab, wordfreq_zipf
 
-PIPELINE_VERSION = f"worker-{__version__}"
 JOB_TYPES = ("transcribe",)
 LOCK_FILE = "run.lock"
 STATE_FILE = "state.json"
@@ -54,19 +45,6 @@ class JobSource(Protocol):
     def post_result(self, job_id: str, result: TranscribeResult) -> None: ...
 
     def post_fail(self, job_id: str, error: str, retryable: bool) -> None: ...
-
-
-@dataclass
-class PipelineSteps:
-    downloader: Downloader
-    transcriber: Transcriber
-    aligner: Aligner
-    ner: ProperNounExtractor
-    llm: LlmClient
-    analyzer: Analyzer
-    zipf: Zipf = wordfreq_zipf
-    # None: long sentences are cut without the parser (#20261211-165505)
-    phrases: PhraseAnalyzer | None = None
 
 
 @dataclass
@@ -200,91 +178,17 @@ class Runner:
             log.info("job %s: random delay %.0f s before download", job_id, wait)
             self._sleep(wait)
 
-        started = time.monotonic()
         log.info("job %s: download", job_id)
         audio = self.steps.downloader.download(youtube_id, work_dir)
-        log.info("job %s: transcribe (%.0f s audio)", job_id, audio.duration_s or 0.0)
-        asr = self.steps.transcriber.transcribe(audio.path)
-        log.info("job %s: align", job_id)
-        aligned = self.steps.aligner.align(asr, audio.path)
-        seg_config = seg_settings.to_config()
-        all_words = finalize_words(aligned)
-        words = drop_hallucinated_tail(
-            all_words, audio.duration_s, seg_config, min_mean_score=asr_settings.tailMinMeanScore
-        )
-        if len(words) < len(all_words):
-            dropped = " ".join(w.w for w in all_words[len(words) :])[:200]
-            log.info(
-                "job %s: dropped %d trailing words (no audio support): %s",
-                job_id,
-                len(all_words) - len(words),
-                dropped,
-            )
-        if not words:
-            raise PipelineError("no speech was recognised in the audio", retryable=False)
-
-        phrases = self.steps.phrases.analyze([w.w for w in words]) if self.steps.phrases else None
-        spans = split_sentences(words, seg_config, phrases)
-        tight = tight_boundaries(spans, seg_settings.tightGapS)
-        if tight:
-            examples = ", ".join(f'#{b.idx} {b.gap:.3f} s "{b.before} | {b.after}"' for b in tight[:5])
-            log.warning(
-                "job %s: %d of %d sentence boundaries are tight (< %.2f s), %d overlap: %s",
-                job_id,
-                len(tight),
-                len(spans) - 1,
-                seg_settings.tightGapS,
-                sum(1 for b in tight if b.overlap),
-                examples,
-            )
-        texts = [s.text for s in spans]
-        log.info("job %s: proper nouns and translation (%d sentences)", job_id, len(texts))
-        proper_nouns = extract_all(self.steps.ner, texts)
-        translations = translate_sentences(texts, self.steps.llm, self.config.translationBatchSize)
-        log.info("job %s: vocabulary", job_id)
-        vocab = extract_vocab(
-            texts,
-            self.steps.analyzer,
-            self.steps.llm,
-            zipf=self.steps.zipf,
-            level=self.config.vocabLevel,
-            batch_size=self.config.vocabBatchSize,
-            max_per_sentence=self.config.vocabMaxPerSentence,
-        )
-
-        segments = [
-            Segment(
-                idx=i,
-                start=span.start,
-                end=span.end,
-                text=span.text,
-                translationVi=translations[i],
-                wordFrom=span.word_from,
-                wordTo=span.word_to,
-                speechRate=span.speech_rate,
-                lowConfidenceWordIdx=low_confidence_indexes(
-                    words, span.word_from, span.word_to, asr_settings.lowConfidenceScore
-                ),
-                properNouns=proper_nouns[i],
-            )
-            for i, span in enumerate(spans)
-        ]
-        log.info(
-            "job %s: %d words, %d sentences, %d translated, %d vocabulary items, %.0f s",
-            job_id,
-            len(words),
-            len(segments),
-            sum(1 for t in translations if t is not None),
-            len(vocab),
-            time.monotonic() - started,
-        )
-        return TranscribeResult(
-            pipelineVersion=PIPELINE_VERSION,
-            title=audio.title,
-            durationS=max(audio.duration_s or 0.0, words[-1].end),
-            words=words,
-            segments=segments,
-            vocabItems=vocab,
+        return build_lesson(
+            audio.path,
+            audio.duration_s,
+            audio.title,
+            seg_settings,
+            asr_settings,
+            self.steps,
+            self.config,
+            f"job {job_id}",
         )
 
     # -- api calls; Unauthorized stops the whole run (the cli reports it) --
