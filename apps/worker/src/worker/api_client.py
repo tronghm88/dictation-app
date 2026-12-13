@@ -25,6 +25,7 @@ from worker.models.ingest import (
     AudioLookupResponse,
     AudioUploadUrlRequest,
     AudioUploadUrlResponse,
+    EstimateLevelResult,
     JobAudioUploadUrlResponse,
     JobEnvelope,
     JobFail,
@@ -273,6 +274,14 @@ class ApiClient:
 
     def post_result(self, job_id: str, result: TranscribeResult | dict[str, Any]) -> None:
         model = result if isinstance(result, TranscribeResult) else TranscribeResult.model_validate(result)
+        response = self._request("POST", f"/api/ingest/jobs/{job_id}/result", json=_dump(model))
+        self._raise_for_status(response)
+
+    def post_level_result(self, job_id: str, result: EstimateLevelResult | dict[str, Any]) -> None:
+        """Result of an `estimate_level` job: body `{ levelEstimate }` only (spec 004 R12)."""
+        model = (
+            result if isinstance(result, EstimateLevelResult) else EstimateLevelResult.model_validate(result)
+        )
         response = self._request("POST", f"/api/ingest/jobs/{job_id}/result", json=_dump(model))
         self._raise_for_status(response)
 

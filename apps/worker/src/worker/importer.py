@@ -9,10 +9,12 @@ Per run:
 4. `lookup`: which fingerprints already have a library lesson, plus the server settings.
    `403 not_library_device` stops before the first file (spec 004 contracts/setup-cli.md).
 5. One file at a time, in name order: ffprobe length → too long? → ASR WAV → language check →
-   `build_lesson` → playback M4A → upload-url → upload → `PUT` lesson. The work folder is
-   deleted in `finally`. A failed file never stops the run, except: the device token is
-   rejected (exit 1), or the api / audio store becomes unreachable (exit 4, the rest are
-   "not processed").
+   `build_lesson` (with the level estimate, spec 004 R12) → playback M4A → upload-url →
+   upload → `PUT` lesson. The work folder is deleted in `finally`. A failed file never stops
+   the run, except: the device token is rejected (exit 1), or the api / audio store becomes
+   unreachable (exit 4, the rest are "not processed").
+   The lookup answer has no level settings, so the level step uses the R15 defaults
+   (`level.DEFAULT_SETTINGS`: on, 1 run, 6,000 words); the file line shows the level when made.
 
 The daily counter of `run-once` (`state.json`) is not touched (spec 002 FR-012). Upload URLs,
 tokens and transcripts are never printed or logged.
@@ -48,6 +50,7 @@ from worker.lesson import PipelineSteps, build_lesson
 from worker.models.ingest import AudioLessonIn, AudioLookupResponse
 from worker.pipeline.convert import Converter
 from worker.pipeline.errors import PipelineError
+from worker.pipeline.level import DEFAULT_SETTINGS as LEVEL_SETTINGS
 from worker.pipeline.transcribe import check_english
 from worker.runner import hold_run_lock
 
@@ -146,11 +149,13 @@ class FileOutcome:
     lesson_id: str | None = None
     duration_s: float | None = None
     sentences: int | None = None
+    level: str | None = None  # estimated CEFR level, when made (spec 004 contracts/setup-cli.md)
     seconds: float = 0.0
 
     def describe(self) -> str:
         if self.outcome == "imported":
-            return f"imported ({format_duration(self.duration_s or 0)}, {self.sentences} sentences)"
+            level = f", level {self.level}, estimate" if self.level else ""
+            return f"imported ({format_duration(self.duration_s or 0)}, {self.sentences} sentences{level})"
         if self.outcome == "would import":
             return f"would import ({format_duration(self.duration_s or 0)})"
         if self.reason:
@@ -431,7 +436,9 @@ class Importer:
         # The real transcriber (MlxWhisperTranscriber) also implements LanguageDetector.
         check_english(self.steps.transcriber, asr_wav, self.config.audioLanguageCheck)
         title = clean_text(path.stem, MAX_TITLE) or clean_text(path.name, MAX_TITLE) or "Audio"
-        result = build_lesson(asr_wav, duration, title, ctx.seg, ctx.asr, self.steps, self.config, prefix)
+        result = build_lesson(
+            asr_wav, duration, title, ctx.seg, ctx.asr, self.steps, self.config, prefix, level=LEVEL_SETTINGS
+        )
 
         playback = converter.to_playback_m4a(path, work_dir)
         size = playback.stat().st_size
@@ -458,6 +465,7 @@ class Importer:
         outcome.outcome = "imported"
         outcome.lesson_id = stored.video_id
         outcome.sentences = len(result.segments)
+        outcome.level = result.levelEstimate.level.root if result.levelEstimate else None
 
     # -- helpers --
 

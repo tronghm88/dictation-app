@@ -176,6 +176,23 @@ def test_post_result_sends_validated_body():
 
 
 @respx.mock
+def test_post_level_result_sends_only_the_level_estimate():
+    estimate = {
+        "level": "B1",
+        "confidence": "low",
+        "reasons": ["Lý do."],
+        "hardWords": [],
+        "metrics": {"wpm": 120.0, "meanWords": 8.5, "unclearShare": 0.1, "words": 900},
+        "promptVersion": "level-v1",
+        "model": "m",
+    }
+    route = respx.post(f"{BASE}/api/ingest/jobs/{JOB_ID}/result").mock(return_value=httpx.Response(204))
+    client, _ = make_client()
+    client.post_level_result(JOB_ID, {"levelEstimate": estimate})
+    assert json.loads(route.calls.last.request.content) == {"levelEstimate": estimate}
+
+
+@respx.mock
 def test_post_fail_sends_body():
     route = respx.post(f"{BASE}/api/ingest/jobs/{JOB_ID}/fail").mock(return_value=httpx.Response(204))
     client, _ = make_client()

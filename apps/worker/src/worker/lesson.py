@@ -1,7 +1,8 @@
 """Build lesson data from one local audio file (spec 002 T019).
 
 Everything after the audio is on disk: transcribe → align → drop a hallucinated tail →
-segment → proper nouns → translate → vocabulary → `TranscribeResult`. Used by `Runner` for
+segment → proper nouns → translate → vocabulary → CEFR level estimate (spec 004 R12, when
+asked) → `TranscribeResult`. Used by `Runner` for
 YouTube jobs; the audio-file import and `transcribe_audio` jobs reuse it (spec 002).
 
 Runs locally only: audio and transcripts never leave the worker (constitution Principle I).
@@ -17,11 +18,13 @@ from pathlib import Path
 
 from worker import __version__
 from worker.config import AsrSettings, SegmentationSettings, WorkerConfig
-from worker.models.ingest import Segment, TranscribeResult
+from worker.models.ingest import LevelEstimate, LevelEstimateSettings, Segment, TranscribeResult, Word
 from worker.pipeline.align import Aligner, finalize_words, low_confidence_indexes
 from worker.pipeline.convert import Converter
 from worker.pipeline.download import Downloader
 from worker.pipeline.errors import PipelineError
+from worker.pipeline.level import estimate_level
+from worker.pipeline.level_metrics import compute_metrics
 from worker.pipeline.phrases import PhraseAnalyzer
 from worker.pipeline.proper_nouns import ProperNounExtractor, extract_all
 from worker.pipeline.segment import split_sentences, tight_boundaries
@@ -63,12 +66,15 @@ def build_lesson(
     config: WorkerConfig,
     log_prefix: str,
     on_stage: StageHook | None = None,
+    level: LevelEstimateSettings | None = None,
 ) -> TranscribeResult:
     """Lesson data for the audio at `audio_path`. `steps.downloader` is not used.
 
     Raises `PipelineError` (not retryable, code `no_speech`) when no speech is recognised.
     `log_prefix` starts every log line, for example `job <id>`. `on_stage` is called with the
-    job stage names of spec 004 data-model §3 (`transcribing` … `vocabulary`) as each step starts.
+    job stage names of spec 004 data-model §3 (`transcribing` … `estimating_level`) as each step
+    starts. With `level.enabled`, the level step runs after vocabulary; it never fails the lesson
+    (no valid estimate → the result has no `levelEstimate`).
     """
 
     def stage(name: str) -> None:
@@ -147,16 +153,21 @@ def build_lesson(
         )
         for i, span in enumerate(spans)
     ]
+    estimate = None
+    if level is not None and level.enabled:
+        stage("estimating_level")
+        estimate = run_level_step(words, segments, level, steps.llm, config, log_prefix)
     log.info(
-        "%s: %d words, %d sentences, %d translated, %d vocabulary items, %.0f s",
+        "%s: %d words, %d sentences, %d translated, %d vocabulary items, level %s, %.0f s",
         log_prefix,
         len(words),
         len(segments),
         sum(1 for t in translations if t is not None),
         len(vocab),
+        estimate.level.root if estimate else "-",
         time.monotonic() - started,
     )
-    return TranscribeResult(
+    result = TranscribeResult(
         pipelineVersion=PIPELINE_VERSION,
         title=title,
         durationS=max(duration_s or 0.0, words[-1].end),
@@ -164,3 +175,32 @@ def build_lesson(
         segments=segments,
         vocabItems=vocab,
     )
+    if estimate is not None:
+        # Set only when made: results are sent with exclude_unset, so no `levelEstimate: null`.
+        result.levelEstimate = estimate
+    return result
+
+
+def run_level_step(
+    words: list[Word],
+    segments: list[Segment],
+    settings: LevelEstimateSettings,
+    llm: LlmClient,
+    config: WorkerConfig,
+    log_prefix: str,
+) -> LevelEstimate | None:
+    """Level estimate of a built lesson (spec 004 R12). Never raises: any error → None."""
+    log.info("%s: level estimate (%d run(s))", log_prefix, settings.runs)
+    try:
+        return estimate_level(
+            llm,
+            [s.text for s in segments],
+            compute_metrics(words, segments),
+            runs=settings.runs,
+            max_words=settings.maxWords,
+            model=config.llmModel,
+            log_prefix=log_prefix,
+        )
+    except Exception as exc:  # the level step never fails the lesson (FR-040)
+        log.warning("%s: level estimate failed: %s", log_prefix, type(exc).__name__)
+        return None

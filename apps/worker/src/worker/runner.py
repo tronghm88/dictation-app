@@ -10,6 +10,11 @@
      the presigned `audioUrl` → `ffprobe` length check → ASR WAV → language check → lesson
      pipeline → playback M4A → upload through `audio-upload-url` → `POST result` with
      `audioKey`.
+   - `estimate_level` (admin re-estimate, spec 004 FR-044): the payload has the sentences and
+     the metrics computed by the api → level prompt → `POST result` with `{ levelEstimate }`
+     only; no valid answer → `POST fail` (not retryable).
+   `transcribe*` jobs run the level step after vocabulary when the payload's
+   `levelEstimate.enabled` is true (absent or invalid → off); it never fails the lesson.
    Each step is reported with `POST stage` (best effort, spec 004 R8).
 4. The job's work folder is deleted in a `finally` block on success and on every failure.
 
@@ -48,9 +53,19 @@ from worker.api_client import (
 )
 from worker.config import WorkerConfig, job_settings
 from worker.lesson import PIPELINE_VERSION, PipelineSteps, build_lesson
-from worker.models.ingest import AudioKey, JobEnvelope, JobLimits, TranscribeAudioPayload, TranscribeResult
+from worker.models.ingest import (
+    AudioKey,
+    EstimateLevelPayload,
+    EstimateLevelResult,
+    JobEnvelope,
+    JobLimits,
+    LevelEstimateSettings,
+    TranscribeAudioPayload,
+    TranscribeResult,
+)
 from worker.pipeline.download import check_length, validate_youtube_id
 from worker.pipeline.errors import PipelineError
+from worker.pipeline.level import estimate_level
 from worker.pipeline.transcribe import check_english
 
 __all__ = [
@@ -64,7 +79,7 @@ __all__ = [
     "hold_run_lock",
 ]
 
-JOB_TYPES = ("transcribe", "transcribe_audio")
+JOB_TYPES = ("transcribe", "transcribe_audio", "estimate_level")
 LOCK_FILE = "run.lock"
 STATE_FILE = "state.json"
 ORIGINAL_FILE = "original"
@@ -76,6 +91,8 @@ class JobSource(Protocol):
     def next_job(self, types: Sequence[str]) -> JobEnvelope | None: ...
 
     def post_result(self, job_id: str, result: TranscribeResult) -> None: ...
+
+    def post_level_result(self, job_id: str, result: EstimateLevelResult) -> None: ...
 
     def post_fail(self, job_id: str, error: str, retryable: bool, code: str | None = None) -> None: ...
 
@@ -218,11 +235,15 @@ class Runner:
             shutil.rmtree(work_dir, ignore_errors=True)
             log.info("job %s: audio deleted", job_id)
 
-    def _build_result(self, job_id: str, job: JobEnvelope, work_dir: Path) -> TranscribeResult:
+    def _build_result(
+        self, job_id: str, job: JobEnvelope, work_dir: Path
+    ) -> TranscribeResult | EstimateLevelResult:
         if job.type == "transcribe":
             return self._build_youtube_result(job_id, job, work_dir)
         if job.type == "transcribe_audio":
             return self._build_audio_result(job_id, job, work_dir)
+        if job.type == "estimate_level":
+            return self._build_level_result(job_id, job)
         raise PipelineError(f"job type {job.type} is not supported by this worker", retryable=True)
 
     def _build_youtube_result(self, job_id: str, job: JobEnvelope, work_dir: Path) -> TranscribeResult:
@@ -254,6 +275,7 @@ class Runner:
             self.config,
             f"job {job_id}",
             on_stage=stage,
+            level=_level_settings(job_id, job.payload.get("levelEstimate")),
         )
 
     def _build_audio_result(self, job_id: str, job: JobEnvelope, work_dir: Path) -> TranscribeResult:
@@ -300,6 +322,7 @@ class Runner:
             self.config,
             f"job {job_id}",
             on_stage=stage,
+            level=payload.levelEstimate,
         )
 
         stage("uploading_audio")
@@ -317,6 +340,27 @@ class Runner:
         result.audioKey = AudioKey(target.key)
         return result
 
+    def _build_level_result(self, job_id: str, job: JobEnvelope) -> EstimateLevelResult:
+        try:
+            payload = EstimateLevelPayload.model_validate(job.payload)
+        except ValidationError:
+            # The error text would contain transcript text: do not include it.
+            raise PipelineError("invalid estimate_level job payload", retryable=False) from None
+        self._stage_hook(job_id)("estimating_level")
+        log.info("job %s: level estimate (%d sentences)", job_id, len(payload.sentences))
+        estimate = estimate_level(
+            self.steps.llm,
+            payload.sentences,
+            payload.metrics,
+            runs=payload.levelEstimate.runs,
+            max_words=payload.levelEstimate.maxWords,
+            model=self.config.llmModel,
+            log_prefix=f"job {job_id}",
+        )
+        if estimate is None:
+            raise PipelineError("the model gave no valid level estimate", retryable=False)
+        return EstimateLevelResult(levelEstimate=estimate)
+
     def _stage_hook(self, job_id: str) -> Callable[[str], None]:
         def stage(name: str) -> None:
             # Best effort (spec 004 R8): a failed stage call never fails the job.
@@ -329,9 +373,12 @@ class Runner:
 
     # -- api calls; Unauthorized stops the whole run (the cli reports it) --
 
-    def _post_result(self, job_id: str, result: TranscribeResult) -> bool:
+    def _post_result(self, job_id: str, result: TranscribeResult | EstimateLevelResult) -> bool:
         try:
-            self.client.post_result(job_id, result)
+            if isinstance(result, EstimateLevelResult):
+                self.client.post_level_result(job_id, result)
+            else:
+                self.client.post_result(job_id, result)
         except Unauthorized:
             raise
         except ApiUnavailable as exc:
@@ -358,6 +405,17 @@ class Runner:
         except ApiError as exc:
             log.error("job %s: fail post rejected: %s", job_id, exc)
         return True
+
+
+def _level_settings(job_id: str, value: Any) -> LevelEstimateSettings | None:
+    """`levelEstimate` of a `transcribe` payload; None (step off) when missing or invalid."""
+    if value is None:
+        return None
+    try:
+        return LevelEstimateSettings.model_validate(value)
+    except ValidationError:
+        log.warning("job %s: invalid levelEstimate settings in the job payload; level step off", job_id)
+        return None
 
 
 def _max_duration(limits: Any) -> float | None:
