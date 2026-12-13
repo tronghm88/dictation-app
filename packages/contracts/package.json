@@ -12,7 +12,8 @@
       "default": "./dist/src/index.js"
     },
     "./openapi.yaml": "./openapi.yaml",
-    "./schemas/ingest.schema.json": "./schemas/ingest.schema.json"
+    "./schemas/ingest.schema.json": "./schemas/ingest.schema.json",
+    "./schemas/level-estimate.json": "./schemas/level-estimate.json"
   },
   "files": ["dist", "openapi.yaml", "schemas"],
   "scripts": {

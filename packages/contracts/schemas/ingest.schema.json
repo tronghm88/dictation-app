@@ -186,7 +186,9 @@
           "uniqueItems": true,
           "items": {
             "enum": [
-              "transcribe"
+              "transcribe",
+              "transcribe_audio",
+              "estimate_level"
             ]
           }
         }
@@ -207,7 +209,9 @@
         },
         "type": {
           "enum": [
-            "transcribe"
+            "transcribe",
+            "transcribe_audio",
+            "estimate_level"
           ]
         },
         "attempt": {
@@ -266,6 +270,13 @@
             "$ref": "#/$defs/VocabItem"
           },
           "maxItems": 20000
+        },
+        "levelEstimate": {
+          "$ref": "#/$defs/LevelEstimate"
+        },
+        "audioKey": {
+          "description": "transcribe_audio jobs only: key from audio-upload-url of the uploaded playback file",
+          "$ref": "#/$defs/AudioKey"
         }
       }
     },
@@ -284,6 +295,496 @@
         },
         "retryable": {
           "type": "boolean"
+        },
+        "code": {
+          "description": "too_long, not_audio, no_speech, not_english: final, no retry (004 R6)",
+          "enum": [
+            "too_long",
+            "not_audio",
+            "no_speech",
+            "not_english",
+            "download_failed",
+            "other"
+          ]
+        }
+      }
+    },
+    "Sha256": {
+      "description": "Lower-case hex SHA-256 of an original audio file",
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "Cefr": {
+      "enum": [
+        "A1",
+        "A2",
+        "B1",
+        "B2",
+        "C1",
+        "C2"
+      ]
+    },
+    "AudioKey": {
+      "description": "Opaque object key of a playback file (spec 004 research R10)",
+      "type": "string",
+      "pattern": "^audio/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.m4a$"
+    },
+    "LevelMetrics": {
+      "description": "Measured by code on the worker (spec 004 research R12)",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "wpm",
+        "meanWords",
+        "unclearShare",
+        "words"
+      ],
+      "properties": {
+        "wpm": {
+          "type": "number",
+          "minimum": 0
+        },
+        "meanWords": {
+          "type": "number",
+          "minimum": 0
+        },
+        "unclearShare": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "words": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "LevelEstimate": {
+      "description": "CEFR level estimate by the local model (spec 004 research R12, data-model §9). The api re-checks it (hardWords must occur in the lesson text) and drops it when invalid; the lesson is still stored.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "level",
+        "confidence",
+        "reasons",
+        "hardWords",
+        "metrics",
+        "promptVersion",
+        "model"
+      ],
+      "properties": {
+        "level": {
+          "$ref": "#/$defs/Cefr"
+        },
+        "confidence": {
+          "enum": [
+            "low",
+            "medium",
+            "high"
+          ]
+        },
+        "reasons": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 3,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "hardWords": {
+          "type": "array",
+          "maxItems": 10,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          }
+        },
+        "metrics": {
+          "$ref": "#/$defs/LevelMetrics"
+        },
+        "promptVersion": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      }
+    },
+    "JobLimits": {
+      "type": "object",
+      "required": [
+        "maxDurationS"
+      ],
+      "properties": {
+        "maxDurationS": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      }
+    },
+    "LevelEstimateSettings": {
+      "type": "object",
+      "required": [
+        "enabled",
+        "runs",
+        "maxWords"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "runs": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5
+        },
+        "maxWords": {
+          "type": "integer",
+          "minimum": 500
+        }
+      }
+    },
+    "TranscribePayload": {
+      "description": "Payload of a `transcribe` job (YouTube)",
+      "type": "object",
+      "required": [
+        "youtubeId",
+        "config",
+        "limits",
+        "levelEstimate"
+      ],
+      "properties": {
+        "youtubeId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{11}$"
+        },
+        "config": {
+          "description": "Server `segmentation` and `asr`; they win over the worker config",
+          "type": "object"
+        },
+        "limits": {
+          "$ref": "#/$defs/JobLimits"
+        },
+        "levelEstimate": {
+          "$ref": "#/$defs/LevelEstimateSettings"
+        }
+      }
+    },
+    "TranscribeAudioPayload": {
+      "description": "Payload of a `transcribe_audio` job (learner upload). `audioUrl` is a presigned GET (1 h): a bearer credential, never logged.",
+      "type": "object",
+      "required": [
+        "audioUrl",
+        "sha256",
+        "title",
+        "config",
+        "limits",
+        "levelEstimate"
+      ],
+      "properties": {
+        "audioUrl": {
+          "type": "string",
+          "format": "uri"
+        },
+        "sha256": {
+          "$ref": "#/$defs/Sha256"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "config": {
+          "description": "Server `segmentation` and `asr`; they win over the worker config",
+          "type": "object"
+        },
+        "limits": {
+          "$ref": "#/$defs/JobLimits"
+        },
+        "levelEstimate": {
+          "$ref": "#/$defs/LevelEstimateSettings"
+        }
+      }
+    },
+    "EstimateLevelPayload": {
+      "description": "Payload of an `estimate_level` job; sentences and metrics computed by the api",
+      "type": "object",
+      "required": [
+        "sentences",
+        "metrics",
+        "levelEstimate"
+      ],
+      "properties": {
+        "sentences": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "metrics": {
+          "$ref": "#/$defs/LevelMetrics"
+        },
+        "levelEstimate": {
+          "$ref": "#/$defs/EstimateLevelSettings"
+        }
+      }
+    },
+    "JobStageRequest": {
+      "description": "POST /ingest/jobs/{id}/stage (spec 004 research R8)",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "stage"
+      ],
+      "properties": {
+        "stage": {
+          "enum": [
+            "checking",
+            "downloading",
+            "transcribing",
+            "aligning",
+            "splitting",
+            "translating",
+            "vocabulary",
+            "estimating_level",
+            "uploading_audio"
+          ]
+        }
+      }
+    },
+    "JobAudioUploadUrlResponse": {
+      "description": "POST /ingest/jobs/{id}/audio-upload-url (transcribe_audio only): presigned PUT for the playback M4A. `url` is a bearer credential, never logged.",
+      "type": "object",
+      "required": [
+        "url",
+        "key",
+        "expiresIn"
+      ],
+      "properties": {
+        "url": {
+          "type": "string",
+          "format": "uri"
+        },
+        "key": {
+          "$ref": "#/$defs/AudioKey"
+        },
+        "expiresIn": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "EstimateLevelResult": {
+      "description": "POST /ingest/jobs/{id}/result body of an `estimate_level` job",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "levelEstimate"
+      ],
+      "properties": {
+        "levelEstimate": {
+          "$ref": "#/$defs/LevelEstimate"
+        }
+      }
+    },
+    "AudioLookupRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sha256"
+      ],
+      "properties": {
+        "sha256": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 1000,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/Sha256"
+          }
+        }
+      }
+    },
+    "AudioLookupResponse": {
+      "type": "object",
+      "required": [
+        "imported",
+        "config",
+        "limits"
+      ],
+      "properties": {
+        "imported": {
+          "description": "Fingerprints that already have a library lesson",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "sha256",
+              "videoId",
+              "title"
+            ],
+            "properties": {
+              "sha256": {
+                "$ref": "#/$defs/Sha256"
+              },
+              "videoId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "title": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          }
+        },
+        "config": {
+          "description": "Same server defaults as the `transcribe` job payload, plus `audio`",
+          "type": "object",
+          "required": [
+            "segmentation",
+            "asr",
+            "audio"
+          ],
+          "properties": {
+            "segmentation": {
+              "type": "object"
+            },
+            "asr": {
+              "type": "object"
+            },
+            "audio": {
+              "type": "object",
+              "required": [
+                "maxBytes"
+              ],
+              "properties": {
+                "maxBytes": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          }
+        },
+        "limits": {
+          "$ref": "#/$defs/JobLimits"
+        }
+      }
+    },
+    "AudioUploadUrlRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sha256",
+        "sizeBytes",
+        "contentType"
+      ],
+      "properties": {
+        "sha256": {
+          "$ref": "#/$defs/Sha256"
+        },
+        "sizeBytes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "contentType": {
+          "const": "audio/mp4"
+        }
+      }
+    },
+    "AudioUploadUrlResponse": {
+      "description": "Presigned PUT for the playback file. Upload with exactly these headers; `url` is a bearer credential, never logged. `key` goes back in AudioLessonIn.audioKey.",
+      "type": "object",
+      "required": [
+        "url",
+        "method",
+        "headers",
+        "key",
+        "expiresAt"
+      ],
+      "properties": {
+        "url": {
+          "type": "string",
+          "format": "uri"
+        },
+        "method": {
+          "const": "PUT"
+        },
+        "headers": {
+          "type": "object",
+          "required": [
+            "Content-Type"
+          ],
+          "properties": {
+            "Content-Type": {
+              "const": "audio/mp4"
+            }
+          }
+        },
+        "key": {
+          "$ref": "#/$defs/AudioKey"
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "AudioLessonIn": {
+      "description": "PUT /ingest/audio-lessons/{sha256}: stores a folder-import lesson after the upload",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "title",
+        "sourceName",
+        "audioKey",
+        "result"
+      ],
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "sourceName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
+        },
+        "audioKey": {
+          "$ref": "#/$defs/AudioKey"
+        },
+        "result": {
+          "$ref": "#/$defs/TranscribeResult"
+        }
+      }
+    },
+    "EstimateLevelSettings": {
+      "description": "Level estimate settings of an estimate_level job (always enabled)",
+      "type": "object",
+      "required": [
+        "runs",
+        "maxWords"
+      ],
+      "properties": {
+        "runs": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5
+        },
+        "maxWords": {
+          "type": "integer",
+          "minimum": 500
         }
       }
     }
