@@ -48,6 +48,7 @@ zone) stops the start-up with the variable name.
 | `WORKER_DAILY_JOB_CAP` | no | `50` | jobs all workers together may claim per quota day (every claim counts, also a retry); then `GET /api/ingest/jobs/next` answers `204` with `X-Daily-Cap-Reached: 1`. min `1` |
 | `YOUTUBE_MAX_DURATION_MIN` | no | `30` | longest YouTube video for a learner lesson (minutes); sent to the worker in the job payload; min `1` |
 | `LEARNER_AUDIO_MAX_MB` | no | `50` | largest audio file a learner may upload (`POST /api/videos/audio`); bigger → `413 file_too_large`. Set nginx `client_max_body_size` to this + 1 MB (see [docs/trust-proxy.md](../../docs/trust-proxy.md)); min `1` |
+| `LEARNER_UPLOAD_MAX_CONCURRENT` | no | `4` | uploads in progress at the same time, for all learners together; more → `503 upload_busy` with `Retry-After: 60`. One learner can always have only 1 (`409 upload_in_progress`). The counter is in memory, so the api must run as one process; min `1` |
 | `LEARNER_AUDIO_MAX_DURATION_MIN` | no | `30` | longest uploaded audio (minutes); checked by the worker; min `1` |
 | `LIBRARY_MAX_DURATION_MIN` | no | `90` | longest library lesson (admin YouTube link or folder import, minutes); min `1` |
 | `LEVEL_ESTIMATE_ENABLED` | no | `true` | the worker estimates the CEFR level of new lessons with the local model (research R12) |

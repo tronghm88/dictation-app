@@ -63,9 +63,22 @@ Set it for this path only, to `LEARNER_AUDIO_MAX_MB` + 1 MB:
 # in server { }, next to the location that forwards to the api
 location = /api/videos/audio {
     client_max_body_size 51m;   # LEARNER_AUDIO_MAX_MB (50) + 1 MB
+    limit_conn audio_upload 2;  # at most 2 open uploads per client address
     # same proxy_pass and proxy_set_header lines as the main api location
 }
 ```
+
+`limit_conn` needs a zone in `http { }`, keyed on the real client address (see the Cloudflare
+section above, so `$binary_remote_addr` is the learner and not Cloudflare):
+
+```nginx
+# in http { }
+limit_conn_zone $binary_remote_addr zone=audio_upload:1m;
+```
+
+The api has its own limits too: one upload at a time per learner (`409 upload_in_progress`)
+and `LEARNER_UPLOAD_MAX_CONCURRENT` in total (`503 upload_busy`). The nginx limit stops a
+client before the api reads anything.
 
 When you change `LEARNER_AUDIO_MAX_MB`, change this value too. Other api paths keep the small
 default limit.
