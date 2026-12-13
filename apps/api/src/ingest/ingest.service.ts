@@ -52,6 +52,8 @@ export class IngestService {
       select: { youtubeId: true },
     });
     if (!video) throw new Error(`Job ${job.id} refers to a missing video`);
+    // Only YouTube lessons have transcribe jobs (spec 002 data-model §1); audio rows have no youtubeId.
+    if (video.youtubeId === null) throw new Error(`Job ${job.id} refers to a lesson without a YouTube id`);
     const { segmentation, asr } = this.config.defaults;
     return {
       jobId: job.id,

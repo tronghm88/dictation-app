@@ -6,6 +6,8 @@
 // Feature 001, US4: notebook entries, cards and reviews (§3).
 // Feature 003: learner status, admins, admin sessions, audit events, shared devices
 // (specs/003-sign-up-user-admin/data-model.md).
+// Feature 002: audio lessons (specs/002-audio-file-dictation/data-model.md §1, changed by
+// specs/004-master-library/research.md R14).
 
 generator client {
   provider        = "prisma-client-js"
@@ -58,6 +60,14 @@ enum VideoStatus {
   failed
 
   @@map("video_status")
+}
+
+/// What a lesson (`videos` row) was built from (spec 002).
+enum LessonSource {
+  youtube
+  audio
+
+  @@map("lesson_source")
 }
 
 /// Only worker job type since constitution 2.0.0; kept as an enum for future types.
@@ -207,20 +217,32 @@ model DeviceAuthRequest {
   @@map("device_auth_requests")
 }
 
-/// A YouTube video added by a learner. One row per (user, youtube_id) (F-02).
+/// A lesson: a YouTube video added by a learner (one row per (user, youtube_id), F-02) or an
+/// audio file (one row per (user, audio_sha256), spec 002). A CHECK constraint in the migration
+/// `audio_lessons` keeps the source columns consistent: youtube → `youtube_id` set and no audio
+/// columns; audio → no `youtube_id`, `audio_sha256` and `audio_key` set.
 model Video {
-  id              String      @id @db.Uuid
-  userId          String      @map("user_id") @db.Uuid
-  /// 11 chars [A-Za-z0-9_-]
-  youtubeId       String      @map("youtube_id")
+  id              String       @id @db.Uuid
+  userId          String       @map("user_id") @db.Uuid
+  source          LessonSource @default(youtube)
+  /// 11 chars [A-Za-z0-9_-]; NULL for audio lessons
+  youtubeId       String?      @map("youtube_id")
+  /// Lower-case hex SHA-256 of the original audio file; NULL for YouTube lessons
+  audioSha256     String?      @map("audio_sha256") @db.Char(64)
+  /// Opaque object key of the playback file in the audio store (`audio/{uuid}.m4a`)
+  audioKey        String?      @map("audio_key")
+  /// Size of the stored playback file, from HeadObject
+  audioBytes      BigInt?      @map("audio_bytes")
+  /// Original file name (≤ 255 chars); shown nowhere, kept for support
+  sourceName      String?      @map("source_name")
   title           String?
-  durationS       Float?      @map("duration_s")
-  status          VideoStatus @default(queued)
+  durationS       Float?       @map("duration_s")
+  status          VideoStatus  @default(queued)
   /// Latest job error (NFR-10)
-  lastError       String?     @map("last_error")
-  pipelineVersion String?     @map("pipeline_version")
-  createdAt       DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt       DateTime    @updatedAt @map("updated_at") @db.Timestamptz(6)
+  lastError       String?      @map("last_error")
+  pipelineVersion String?      @map("pipeline_version")
+  createdAt       DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   user             User              @relation(fields: [userId], references: [id], onDelete: Cascade)
   words            VideoWords?
@@ -229,6 +251,7 @@ model Video {
   lessonProgress   LessonProgress[]
 
   @@unique([userId, youtubeId])
+  @@unique([userId, audioSha256])
   @@map("videos")
 }
 

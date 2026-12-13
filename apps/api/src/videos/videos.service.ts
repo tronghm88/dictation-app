@@ -7,9 +7,12 @@ import { PrismaService } from '../common/db/prisma.service';
 import { ProblemException } from '../common/http/problem';
 import { userScoped } from '../common/db/user-scoped';
 
+/** `Video` of the public contract; a lesson built from a YouTube video or an audio file (spec 002). */
 export interface VideoDto {
   id: string;
-  youtubeId: string;
+  source: Video['source'];
+  /** null for audio lessons */
+  youtubeId: string | null;
   title: string | null;
   durationS: number | null;
   status: Video['status'];
@@ -20,6 +23,7 @@ export interface VideoDto {
 export function toVideoDto(v: Video): VideoDto {
   return {
     id: v.id,
+    source: v.source,
     youtubeId: v.youtubeId,
     title: v.title,
     durationS: v.durationS,
