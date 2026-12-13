@@ -1,10 +1,11 @@
 import { vocabStillMatches } from '@dictation/grading';
 import { Inject, Injectable } from '@nestjs/common';
-import type { Segment, SegmentReportKind } from '@prisma/client';
+import type { Prisma, Segment, SegmentReportKind } from '@prisma/client';
 import { uuidv7 } from 'uuidv7';
 import type { AppConfig } from '../common/config/config';
 import { APP_CONFIG } from '../common/config/config.module';
 import { effectiveLearnerConfig, type LearnerConfig } from '../common/config/learner-config';
+import { loadViewer, readableVideoWhere } from '../common/db/lesson-access';
 import { PrismaService } from '../common/db/prisma.service';
 import { requireUserId, userScoped } from '../common/db/user-scoped';
 import { ProblemException } from '../common/http/problem';
@@ -57,9 +58,10 @@ type VocabRow = VocabItemDto & { segmentId: string };
 const segmentNotFound = () => new ProblemException(404, { code: 'segment_not_found', detail: 'Sentence not found' });
 
 /**
- * Lesson content of the learner's own videos (research R15) and sentence corrections and
- * reports (F-15, F-16). Segments and vocabulary have no `user_id`; they are reached only through
- * a video that was first found with the learner's id (Principle III).
+ * Lesson content (research R15) and sentence corrections and reports (F-15, F-16). Segments and
+ * vocabulary have no `user_id`; they are reached only through a video the learner may read
+ * (`readableVideoWhere`, spec 004 research R2: own lessons and readable library lessons).
+ * Corrections stay on the learner's own lessons (Principle III).
  */
 @Injectable()
 export class LessonsService {
@@ -69,7 +71,9 @@ export class LessonsService {
   ) {}
 
   async getLesson(userId: string, videoId: string): Promise<LessonDto> {
-    const video = UUID.test(videoId) ? await userScoped(this.prisma.video, userId).findFirst({ where: { id: videoId } }) : null;
+    const video = UUID.test(videoId)
+      ? await this.prisma.video.findFirst({ where: { AND: [{ id: videoId }, await this.readable(userId)] } })
+      : null;
     if (!video) throw new ProblemException(404, { code: 'video_not_found', detail: 'Video not found' });
     if (video.status !== 'ready') {
       throw new ProblemException(409, { code: 'video_not_ready', detail: 'This video is not ready for practice yet' });
@@ -111,7 +115,21 @@ export class LessonsService {
     };
   }
 
-  /** The learner's own segment, or 404 (also for another learner's segment). */
+  /** Lessons the learner may read (spec 004 research R2). */
+  private async readable(userId: string): Promise<Prisma.VideoWhereInput> {
+    return readableVideoWhere(await loadViewer(this.prisma, userId), this.config);
+  }
+
+  /** A segment of a lesson the learner may read (read, report), or 404. */
+  private async readableSegment(userId: string, segmentId: string): Promise<Segment> {
+    const segment = UUID.test(segmentId)
+      ? await this.prisma.segment.findFirst({ where: { id: segmentId, video: await this.readable(userId) } })
+      : null;
+    if (!segment) throw segmentNotFound();
+    return segment;
+  }
+
+  /** The learner's own segment (correct), or 404 (also for another learner's or a library segment). */
   private async ownSegment(userId: string, segmentId: string): Promise<Segment> {
     const segment = UUID.test(segmentId)
       ? await this.prisma.segment.findFirst({ where: { id: segmentId, video: { userId: requireUserId(userId) } } })
@@ -131,7 +149,7 @@ export class LessonsService {
   }
 
   async reportSegment(userId: string, segmentId: string, kind: SegmentReportKind, note: string | null): Promise<void> {
-    const segment = await this.ownSegment(userId, segmentId);
+    const segment = await this.readableSegment(userId, segmentId);
     await userScoped(this.prisma.segmentReport, userId).create({
       data: { id: uuidv7(), segmentId: segment.id, kind, note },
     });

@@ -4,6 +4,7 @@ import { Prisma } from '@prisma/client';
 import { uuidv7 } from 'uuidv7';
 import type { AppConfig } from '../common/config/config';
 import { APP_CONFIG } from '../common/config/config.module';
+import { loadViewer, readableVideoWhere } from '../common/db/lesson-access';
 import { PrismaService } from '../common/db/prisma.service';
 import { requireUserId } from '../common/db/user-scoped';
 import { ProblemException } from '../common/http/problem';
@@ -119,13 +120,18 @@ export class NotebookService {
     });
   }
 
+  /** Lessons the learner may read (spec 004 research R2): own and readable library lessons. */
+  private async readable(userId: string): Promise<Prisma.VideoWhereInput> {
+    return readableVideoWhere(await loadViewer(this.prisma, userId), this.config);
+  }
+
   private async saveVocabItem(
     userId: string,
     input: { vocabItemId: string; note?: string },
   ): Promise<{ entry: NotebookEntryDto; created: boolean }> {
     const item = UUID.test(input.vocabItemId)
       ? await this.prisma.vocabItem.findFirst({
-          where: { id: input.vocabItemId, segment: { video: { userId } } },
+          where: { id: input.vocabItemId, segment: { video: await this.readable(userId) } },
           select: { id: true, text: true, segmentId: true, meaningEn: true, meaningVi: true },
         })
       : null;
@@ -163,7 +169,7 @@ export class NotebookService {
   ): Promise<{ entry: NotebookEntryDto; created: boolean }> {
     const segment = UUID.test(input.segmentId)
       ? await this.prisma.segment.findFirst({
-          where: { id: input.segmentId, video: { userId } },
+          where: { id: input.segmentId, video: await this.readable(userId) },
           select: { id: true, text: true, editedText: true },
         })
       : null;
