@@ -8,6 +8,7 @@ import { libraryAccountId } from '../common/db/lesson-access';
 import { PrismaService } from '../common/db/prisma.service';
 import { userScoped } from '../common/db/user-scoped';
 import { ProblemException } from '../common/http/problem';
+import { normaliseTag, normaliseTags } from '../library/tags';
 
 /** `AdminLibraryItem` of the admin contract (spec 004 contracts/admin-api-delta.md). */
 export interface AdminLibraryItemDto {
@@ -198,6 +199,88 @@ export class AdminLibraryService {
       GROUP BY video_id`;
     return new Map(rows.map((r) => [r.videoId, r.n]));
   }
+
+  // --- spec 004 US6 (T061): category, confirmed level and tags of a library lesson ---
+
+  /**
+   * `PUT /admin/library/{id}/meta` (FR-033, FR-034). Sets category, confirmed level and tags of a
+   * library lesson; tags are normalised (`normaliseTags`, `422 invalid_tags`). Learners' own
+   * lessons are not library lessons → 404 (FR-038). Unknown category → `404 category_not_found`.
+   * One `library_meta_set` audit row with the changed fields only; none when nothing changed.
+   */
+  async setMeta(id: string, meta: LibraryMetaInput, actor: Actor): Promise<AdminLibraryItemDto> {
+    const libraryId = await libraryAccountId(this.prisma);
+    const tags = normaliseTags(meta.tags);
+    const current = UUID.test(id)
+      ? await this.prisma.video.findFirst({
+          where: { id, userId: libraryId },
+          select: { categoryId: true, cefrLevel: true, tags: true },
+        })
+      : null;
+    if (!current) throw new ProblemException(404, { code: 'not_found', detail: 'Library lesson not found' });
+    if (meta.categoryId !== null && !(await categoryExists(this.prisma, meta.categoryId))) throw categoryNotFound();
+
+    const changes: { categoryId?: string | null; cefrLevel?: Cefr | null; tags?: string[] } = {};
+    if (current.categoryId !== meta.categoryId) changes.categoryId = meta.categoryId;
+    if (current.cefrLevel !== meta.cefrLevel) changes.cefrLevel = meta.cefrLevel;
+    if (current.tags.join('\n') !== tags.join('\n')) changes.tags = tags;
+
+    if (Object.keys(changes).length > 0) {
+      try {
+        await userScoped(this.prisma.video, libraryId).updateMany({ where: { id }, data: changes });
+      } catch (err) {
+        // the category was deleted meanwhile (foreign key)
+        if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2003') throw categoryNotFound();
+        throw err;
+      }
+      await this.audit.record({
+        kind: 'library_meta_set',
+        outcome: 'success',
+        adminId: actor.adminId,
+        ip: actor.ip,
+        detail: auditDetail.libraryMetaSet(id, changes),
+      });
+    }
+    const [row, started] = await Promise.all([
+      this.prisma.video.findFirstOrThrow({ where: { id, userId: libraryId }, select: ITEM_SELECT }),
+      this.learnersStarted([id]),
+    ]);
+    return toItem(row, started.get(id) ?? 0);
+  }
+
+  /**
+   * `GET /admin/tags?prefix=` (FR-034): tags of library lessons (not removed) that start with the
+   * normalised prefix, alphabetical, at most 20 (research R13: `DISTINCT unnest(tags)`).
+   */
+  async tags(prefix: string | undefined): Promise<string[]> {
+    const libraryId = await libraryAccountId(this.prisma);
+    const p = normaliseTag(prefix ?? '');
+    const rows = await this.prisma.$queryRaw<Array<{ tag: string }>>`
+      SELECT DISTINCT t AS tag
+      FROM videos v, unnest(v.tags) AS t
+      WHERE v.user_id = ${libraryId}::uuid AND v.removed_at IS NULL AND starts_with(t, ${p})
+      ORDER BY t
+      LIMIT ${MAX_TAG_SUGGESTIONS}`;
+    return rows.map((r) => r.tag);
+  }
+}
+
+/** Body of `PUT /admin/library/{id}/meta` and of a suggestion approval (`LibraryMetaRequest`). */
+export interface LibraryMetaInput {
+  categoryId: string | null;
+  cefrLevel: Cefr | null;
+  tags: string[];
+}
+
+const MAX_TAG_SUGGESTIONS = 20;
+
+export const categoryNotFound = (): ProblemException =>
+  new ProblemException(404, { code: 'category_not_found', detail: 'Category not found' });
+
+/** Whether a library category exists (meta and suggestion approval). */
+export async function categoryExists(prisma: Pick<PrismaService, 'libraryCategory'>, id: string): Promise<boolean> {
+  if (!UUID.test(id)) return false;
+  return (await prisma.libraryCategory.count({ where: { id } })) > 0;
 }
 
 function toItem(r: ItemRow, learnersStarted: number): AdminLibraryItemDto {

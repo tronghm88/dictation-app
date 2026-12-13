@@ -1,11 +1,11 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { Prisma, type JobType, type Video } from '@prisma/client';
+import { type Cefr, Prisma, type JobType, type SuggestionStatus, type Video } from '@prisma/client';
 import { uuidv7 } from 'uuidv7';
 import { AUDIO_STORE, type AudioStore, AudioStoreUnavailable } from '../audio/audio-store';
 import { storeCall } from '../audio/store-call';
 import type { AppConfig } from '../common/config/config';
 import { APP_CONFIG } from '../common/config/config.module';
-import { loadViewer, readableVideoWhere } from '../common/db/lesson-access';
+import { loadViewer, readableVideoWhere, type Viewer } from '../common/db/lesson-access';
 import { PrismaService } from '../common/db/prisma.service';
 import { ProblemException } from '../common/http/problem';
 import { userScoped } from '../common/db/user-scoped';
@@ -34,6 +34,37 @@ export interface VideoDto {
   progress: VideoProgress | null;
   /** spec 004 FR-028a: true only while queued and the lesson is mine */
   cancellable: boolean;
+  /** spec 004 FR-033, FR-038: library lessons only */
+  category: { id: string; name: string } | null;
+  /** spec 004 FR-033: the admin-confirmed level of a library lesson; null for own lessons */
+  level: Cefr | null;
+  /** spec 004 FR-034, FR-038: library lessons only, else [] */
+  tags: string[];
+  /** spec 004 FR-017: own lessons only; the latest library suggestion of this lesson */
+  suggestion: { status: SuggestionStatus } | null;
+}
+
+/**
+ * A lesson row with the relations the public `Video` needs (spec 004). Both are optional: a
+ * caller that did not load them gets `category: null` / `suggestion: null`.
+ */
+export type VideoRow = Video & {
+  category?: { id: string; name: string } | null;
+  /** The viewer's suggestions of this lesson, newest first (only the first is used). */
+  suggestions?: Array<{ status: SuggestionStatus }>;
+};
+
+/** Prisma `include` for `VideoRow`; the suggestions are scoped to the viewer (Principle III). */
+export function videoRowInclude(viewerId: string) {
+  return {
+    category: { select: { id: true, name: true } },
+    suggestions: {
+      where: { userId: viewerId },
+      select: { status: true },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: 1,
+    },
+  } satisfies Prisma.VideoInclude;
 }
 
 /** `waiting` while the job is queued, else the stage the worker reported (research R8). */
@@ -58,8 +89,9 @@ const NO_LESSON_STATE: LessonState = { errorCode: null, progress: null, cancella
 const FIRST_STAGE = 'checking';
 
 /** The public `Video` as seen by `viewerId` (origin and correct rights depend on the viewer). */
-export function toVideoDto(v: Video, viewerId: string, state: LessonState = NO_LESSON_STATE): VideoDto {
+export function toVideoDto(v: VideoRow, viewerId: string, state: LessonState = NO_LESSON_STATE): VideoDto {
   const mine = v.userId === viewerId;
+  const suggestion = mine ? v.suggestions?.[0] : undefined;
   return {
     id: v.id,
     source: v.source,
@@ -74,6 +106,10 @@ export function toVideoDto(v: Video, viewerId: string, state: LessonState = NO_L
     errorCode: state.errorCode,
     progress: state.progress,
     cancellable: state.cancellable,
+    category: !mine && v.category ? { id: v.category.id, name: v.category.name } : null,
+    level: mine ? null : v.cefrLevel,
+    tags: mine ? [] : v.tags,
+    suggestion: suggestion ? { status: suggestion.status } : null,
   };
 }
 
@@ -87,6 +123,27 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** `GET /videos?origin=`: own lessons only, or readable library lessons only. */
 export type VideoOriginFilter = 'mine' | 'library';
+
+/**
+ * `GET /videos` library filters (spec 004 FR-035, FR-036). They apply to library lessons only;
+ * every given filter must match (tags: all of them). A library lesson without a category or level
+ * is left out as soon as that filter is set.
+ */
+export interface LibraryListFilter {
+  categoryId?: string;
+  level?: Cefr;
+  /** Normalised tags */
+  tags?: string[];
+}
+
+/** `LibraryFilters` of the public contract: values used by readable library lessons. */
+export interface LibraryFiltersDto {
+  categories: Array<{ id: string; name: string }>;
+  levels: Cefr[];
+  tags: string[];
+}
+
+const CEFR_ORDER: readonly Cefr[] = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'];
 
 /** Job types that prepare a lesson (not `estimate_level`). */
 const LESSON_JOB_TYPES: JobType[] = ['transcribe', 'transcribe_audio'];
@@ -157,14 +214,109 @@ export class VideosService {
    * Own lessons and the library lessons the learner may read (spec 004 research R2), newest
    * first; `origin` keeps only one of the two groups.
    */
-  async list(userId: string, origin?: VideoOriginFilter): Promise<Video[]> {
+  async list(userId: string, origin?: VideoOriginFilter, filter: LibraryListFilter = {}): Promise<VideoRow[]> {
     const viewer = await loadViewer(this.prisma, userId);
     const only: Prisma.VideoWhereInput[] =
       origin === 'mine' ? [{ userId: viewer.userId }] : origin === 'library' ? [{ userId: { not: viewer.userId } }] : [];
+    const library: Prisma.VideoWhereInput = {
+      userId: { not: viewer.userId },
+      ...(filter.categoryId ? { categoryId: filter.categoryId } : {}),
+      ...(filter.level ? { cefrLevel: filter.level } : {}),
+      ...(filter.tags && filter.tags.length > 0 ? { tags: { hasEvery: filter.tags } } : {}),
+    };
+    const filtered = Object.keys(library).length > 1 ? [{ OR: [{ userId: viewer.userId }, library] }] : [];
     return this.prisma.video.findMany({
-      where: { AND: [readableVideoWhere(viewer, this.config), ...only] },
+      where: { AND: [readableVideoWhere(viewer, this.config), ...only, ...filtered] },
+      include: videoRowInclude(viewer.userId),
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     });
+  }
+
+  /**
+   * `GET /library/filters` (spec 004 FR-035): categories (by position), levels (A1…C2) and tags
+   * (alphabetical) used by the library lessons the learner may read. `404 not_found` when the
+   * learner cannot see the library (switch off or no access).
+   */
+  async libraryFilters(userId: string): Promise<LibraryFiltersDto> {
+    const viewer = await loadViewer(this.prisma, userId);
+    if (!this.config.library.enabled || !viewer.libraryAccess) {
+      throw new ProblemException(404, { code: 'not_found', detail: 'The library is not available' });
+    }
+    const where: Prisma.VideoWhereInput = { AND: [readableVideoWhere(viewer, this.config), { userId: viewer.libraryId }] };
+    const [categories, levels, tags] = await Promise.all([
+      this.prisma.libraryCategory.findMany({
+        where: { videos: { some: where } },
+        select: { id: true, name: true },
+        orderBy: [{ position: 'asc' }, { createdAt: 'asc' }],
+      }),
+      this.prisma.video.findMany({
+        where: { AND: [where, { cefrLevel: { not: null } }] },
+        distinct: ['cefrLevel'],
+        select: { cefrLevel: true },
+      }),
+      this.prisma.$queryRaw<Array<{ tag: string }>>`
+        SELECT DISTINCT t AS tag FROM videos v, unnest(v.tags) AS t
+        WHERE v.user_id = ${viewer.libraryId}::uuid AND v.removed_at IS NULL
+        ORDER BY t`,
+    ]);
+    const used = new Set(levels.map((l) => l.cefrLevel));
+    return {
+      categories,
+      levels: CEFR_ORDER.filter((l) => used.has(l)),
+      tags: tags.map((t) => t.tag),
+    };
+  }
+
+  /**
+   * `POST /videos/{id}/suggest` (spec 004 FR-014, FR-018): suggests an own lesson for the
+   * library. Needs library access and the library switched on, else 404 (as for any lesson that
+   * is not the learner's own). `409 not_ready` unless ready; `409 already_suggested` while one is
+   * pending (also a parallel request: partial unique index); `409 already_in_library` when the
+   * library has this YouTube video or audio content.
+   */
+  async suggest(userId: string, id: string): Promise<{ status: 'pending' }> {
+    const viewer = await loadViewer(this.prisma, userId);
+    if (!this.config.library.enabled || !viewer.libraryAccess || !UUID.test(id)) throw notFound();
+    const video = await userScoped(this.prisma.video, viewer.userId).findFirst({
+      where: { id },
+      select: { id: true, status: true, youtubeId: true, audioSha256: true },
+    });
+    if (!video) throw notFound();
+    if (video.status !== 'ready') {
+      throw new ProblemException(409, { code: 'not_ready', detail: 'Only a ready lesson can be suggested.' });
+    }
+    if (await this.inLibrary(viewer, video)) {
+      throw new ProblemException(409, { code: 'already_in_library', detail: 'This video is already in the library.' });
+    }
+    const alreadySuggested = (): ProblemException =>
+      new ProblemException(409, { code: 'already_suggested', detail: 'This lesson is already waiting for review.' });
+    const pending = await userScoped(this.prisma.librarySuggestion, viewer.userId).count({
+      where: { videoId: video.id, status: 'pending' },
+    });
+    if (pending > 0) throw alreadySuggested();
+    try {
+      await userScoped(this.prisma.librarySuggestion, viewer.userId).create({
+        data: { id: uuidv7(), videoId: video.id, status: 'pending' },
+      });
+    } catch (err) {
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') throw alreadySuggested();
+      throw err;
+    }
+    return { status: 'pending' };
+  }
+
+  /** The library (also a removed lesson: its unique keys still hold) has this video / audio content. */
+  private async inLibrary(
+    viewer: Viewer,
+    video: { youtubeId: string | null; audioSha256: string | null },
+  ): Promise<boolean> {
+    const same: Prisma.VideoWhereInput[] = [
+      ...(video.youtubeId ? [{ youtubeId: video.youtubeId }] : []),
+      ...(video.audioSha256 ? [{ audioSha256: video.audioSha256 }] : []),
+    ];
+    if (same.length === 0) return false;
+    const n = await userScoped(this.prisma.video, viewer.libraryId).count({ where: { OR: same } });
+    return n > 0;
   }
 
   /**
