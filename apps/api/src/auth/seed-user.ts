@@ -11,6 +11,7 @@
 import { PrismaClient } from '@prisma/client';
 import { uuidv7 } from 'uuidv7';
 import { readPasswordTwice } from '../common/cli/password-prompt';
+import { LIBRARY_ACCOUNT_EMAIL } from '../common/db/lesson-access';
 import { normalizeEmail } from './email';
 import { hashPassword } from './password';
 
@@ -19,6 +20,13 @@ export const MIN_PASSWORD_LENGTH = 8;
 export const MAX_PASSWORD_LENGTH = 256;
 
 type SeedClient = Pick<PrismaClient, 'user' | 'refreshToken' | '$transaction'>;
+
+/** Refuses the system library account's email (spec 004 contracts/setup-cli.md). */
+export function refuseLibraryEmail(email: string): void {
+  if (normalizeEmail(email) === LIBRARY_ACCOUNT_EMAIL) {
+    throw new Error('This email belongs to the system library account and cannot be used');
+  }
+}
 
 /** Checks the email and password rules shared by the setup commands (FR-003, FR-004). */
 export function checkCredentials(email: string, password: string): string {
@@ -35,9 +43,11 @@ export async function seedUser(
   email: string,
   password: string,
 ): Promise<{ action: 'created' | 'updated'; userId: string }> {
+  refuseLibraryEmail(email);
   const normalized = checkCredentials(email, password);
-  const passwordHash = await hashPassword(password);
   const existing = await prisma.user.findUnique({ where: { email: normalized } });
+  if (existing && existing.kind !== 'learner') throw new Error('This account is a system account and cannot be changed');
+  const passwordHash = await hashPassword(password);
   if (existing) {
     await prisma.$transaction([
       prisma.user.update({ where: { id: existing.id }, data: { passwordHash } }),
@@ -67,6 +77,7 @@ async function main(): Promise<void> {
   const email = parseEmailArg(process.argv.slice(2));
   if (!email) throw new Error('Usage: npm run seed:user -w apps/api -- --email you@example.com');
   if (!process.env.DATABASE_URL) throw new Error('Missing required environment variable: DATABASE_URL');
+  refuseLibraryEmail(email); // before the password prompt
 
   const password = await readPasswordTwice();
   const prisma = new PrismaClient();

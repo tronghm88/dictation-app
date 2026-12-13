@@ -6,6 +6,11 @@
 // Feature 001, US4: notebook entries, cards and reviews (§3).
 // Feature 003: learner status, admins, admin sessions, audit events, shared devices
 // (specs/003-sign-up-user-admin/data-model.md).
+// Feature 002: audio lessons (specs/002-audio-file-dictation/data-model.md §1, changed by
+// specs/004-master-library/research.md R14).
+// Feature 004: library account, lesson origin, quota ledger, worker day counter, categories,
+// suggestions, level estimates (specs/004-master-library/data-model.md). Partial indexes and
+// CHECK constraints live only in the migrations (Prisma cannot express them).
 
 generator client {
   provider        = "prisma-client-js"
@@ -37,8 +42,52 @@ enum AuditKind {
   disable
   enable
   set_password
+  // spec 004 (data-model §6)
+  library_access_on
+  library_access_off
+  quota_set
+  library_add_link
+  library_move
+  library_remove
+  library_return
+  library_meta_set
+  category_add
+  category_rename
+  category_reorder
+  category_remove
+  suggestion_approve
+  suggestion_reject
+  level_estimate_request
 
   @@map("audit_kind")
+}
+
+/// `learner` accounts sign in; the one `library` account owns library lessons and never signs in
+/// (spec 004 research R1). A partial unique index allows only one `library` row.
+enum UserKind {
+  learner
+  library
+
+  @@map("user_kind")
+}
+
+/// How a lesson came to its owner (spec 004 data-model §2). Library rows never have `learner`.
+enum LessonOrigin {
+  learner
+  admin_link
+  folder_import
+  suggestion
+  moved
+
+  @@map("lesson_origin")
+}
+
+enum SuggestionStatus {
+  pending
+  approved
+  rejected
+
+  @@map("suggestion_status")
 }
 
 enum DeviceAuthStatus {
@@ -60,9 +109,21 @@ enum VideoStatus {
   @@map("video_status")
 }
 
+/// What a lesson (`videos` row) was built from (spec 002).
+enum LessonSource {
+  youtube
+  audio
+
+  @@map("lesson_source")
+}
+
 /// Only worker job type since constitution 2.0.0; kept as an enum for future types.
 enum JobType {
   transcribe
+  /// spec 004: a learner's uploaded audio file
+  transcribe_audio
+  /// spec 004: re-estimate the CEFR level of a ready lesson
+  estimate_level
 
   @@map("job_type")
 }
@@ -127,31 +188,42 @@ enum WordErrorType {
 }
 
 model User {
-  id                 String     @id @db.Uuid
-  email              String     @unique @db.Citext
-  passwordHash       String     @map("password_hash")
+  id                        String     @id @db.Uuid
+  email                     String     @unique @db.Citext
+  passwordHash              String     @map("password_hash")
   /// IANA time zone name (F-39)
-  timezone           String     @default("Asia/Ho_Chi_Minh")
+  timezone                  String     @default("Asia/Ho_Chi_Minh")
   /// Overrides of config defaults (data-model.md §7) and `locale`
-  settings           Json       @default("{}")
-  createdAt          DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  settings                  Json       @default("{}")
+  createdAt                 DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
   /// Existing rows became `active` in migration signup_admin; sign-up creates `pending`.
-  status             UserStatus @default(pending)
+  status                    UserStatus @default(pending)
   /// Last successful password sign-in (not refresh). Shown on the admin list.
-  lastSignInAt       DateTime?  @map("last_sign_in_at") @db.Timestamptz(6)
+  lastSignInAt              DateTime?  @map("last_sign_in_at") @db.Timestamptz(6)
   /// Version of the data-handling note accepted at sign-up; NULL for seed:user accounts.
-  dataNoteVersion    String?    @map("data_note_version")
-  dataNoteAcceptedAt DateTime?  @map("data_note_accepted_at") @db.Timestamptz(6)
+  dataNoteVersion           String?    @map("data_note_version")
+  dataNoteAcceptedAt        DateTime?  @map("data_note_accepted_at") @db.Timestamptz(6)
+  /// spec 004: `library` = the one system account that owns library lessons (never signs in)
+  kind                      UserKind   @default(learner)
+  /// spec 004 FR-011: set only by the admin
+  libraryAccess             Boolean    @default(false) @map("library_access")
+  /// spec 004: NULL = LESSON_DAILY_QUOTA_DEFAULT; CHECK >= 0 in the migration
+  dailyLessonQuota          Int?       @map("daily_lesson_quota")
+  /// spec 004: true = no daily limit (wins over the number)
+  dailyLessonQuotaUnlimited Boolean    @default(false) @map("daily_lesson_quota_unlimited")
 
   refreshTokens      RefreshToken[]
   devices            Device[]
   deviceAuthRequests DeviceAuthRequest[]
-  videos             Video[]
+  videos             Video[]             @relation("VideoOwner")
+  movedVideos        Video[]             @relation("VideoMovedFrom")
   jobs               Job[]
   segmentReports     SegmentReport[]
   practiceSessions   PracticeSession[]
   lessonProgress     LessonProgress[]
   notebookEntries    NotebookEntry[]
+  quotaUses          LessonQuotaUse[]
+  librarySuggestions LibrarySuggestion[]
 
   @@index([status, createdAt(sort: Desc)])
   @@map("users")
@@ -174,15 +246,18 @@ model RefreshToken {
 
 /// Registered workers. Token scope is `ingest` only; only the SHA-256 hash is stored.
 model Device {
-  id         String    @id @db.Uuid
-  userId     String    @map("user_id") @db.Uuid
-  name       String
-  tokenHash  String    @unique @map("token_hash")
-  lastSeenAt DateTime? @map("last_seen_at") @db.Timestamptz(6)
-  revokedAt  DateTime? @map("revoked_at") @db.Timestamptz(6)
-  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  id            String    @id @db.Uuid
+  userId        String    @map("user_id") @db.Uuid
+  name          String
+  tokenHash     String    @unique @map("token_hash")
+  lastSeenAt    DateTime? @map("last_seen_at") @db.Timestamptz(6)
+  revokedAt     DateTime? @map("revoked_at") @db.Timestamptz(6)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   /// Set by `device:share` (spec 003 R8); effective only when SHARED_WORKER_ENABLED=true.
-  isShared   Boolean   @default(false) @map("is_shared")
+  isShared      Boolean   @default(false) @map("is_shared")
+  /// Set by `device:library` (spec 004 research R11): may push folder imports to the library and
+  /// claim library jobs.
+  servesLibrary Boolean   @default(false) @map("serves_library")
 
   user User  @relation(fields: [userId], references: [id], onDelete: Cascade)
   jobs Job[]
@@ -207,28 +282,67 @@ model DeviceAuthRequest {
   @@map("device_auth_requests")
 }
 
-/// A YouTube video added by a learner. One row per (user, youtube_id) (F-02).
+/// A lesson: a YouTube video added by a learner (one row per (user, youtube_id), F-02) or an
+/// audio file (one row per (user, audio_sha256), spec 002). A CHECK constraint in the migration
+/// `audio_lessons` keeps the source columns consistent: youtube → `youtube_id` set and no audio
+/// columns; audio → no `youtube_id`, `audio_sha256` and `audio_key` set.
 model Video {
-  id              String      @id @db.Uuid
-  userId          String      @map("user_id") @db.Uuid
-  /// 11 chars [A-Za-z0-9_-]
-  youtubeId       String      @map("youtube_id")
+  id              String       @id @db.Uuid
+  userId          String       @map("user_id") @db.Uuid
+  source          LessonSource @default(youtube)
+  /// 11 chars [A-Za-z0-9_-]; NULL for audio lessons
+  youtubeId       String?      @map("youtube_id")
+  /// Lower-case hex SHA-256 of the original audio file; NULL for YouTube lessons
+  audioSha256     String?      @map("audio_sha256") @db.Char(64)
+  /// Opaque object key of the playback file in the audio store (`audio/{uuid}.m4a`)
+  audioKey        String?      @map("audio_key")
+  /// Size of the stored playback file, from HeadObject
+  audioBytes      BigInt?      @map("audio_bytes")
+  /// Original file name (≤ 255 chars); shown nowhere, kept for support
+  sourceName      String?      @map("source_name")
   title           String?
-  durationS       Float?      @map("duration_s")
-  status          VideoStatus @default(queued)
+  durationS       Float?       @map("duration_s")
+  status          VideoStatus  @default(queued)
   /// Latest job error (NFR-10)
-  lastError       String?     @map("last_error")
-  pipelineVersion String?     @map("pipeline_version")
-  createdAt       DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt       DateTime    @updatedAt @map("updated_at") @db.Timestamptz(6)
+  lastError       String?      @map("last_error")
+  pipelineVersion String?      @map("pipeline_version")
+  createdAt       DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+  // spec 004 (data-model §2)
+  origin          LessonOrigin @default(learner)
+  /// Set only when `origin = moved` and the row belongs to the library account (FR-009a)
+  movedFromUserId String?      @map("moved_from_user_id") @db.Uuid
+  /// Library rows only: soft remove (research R3)
+  removedAt       DateTime?    @map("removed_at") @db.Timestamptz(6)
+  /// Library rows only
+  categoryId      String?      @map("category_id") @db.Uuid
+  /// Admin-confirmed level, library rows only (FR-033, FR-042)
+  cefrLevel       Cefr?        @map("cefr_level")
+  /// Library rows only; ≤ 10, normalised lower case (research R13)
+  tags            String[]     @default([])
+  /// Latest valid level estimate `{level, confidence, reasons, hardWords, metrics, promptVersion, model, createdAt}`
+  levelEstimate   Json?        @map("level_estimate")
+  /// Original learner upload (`uploads/{user_id}/{uuid}`) while queued/processing
+  uploadKey       String?      @map("upload_key")
 
-  user             User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user             User                @relation("VideoOwner", fields: [userId], references: [id], onDelete: Cascade)
+  movedFrom        User?               @relation("VideoMovedFrom", fields: [movedFromUserId], references: [id], onDelete: SetNull)
+  category         LibraryCategory?    @relation(fields: [categoryId], references: [id], onDelete: Restrict)
   words            VideoWords?
   segments         Segment[]
   practiceSessions PracticeSession[]
   lessonProgress   LessonProgress[]
+  quotaUses        LessonQuotaUse[]
+  suggestions      LibrarySuggestion[] @relation("SuggestedVideo")
+  suggestionCopies LibrarySuggestion[] @relation("SuggestionCopy")
+  levelEstimates   LevelEstimate[]
 
   @@unique([userId, youtubeId])
+  @@unique([userId, audioSha256])
+  /// List queries (spec 004 data-model §2)
+  @@index([userId, removedAt, createdAt(sort: Desc)])
+  @@index([tags], type: Gin)
+  // Partial index (moved_from_user_id) WHERE moved_from_user_id IS NOT NULL: migration master_library.
   @@map("videos")
 }
 
@@ -245,6 +359,10 @@ model Job {
   deviceId  String?   @map("device_id") @db.Uuid
   createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  /// spec 004 research R8: worker stage (checking, downloading, …); cleared when done/failed
+  stage     String?
+  /// spec 004: machine code from `POST fail` (too_long, not_audio, no_speech, not_english, …)
+  errorCode String?   @map("error_code")
 
   user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
   device Device? @relation(fields: [deviceId], references: [id], onDelete: SetNull)
@@ -487,7 +605,8 @@ model Admin {
   passwordHash String   @map("password_hash")
   createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  sessions AdminSession[]
+  sessions           AdminSession[]
+  decidedSuggestions LibrarySuggestion[]
 
   @@map("admins")
 }
@@ -518,7 +637,89 @@ model AuditEvent {
   targetUserId      String?   @map("target_user_id") @db.Uuid
   targetEmailMasked String?   @map("target_email_masked")
   ip                String?   @db.Inet
+  /// spec 004 data-model §6: ids, masked emails and changed values only; never lesson text
+  detail            Json?
 
   @@index([at])
   @@map("audit_events")
+}
+
+/// One use of a learner's daily lesson quota (spec 004 research R6). Counts survive deleted
+/// lessons; a released slot no longer counts. Partial index (user_id, day) WHERE released_at IS
+/// NULL is in the migration master_library.
+model LessonQuotaUse {
+  id         String    @id @db.Uuid
+  userId     String    @map("user_id") @db.Uuid
+  videoId    String?   @map("video_id") @db.Uuid
+  /// `(now() AT TIME ZONE QUOTA_TIME_ZONE)::date` at insert
+  day        DateTime  @db.Date
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  releasedAt DateTime? @map("released_at") @db.Timestamptz(6)
+
+  user  User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  video Video? @relation(fields: [videoId], references: [id], onDelete: SetNull)
+
+  @@map("lesson_quota_uses")
+}
+
+/// Global daily claim counter of all workers (spec 004 research R7). System table, no content.
+model WorkerDayCount {
+  day     DateTime @id @db.Date
+  claimed Int
+
+  @@map("worker_day_counts")
+}
+
+/// Library categories (spec 004 research R13). System table: names only.
+model LibraryCategory {
+  id        String   @id @db.Uuid
+  /// 1–60 chars, trimmed
+  name      String   @unique @db.Citext
+  position  Int
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  videos Video[]
+
+  @@map("library_categories")
+}
+
+/// A learner's suggestion to copy one of their lessons into the library (spec 004 research R4).
+/// Partial unique index (video_id) WHERE status = 'pending' is in the migration master_library.
+model LibrarySuggestion {
+  id               String           @id @db.Uuid
+  userId           String           @map("user_id") @db.Uuid
+  videoId          String           @map("video_id") @db.Uuid
+  status           SuggestionStatus @default(pending)
+  libraryVideoId   String?          @map("library_video_id") @db.Uuid
+  createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  decidedAt        DateTime?        @map("decided_at") @db.Timestamptz(6)
+  decidedByAdminId String?          @map("decided_by_admin_id") @db.Uuid
+  /// true when rejected because another suggestion of the same content was approved (FR-018)
+  autoRejected     Boolean          @default(false) @map("auto_rejected")
+
+  user         User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  video        Video  @relation("SuggestedVideo", fields: [videoId], references: [id], onDelete: Cascade)
+  libraryVideo Video? @relation("SuggestionCopy", fields: [libraryVideoId], references: [id], onDelete: SetNull)
+  decidedBy    Admin? @relation(fields: [decidedByAdminId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([status, createdAt])
+  @@map("library_suggestions")
+}
+
+/// One row per level estimate, for `level:eval` (spec 004 data-model §4, SC-011/SC-012).
+model LevelEstimate {
+  id            String   @id @db.Uuid
+  videoId       String   @map("video_id") @db.Uuid
+  level         Cefr
+  /// low | medium | high
+  confidence    String
+  promptVersion String   @map("prompt_version")
+  model         String
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  video Video @relation(fields: [videoId], references: [id], onDelete: Cascade)
+
+  @@index([videoId, createdAt])
+  @@map("level_estimates")
 }

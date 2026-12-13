@@ -65,10 +65,11 @@ export class AdminUsersService {
 
   async list(filter: { q?: string; status?: UserStatus; page: number }): Promise<AdminUserPageDto> {
     const pageSize = SERVER_DEFAULTS.admin.pageSize;
-    const conditions: Prisma.Sql[] = [];
+    // learners only: the system library account is never listed (spec 004 research R1)
+    const conditions: Prisma.Sql[] = [Prisma.sql`kind = 'learner'`];
     if (filter.q) conditions.push(Prisma.sql`email ILIKE ${likePattern(filter.q)}`);
     if (filter.status) conditions.push(Prisma.sql`status = ${filter.status}::user_status`);
-    const where = conditions.length ? Prisma.sql`WHERE ${Prisma.join(conditions, ' AND ')}` : Prisma.empty;
+    const where = Prisma.sql`WHERE ${Prisma.join(conditions, ' AND ')}`;
     const offset = (filter.page - 1) * pageSize;
 
     const [items, counts] = await Promise.all([
@@ -79,7 +80,7 @@ export class AdminUsersService {
         LIMIT ${pageSize} OFFSET ${offset}`,
       this.prisma.$queryRaw<Array<{ total: bigint; pending: bigint }>>`
         SELECT (SELECT count(*) FROM users ${where}) AS total,
-               (SELECT count(*) FROM users WHERE status = 'pending') AS pending`,
+               (SELECT count(*) FROM users WHERE kind = 'learner' AND status = 'pending') AS pending`,
     ]);
     return {
       items: items.map(toDto),
@@ -170,8 +171,11 @@ export class AdminUsersService {
     return toDto(await this.prisma.user.findUniqueOrThrow({ where: { id }, select: FIELDS }));
   }
 
+  /** A learner account; the system library account is never managed here (spec 004 research R1). */
   private async find(id: string): Promise<Row> {
-    const user = UUID.test(id) ? await this.prisma.user.findUnique({ where: { id }, select: FIELDS }) : null;
+    const user = UUID.test(id)
+      ? await this.prisma.user.findFirst({ where: { id, kind: 'learner' }, select: FIELDS })
+      : null;
     if (!user) throw new ProblemException(404, { code: 'not_found', detail: 'User not found' });
     return user;
   }

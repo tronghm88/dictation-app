@@ -1,10 +1,11 @@
 import { checkAnswer, displayWords, sentenceScore } from '@dictation/grading';
 import { Inject, Injectable } from '@nestjs/common';
-import type { Prisma, SegmentAttempt } from '@prisma/client';
+import type { Prisma, SegmentAttempt, VideoStatus } from '@prisma/client';
 import { uuidv7 } from 'uuidv7';
 import type { AppConfig } from '../common/config/config';
 import { APP_CONFIG } from '../common/config/config.module';
 import { effectiveLearnerConfig } from '../common/config/learner-config';
+import { loadViewer, readableVideoWhere } from '../common/db/lesson-access';
 import { PrismaService } from '../common/db/prisma.service';
 import { requireUserId, userScoped } from '../common/db/user-scoped';
 import { ProblemException } from '../common/http/problem';
@@ -68,11 +69,19 @@ export class PracticeService {
     @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
 
-  /** The learner's ready video, or 404 / 409. */
+  /** A lesson the learner may read (spec 004 research R2), or null. */
+  private async readableVideo(userId: string, videoId: string): Promise<{ id: string; status: VideoStatus } | null> {
+    if (!UUID.test(videoId)) return null;
+    const viewer = await loadViewer(this.prisma, userId);
+    return this.prisma.video.findFirst({
+      where: { AND: [{ id: videoId }, readableVideoWhere(viewer, this.config)] },
+      select: { id: true, status: true },
+    });
+  }
+
+  /** A ready lesson the learner may read (own or readable library lesson), or 404 / 409. */
   private async readyVideo(userId: string, videoId: string): Promise<{ id: string }> {
-    const video = UUID.test(videoId)
-      ? await userScoped(this.prisma.video, userId).findFirst({ where: { id: videoId }, select: { id: true, status: true } })
-      : null;
+    const video = await this.readableVideo(userId, videoId);
     if (!video) throw notFound('video');
     if (video.status !== 'ready') {
       throw new ProblemException(409, { code: 'video_not_ready', detail: 'This video is not ready for practice yet' });
@@ -291,9 +300,7 @@ export class PracticeService {
   /** Saves the current sentence (F-18). Last write wins across devices (FR-032). */
   async saveLessonProgress(userId: string, videoId: string, currentSegmentIdx: number): Promise<void> {
     const id = requireUserId(userId);
-    const video = UUID.test(videoId)
-      ? await userScoped(this.prisma.video, id).findFirst({ where: { id: videoId }, select: { id: true } })
-      : null;
+    const video = await this.readableVideo(id, videoId);
     if (!video) throw notFound('video');
     const exists = await this.prisma.segment.count({ where: { videoId: video.id, idx: currentSegmentIdx } });
     if (exists === 0) {

@@ -3,13 +3,17 @@ import { Prisma, type Video } from '@prisma/client';
 import { uuidv7 } from 'uuidv7';
 import type { AppConfig } from '../common/config/config';
 import { APP_CONFIG } from '../common/config/config.module';
+import { loadViewer, readableVideoWhere } from '../common/db/lesson-access';
 import { PrismaService } from '../common/db/prisma.service';
 import { ProblemException } from '../common/http/problem';
 import { userScoped } from '../common/db/user-scoped';
 
+/** `Video` of the public contract; a lesson built from a YouTube video or an audio file (spec 002). */
 export interface VideoDto {
   id: string;
-  youtubeId: string;
+  source: Video['source'];
+  /** null for audio lessons */
+  youtubeId: string | null;
   title: string | null;
   durationS: number | null;
   status: Video['status'];
@@ -20,6 +24,7 @@ export interface VideoDto {
 export function toVideoDto(v: Video): VideoDto {
   return {
     id: v.id,
+    source: v.source,
     youtubeId: v.youtubeId,
     title: v.title,
     durationS: v.durationS,
@@ -29,7 +34,10 @@ export function toVideoDto(v: Video): VideoDto {
   };
 }
 
-/** The learner's videos (F-01..F-03). Every query is scoped by the learner's id. */
+/**
+ * The learner's videos (F-01..F-03). Writes are scoped by the learner's id; reads go through
+ * `readableVideoWhere` (spec 004 research R2).
+ */
 @Injectable()
 export class VideosService {
   constructor(
@@ -74,7 +82,12 @@ export class VideosService {
     }
   }
 
-  list(userId: string): Promise<Video[]> {
-    return userScoped(this.prisma.video, userId).findMany({ orderBy: [{ createdAt: 'desc' }, { id: 'desc' }] });
+  /** Own lessons and the library lessons the learner may read (spec 004 research R2), newest first. */
+  async list(userId: string): Promise<Video[]> {
+    const viewer = await loadViewer(this.prisma, userId);
+    return this.prisma.video.findMany({
+      where: readableVideoWhere(viewer, this.config),
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    });
   }
 }

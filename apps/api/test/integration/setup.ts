@@ -1,10 +1,12 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import { PrismaClient, type UserStatus } from '@prisma/client';
+import { PrismaClient, type User, type UserStatus } from '@prisma/client';
 import request from 'supertest';
 import { uuidv7 } from 'uuidv7';
 import { AppModule } from '../../src/app.module';
+import { AUDIO_STORE_ENV } from '../../src/audio/audio.config';
+import { AUDIO_STORE, type AudioStore } from '../../src/audio/audio-store';
 import { configureApp } from '../../src/app.setup';
 import { hashPassword } from '../../src/auth/password';
 
@@ -36,16 +38,39 @@ export function setTestEnv(overrides: Record<string, string> = {}): void {
     'SHARED_WORKER_ENABLED',
     'ADMIN_IDLE_TIMEOUT_MIN',
     'ADMIN_MAX_SESSION_H',
+    // spec 004 (research R15)
+    'LIBRARY_ENABLED',
+    'LESSON_DAILY_QUOTA_DEFAULT',
+    'WORKER_DAILY_JOB_CAP',
+    'YOUTUBE_MAX_DURATION_MIN',
+    'LEARNER_AUDIO_MAX_MB',
+    'LEARNER_AUDIO_MAX_DURATION_MIN',
+    'LIBRARY_MAX_DURATION_MIN',
+    'QUOTA_TIME_ZONE',
+    'LEVEL_ESTIMATE_ENABLED',
+    'LEVEL_ESTIMATE_RUNS',
+    'LEVEL_ESTIMATE_MAX_WORDS',
+    // spec 002: tests never reach a real audio store; they pass a FakeAudioStore instead
+    ...AUDIO_STORE_ENV,
+    'AUDIO_STORE_FORCE_PATH_STYLE',
   ]) {
     delete process.env[name];
   }
   Object.assign(process.env, overrides);
 }
 
-/** Builds and initialises the Nest app with the same setup as main.ts. */
-export async function createTestApp(envOverrides: Record<string, string> = {}): Promise<INestApplication> {
+/**
+ * Builds and initialises the Nest app with the same setup as main.ts. `options.audioStore`
+ * replaces the audio store (use `FakeAudioStore`); without it the store is "not configured".
+ */
+export async function createTestApp(
+  envOverrides: Record<string, string> = {},
+  options: { audioStore?: AudioStore } = {},
+): Promise<INestApplication> {
   setTestEnv(envOverrides);
-  const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+  let builder = Test.createTestingModule({ imports: [AppModule] });
+  if (options.audioStore) builder = builder.overrideProvider(AUDIO_STORE).useValue(options.audioStore);
+  const moduleRef = await builder.compile();
   const app = moduleRef.createNestApplication({ bodyParser: false, logger: ['error', 'warn'] });
   configureApp(app);
   await app.init();
@@ -65,13 +90,31 @@ export async function disconnectTestPrisma(): Promise<void> {
   prisma = undefined;
 }
 
-/** Empties every table except Prisma's migration history. Call in beforeEach. */
+/**
+ * Empties every table except Prisma's migration history. Call in beforeEach. The system library
+ * account inserted by the migration `master_library` (spec 004) is put back with the same id
+ * and values, as it exists in every real database.
+ */
 export async function truncateAll(client: PrismaClient = testPrisma()): Promise<void> {
   const rows = await client.$queryRaw<Array<{ tablename: string }>>`
     SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename <> '_prisma_migrations'`;
   if (rows.length === 0) return;
+  libraryAccount ??= await client.user.findFirst({ where: { kind: 'library' } });
   const list = rows.map((r) => `"public"."${r.tablename.replace(/"/g, '""')}"`).join(', ');
   await client.$executeRawUnsafe(`TRUNCATE TABLE ${list} RESTART IDENTITY CASCADE`);
+  if (libraryAccount) {
+    const { id, email, passwordHash, status, kind, createdAt } = libraryAccount;
+    await client.user.create({ data: { id, email, passwordHash, status, kind, createdAt } });
+  }
+}
+
+/** The library account as the migration created it (read once per test file). */
+let libraryAccount: User | null | undefined;
+
+/** Id of the system library account (spec 004 research R1). */
+export async function libraryAccountIdForTest(client: PrismaClient = testPrisma()): Promise<string> {
+  const row = await client.user.findFirstOrThrow({ where: { kind: 'library' }, select: { id: true } });
+  return row.id;
 }
 
 /** Creates a learner. Default status `active` (the owner and approved learners, spec 003). */
