@@ -158,7 +158,9 @@ describe('who may read a lesson (readableVideoWhere)', () => {
       .patch(`/api/segments/${lesson.segmentId}`)
       .set('Authorization', `Bearer ${accessToken}`)
       .send({ editedText: 'changed words' });
-    expect(res.status).toBe(404);
+    // spec 004 T029: a readable library sentence answers 403 library_read_only
+    expect(res.status).toBe(403);
+    expect(res.body.code).toBe('library_read_only');
     expect((await prisma.segment.findUniqueOrThrow({ where: { id: lesson.segmentId } })).editedText).toBeNull();
   });
 });

@@ -19,9 +19,15 @@ export interface VideoDto {
   status: Video['status'];
   lastError: string | null;
   createdAt: string;
+  /** spec 004 FR-005: `library` for every lesson not owned by the viewer (also one moved from them) */
+  origin: 'mine' | 'library';
+  /** spec 004 FR-030a: only own lessons can be corrected */
+  canCorrect: boolean;
 }
 
-export function toVideoDto(v: Video): VideoDto {
+/** The public `Video` as seen by `viewerId` (origin and correct rights depend on the viewer). */
+export function toVideoDto(v: Video, viewerId: string): VideoDto {
+  const mine = v.userId === viewerId;
   return {
     id: v.id,
     source: v.source,
@@ -31,8 +37,13 @@ export function toVideoDto(v: Video): VideoDto {
     status: v.status,
     lastError: v.lastError,
     createdAt: v.createdAt.toISOString(),
+    origin: mine ? 'mine' : 'library',
+    canCorrect: mine,
   };
 }
+
+/** `GET /videos?origin=`: own lessons only, or readable library lessons only. */
+export type VideoOriginFilter = 'mine' | 'library';
 
 /**
  * The learner's videos (F-01..F-03). Writes are scoped by the learner's id; reads go through
@@ -82,11 +93,16 @@ export class VideosService {
     }
   }
 
-  /** Own lessons and the library lessons the learner may read (spec 004 research R2), newest first. */
-  async list(userId: string): Promise<Video[]> {
+  /**
+   * Own lessons and the library lessons the learner may read (spec 004 research R2), newest
+   * first; `origin` keeps only one of the two groups.
+   */
+  async list(userId: string, origin?: VideoOriginFilter): Promise<Video[]> {
     const viewer = await loadViewer(this.prisma, userId);
+    const only: Prisma.VideoWhereInput[] =
+      origin === 'mine' ? [{ userId: viewer.userId }] : origin === 'library' ? [{ userId: { not: viewer.userId } }] : [];
     return this.prisma.video.findMany({
-      where: readableVideoWhere(viewer, this.config),
+      where: { AND: [readableVideoWhere(viewer, this.config), ...only] },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     });
   }
