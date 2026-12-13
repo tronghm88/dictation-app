@@ -27,6 +27,8 @@ export interface LessonData {
   /** null for an audio lesson. */
   youtubeId: string | null;
   title: string;
+  /** False on library lessons: the learner cannot correct the expected text (spec 004 FR-030a). */
+  canCorrect: boolean;
 
   segments: Segment[];
   currentSegmentIdx: number;
@@ -105,6 +107,7 @@ export function toLessonData(raw: Lesson, videoId: string): LessonData {
     source,
     youtubeId,
     title: video?.title || youtubeId || 'Bài học',
+    canCorrect: video?.canCorrect ?? video?.origin !== 'library',
     segments,
     currentSegmentIdx: Math.min(last, Math.max(0, Number.isInteger(current) ? current : 0)),
     openAttempt: raw.progress?.openAttempt ?? null,

@@ -4,3 +4,5 @@ export { AdminLayout } from './AdminLayout';
 export { AdminLoginPage } from './AdminLoginPage';
 export { RequireAdmin } from './RequireAdmin';
 export { UsersPage } from './UsersPage';
+export { LibraryPage } from './LibraryPage';
+export { LibraryLessonPage } from './LibraryLessonPage';

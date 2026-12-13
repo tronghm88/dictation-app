@@ -3,7 +3,7 @@ import type { FormEvent } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { problemCode } from '../api';
 import { useAdminAuth } from './AdminAuthContext';
-import type { AdminUser, AdminUserPage, UserStatus } from './adminClient';
+import type { AdminDailyQuota, AdminDailyQuotaRequest, AdminUser, AdminUserPage, UserStatus } from './adminClient';
 import styles from './admin.module.css';
 
 const STATUS_LABEL: Record<UserStatus, string> = {
@@ -35,6 +35,16 @@ const ACTIONS_FOR: Record<UserStatus, Action[]> = {
   disabled: ['enable'],
 };
 
+/** Quota column (spec 004 FR-021): "Mặc định (1)", a number, or "Không giới hạn". */
+export function quotaLabel(quota: AdminDailyQuota | undefined): string {
+  if (!quota) return '—';
+  if (quota.mode === 'unlimited') return 'Không giới hạn';
+  if (quota.mode === 'default') return `Mặc định (${quota.value ?? '—'})`;
+  return String(quota.value ?? '—');
+}
+
+const QUOTA_MAX = 1000;
+
 const dateFmt = new Intl.DateTimeFormat('vi-VN', { dateStyle: 'short', timeStyle: 'short' });
 const formatDate = (iso: string | null) => (iso ? dateFmt.format(new Date(iso)) : 'Chưa từng');
 
@@ -47,7 +57,10 @@ function useDebounced<T>(value: T, ms: number): T {
   return v;
 }
 
-/** User management (spec 003 US4, US6, US7). Shows only the five allowed fields (FR-032). */
+/**
+ * User management (spec 003 US4, US6, US7). Shows only the allowed account fields (spec 003
+ * FR-032) plus the daily lesson quota of spec 004 (FR-021).
+ */
 export function UsersPage() {
   const { client } = useAdminAuth();
   const queryClient = useQueryClient();
@@ -62,6 +75,7 @@ export function UsersPage() {
   const [message, setMessage] = useState<{ kind: 'error' | 'success'; text: string } | null>(null);
   const [confirm, setConfirm] = useState<{ user: AdminUser; action: Action } | null>(null);
   const [passwordFor, setPasswordFor] = useState<AdminUser | null>(null);
+  const [quotaFor, setQuotaFor] = useState<AdminUser | null>(null);
 
   const users = useQuery({
     queryKey: ['admin', 'users', q, status, page],
@@ -159,6 +173,7 @@ export function UsersPage() {
               <th scope="col">Trạng thái</th>
               <th scope="col">Ngày đăng ký</th>
               <th scope="col">Đăng nhập gần nhất</th>
+              <th scope="col">Bài mới mỗi ngày</th>
               <th scope="col">Thao tác</th>
             </tr>
           </thead>
@@ -171,6 +186,7 @@ export function UsersPage() {
                 </td>
                 <td>{formatDate(u.createdAt)}</td>
                 <td>{formatDate(u.lastSignInAt)}</td>
+                <td>{quotaLabel(u.dailyLessonQuota)}</td>
                 <td>
                   <div className={styles.actions}>
                     {ACTIONS_FOR[u.status].map((a) => (
@@ -192,6 +208,14 @@ export function UsersPage() {
                       onClick={() => setPasswordFor(u)}
                     >
                       Đặt mật khẩu mới
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      aria-label={`Đặt số bài mỗi ngày ${u.email}`}
+                      onClick={() => setQuotaFor(u)}
+                    >
+                      Đặt số bài mỗi ngày
                     </button>
                   </div>
                 </td>
@@ -241,6 +265,19 @@ export function UsersPage() {
             </button>
           </div>
         </div>
+      )}
+
+      {quotaFor && (
+        <SetQuotaDialog
+          user={quotaFor}
+          onClose={(done) => {
+            setQuotaFor(null);
+            if (done) {
+              setMessage({ kind: 'success', text: `Đã đặt số bài mới mỗi ngày cho ${quotaFor.email}.` });
+              void reload();
+            }
+          }}
+        />
       )}
 
       {passwordFor && (
@@ -314,6 +351,110 @@ function SetPasswordDialog({ user, onClose }: { user: AdminUser; onClose: (done:
             onChange={(e) => setAgain(e.target.value)}
           />
         </div>
+        <div className={styles.actions}>
+          <button type="submit" className="btn" disabled={save.isPending}>
+            Lưu
+          </button>
+          <button type="button" className="btn btn-secondary" onClick={() => onClose(false)}>
+            Hủy
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+type QuotaMode = AdminDailyQuota['mode'];
+
+/** Set a learner's daily lesson quota: default, a number 0–1000, or no limit (spec 004 FR-021). */
+function SetQuotaDialog({ user, onClose }: { user: AdminUser; onClose: (done: boolean) => void }) {
+  const { client } = useAdminAuth();
+  const current = user.dailyLessonQuota;
+  const [mode, setMode] = useState<QuotaMode>(current?.mode ?? 'default');
+  const [value, setValue] = useState(
+    current?.mode === 'custom' && current.value !== null ? String(current.value) : '',
+  );
+  const [error, setError] = useState<string | null>(null);
+  const invalid = `Số bài phải là số nguyên từ 0 đến ${QUOTA_MAX}.`;
+
+  const save = useMutation({
+    mutationFn: (body: AdminDailyQuotaRequest) =>
+      client.put(`/users/${encodeURIComponent(user.id)}/daily-quota`, body),
+    onSuccess: () => onClose(true),
+    onError: (err) =>
+      setError(problemCode(err) === 'invalid_quota' ? invalid : 'Không lưu được. Hãy thử lại.'),
+  });
+
+  function onSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (mode !== 'custom') {
+      setError(null);
+      save.mutate({ mode });
+      return;
+    }
+    const n = Number(value.trim());
+    if (value.trim() === '' || !Number.isInteger(n) || n < 0 || n > QUOTA_MAX) return setError(invalid);
+    setError(null);
+    save.mutate({ mode: 'custom', value: n });
+  }
+
+  return (
+    <div role="dialog" aria-modal="true" aria-labelledby="quota-title" className={styles.dialog}>
+      <form onSubmit={onSubmit} noValidate className={styles.quotaForm}>
+        <h2 id="quota-title">Số bài mới mỗi ngày của {user.email}</h2>
+        {error && (
+          <p role="alert" className="alert-error">
+            {error}
+          </p>
+        )}
+        <fieldset>
+          <legend className="field-label">Hạn mức</legend>
+          <label>
+            <input
+              type="radio"
+              name="quota-mode"
+              checked={mode === 'default'}
+              onChange={() => setMode('default')}
+            />{' '}
+            Mặc định{current?.mode === 'default' && current.value !== null ? ` (${current.value})` : ''}
+          </label>
+          <label>
+            <input
+              type="radio"
+              name="quota-mode"
+              checked={mode === 'custom'}
+              onChange={() => setMode('custom')}
+            />{' '}
+            Số bài
+          </label>
+          {mode === 'custom' && (
+            <div className="field">
+              <label className="field-label" htmlFor="quota-value">
+                Số bài mỗi ngày (0–{QUOTA_MAX})
+              </label>
+              <input
+                id="quota-value"
+                className="input"
+                type="number"
+                inputMode="numeric"
+                min={0}
+                max={QUOTA_MAX}
+                step={1}
+                value={value}
+                onChange={(e) => setValue(e.target.value)}
+              />
+            </div>
+          )}
+          <label>
+            <input
+              type="radio"
+              name="quota-mode"
+              checked={mode === 'unlimited'}
+              onChange={() => setMode('unlimited')}
+            />{' '}
+            Không giới hạn
+          </label>
+        </fieldset>
         <div className={styles.actions}>
           <button type="submit" className="btn" disabled={save.isPending}>
             Lưu

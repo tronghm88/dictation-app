@@ -100,6 +100,41 @@
   text-decoration: none;
 }
 
+/* Spec 004: stage / queue text of a lesson that is not ready yet. */
+.progress {
+  font-size: 0.875rem;
+  color: var(--color-amber);
+}
+
+/* "Thư viện" / "Của tôi" label (spec 004 FR-005). */
+.origin {
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+}
+
+.filter {
+  max-width: 220px;
+}
+
+.dialog {
+  margin-top: 12px;
+  padding: 16px 20px;
+  max-width: 460px;
+  background: var(--color-panel);
+  border: 1px solid var(--color-line);
+  border-radius: 12px;
+}
+
+.dialog p {
+  margin-top: 0;
+}
+
+.dialogActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 /* Phone: the form and each row stack; the open button gets a full-width touch target. */
 @media (max-width: 767px) {
   .addRow {

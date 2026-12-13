@@ -323,6 +323,7 @@ function LessonView({ data, onRestart }: { data: LessonData; onRestart(): Promis
             autoPlay={autoPlayIdx === currentIdx}
             arrivalNote={arrival?.idx === currentIdx ? arrival.note : null}
             onSegmentUpdated={onSegmentUpdated}
+            canCorrect={data.canCorrect}
           />
           {vocabOf && (
             <VocabPanel

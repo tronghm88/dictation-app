@@ -5,12 +5,20 @@ export type AdminUser = components['schemas']['AdminUser'];
 export type AdminUserPage = components['schemas']['AdminUserPage'];
 export type AdminSession = components['schemas']['AdminSession'];
 export type UserStatus = components['schemas']['UserStatus'];
+export type AdminDailyQuota = components['schemas']['AdminDailyQuota'];
+export type AdminDailyQuotaRequest = components['schemas']['AdminDailyQuotaRequest'];
+export type AdminLibraryItem = components['schemas']['AdminLibraryItem'];
+export type AdminLibraryPage = components['schemas']['AdminLibraryPage'];
+export type AdminLibraryDetail = components['schemas']['AdminLibraryDetail'];
+export type VideoStatus = components['schemas']['VideoStatus'];
+export type LibraryOrigin = components['schemas']['LibraryOrigin'];
 
 type FetchLike = (input: string, init: RequestInit) => Promise<Response>;
 
 export interface AdminClient {
   get<T>(path: string, query?: Record<string, string | number | undefined>): Promise<T>;
   post<T = void>(path: string, body?: unknown): Promise<T>;
+  put<T = void>(path: string, body?: unknown): Promise<T>;
   /** Called on every 401 except from /login (session ended or expired). Returns an unsubscribe. */
   onUnauthorized(listener: () => void): () => void;
 }
@@ -24,7 +32,7 @@ export function createAdminClient(fetchImpl?: FetchLike): AdminClient {
   const listeners = new Set<() => void>();
 
   async function send<T>(
-    method: 'GET' | 'POST',
+    method: 'GET' | 'POST' | 'PUT',
     path: string,
     body?: unknown,
     query?: Record<string, string | number | undefined>,
@@ -53,6 +61,7 @@ export function createAdminClient(fetchImpl?: FetchLike): AdminClient {
   return {
     get: (path, query) => send('GET', path, undefined, query),
     post: (path, body) => send('POST', path, body),
+    put: (path, body) => send('PUT', path, body),
     onUnauthorized(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);
