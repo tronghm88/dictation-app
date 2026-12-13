@@ -231,6 +231,32 @@ export class AdminUsersService {
     return this.toDto(after);
   }
 
+  /**
+   * Turns library access on or off (spec 004 FR-011). Only `active` or `pending` learners: the
+   * update is conditional on the status, so a learner disabled meanwhile gives `409
+   * status_changed`. The learner's progress and attempts are kept either way; reads check the
+   * flag on every request (`loadViewer`). Audit `library_access_on` / `library_access_off`.
+   */
+  async setLibraryAccess(id: string, enabled: boolean, actor: Actor): Promise<AdminUserDto> {
+    const before = await this.find(id);
+    const kind: AuditKind = enabled ? 'library_access_on' : 'library_access_off';
+    const res = await this.prisma.user.updateMany({
+      where: { id, kind: 'learner', status: { in: ['active', 'pending'] } },
+      data: { libraryAccess: enabled },
+    });
+    if (res.count === 0) await this.conflict(id, kind, before.email, actor);
+    await this.audit.record({
+      kind,
+      outcome: 'ok',
+      adminId: actor.adminId,
+      targetUserId: id,
+      targetEmail: before.email,
+      ip: actor.ip,
+      detail: auditDetail.libraryAccess(enabled),
+    });
+    return this.toDto(await this.prisma.user.findUniqueOrThrow({ where: { id }, select: FIELDS }));
+  }
+
   private toDto(r: Row): AdminUserDto {
     return toDto(r, this.config.quota.dailyDefault);
   }

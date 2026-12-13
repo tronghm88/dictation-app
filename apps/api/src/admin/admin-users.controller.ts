@@ -32,6 +32,13 @@ const DAILY_QUOTA_SCHEMA = {
   properties: { mode: { enum: ['default', 'custom', 'unlimited'] }, value: {} },
 } as const;
 
+const LIBRARY_ACCESS_SCHEMA = {
+  type: 'object',
+  required: ['enabled'],
+  additionalProperties: false,
+  properties: { enabled: { type: 'boolean' } },
+} as const;
+
 /** `{ mode: custom, value: 0–1000 }`, `{ mode: default }` or `{ mode: unlimited }`; else `422 invalid_quota`. */
 function parseQuotaSetting(body: unknown): QuotaSetting {
   const { mode, value } = validateBody<{ mode: QuotaSetting['mode']; value?: unknown }>(DAILY_QUOTA_SCHEMA, body, 422);
@@ -107,6 +114,18 @@ export class AdminUsersController {
     @Req() req: Request,
   ): Promise<AdminUserDto> {
     return this.users.setDailyQuota(id, parseQuotaSetting(body), { adminId: admin.adminId, ip: req.ip });
+  }
+
+  /** spec 004 FR-011: 200 user item; 404 unknown id or the library account; 409 status_changed when disabled. */
+  @Put(':id/library-access')
+  setLibraryAccess(
+    @Param('id') id: string,
+    @Body() body: unknown,
+    @CurrentAdmin() admin: AdminIdentity,
+    @Req() req: Request,
+  ): Promise<AdminUserDto> {
+    const { enabled } = validateBody<{ enabled: boolean }>(LIBRARY_ACCESS_SCHEMA, body, 422);
+    return this.users.setLibraryAccess(id, enabled, { adminId: admin.adminId, ip: req.ip });
   }
 
   @Post(':id/password')

@@ -1999,6 +1999,8 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
+                409: components["responses"]["StatusChanged"];
+                422: components["responses"]["Problem"];
             };
         };
         post?: never;

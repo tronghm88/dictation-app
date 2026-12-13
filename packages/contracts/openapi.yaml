@@ -507,6 +507,8 @@ paths:
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/Problem' }
         '404': { description: Unknown id, or the library account, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+        '409': { $ref: '#/components/responses/StatusChanged' }
+        '422': { $ref: '#/components/responses/Problem' }
   /admin/users/{id}/daily-quota:
     put:
       tags: [admin]
