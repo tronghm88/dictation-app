@@ -319,7 +319,8 @@ try a second upload the same day and check the quota message.
   restart and redo MUST behave exactly as in a video lesson.
 - **FR-026**: Audio lessons MUST be shown in the same lesson list as video lessons, with the
   placeholder thumbnail, title, duration, status and an "audio" marker.
-- **FR-027**: Deleting an audio lesson MUST delete its stored audio and lesson data.
+- **FR-027**: A learner MAY delete their own lessons (YouTube or audio) when they are ready or
+  failed. Deleting an audio lesson MUST delete its stored audio and lesson data.
 - **FR-028**: The sign-up data note (spec 003) MUST say that audio a learner uploads is stored
   with a third-party storage provider, and is prepared on the owner's machine without any
   external AI service.
