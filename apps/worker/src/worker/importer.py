@@ -119,7 +119,7 @@ def scan_folder(folder: Path, extensions: Sequence[str]) -> list[ScannedFile]:
         for p in children
         if not p.name.startswith(".") and p.is_file()
     ]
-    files.sort(key=lambda f: (f.name.casefold(), f.name))
+    files.sort(key=lambda f: f.name)  # plain name order, as in the contract example
     if not any(f.supported for f in files):
         raise FolderError(f"No supported audio file in {folder} (extensions: {', '.join(sorted(allowed))})")
     return files
