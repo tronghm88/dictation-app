@@ -5,6 +5,8 @@ import { PrismaClient, type UserStatus } from '@prisma/client';
 import request from 'supertest';
 import { uuidv7 } from 'uuidv7';
 import { AppModule } from '../../src/app.module';
+import { AUDIO_STORE_ENV } from '../../src/audio/audio.config';
+import { AUDIO_STORE, type AudioStore } from '../../src/audio/audio-store';
 import { configureApp } from '../../src/app.setup';
 import { hashPassword } from '../../src/auth/password';
 
@@ -36,16 +38,27 @@ export function setTestEnv(overrides: Record<string, string> = {}): void {
     'SHARED_WORKER_ENABLED',
     'ADMIN_IDLE_TIMEOUT_MIN',
     'ADMIN_MAX_SESSION_H',
+    // spec 002: tests never reach a real audio store; they pass a FakeAudioStore instead
+    ...AUDIO_STORE_ENV,
+    'AUDIO_STORE_FORCE_PATH_STYLE',
   ]) {
     delete process.env[name];
   }
   Object.assign(process.env, overrides);
 }
 
-/** Builds and initialises the Nest app with the same setup as main.ts. */
-export async function createTestApp(envOverrides: Record<string, string> = {}): Promise<INestApplication> {
+/**
+ * Builds and initialises the Nest app with the same setup as main.ts. `options.audioStore`
+ * replaces the audio store (use `FakeAudioStore`); without it the store is "not configured".
+ */
+export async function createTestApp(
+  envOverrides: Record<string, string> = {},
+  options: { audioStore?: AudioStore } = {},
+): Promise<INestApplication> {
   setTestEnv(envOverrides);
-  const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+  let builder = Test.createTestingModule({ imports: [AppModule] });
+  if (options.audioStore) builder = builder.overrideProvider(AUDIO_STORE).useValue(options.audioStore);
+  const moduleRef = await builder.compile();
   const app = moduleRef.createNestApplication({ bodyParser: false, logger: ['error', 'warn'] });
   configureApp(app);
   await app.init();

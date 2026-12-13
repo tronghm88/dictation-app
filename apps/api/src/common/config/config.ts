@@ -25,6 +25,11 @@ export interface ServerDefaults {
   videos: { maxWaitingPerUser: number };
   /** Rows per page on the admin user list (spec 003 FR-030). */
   admin: { pageSize: number };
+  /**
+   * Audio lessons (spec 002 data-model §4): the largest stored playback file, and the lifetimes
+   * of presigned play (GET) and upload (PUT) links. Lengths come from the 004 limits, not here.
+   */
+  audio: { maxBytes: number; urlTtlS: number; uploadUrlTtlS: number };
 }
 
 export const SERVER_DEFAULTS: Readonly<ServerDefaults> = Object.freeze({
@@ -42,6 +47,8 @@ export const SERVER_DEFAULTS: Readonly<ServerDefaults> = Object.freeze({
   player: { padMs: 200, minRangeS: 0.5 },
   videos: { maxWaitingPerUser: 3 },
   admin: { pageSize: 50 },
+  // 50 MB is the store's file size limit (004 research R10); play links 30 min, upload links 15 min
+  audio: { maxBytes: 52_428_800, urlTtlS: 1800, uploadUrlTtlS: 900 },
 });
 
 export interface AppConfig {
