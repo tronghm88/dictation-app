@@ -262,7 +262,7 @@ export class IngestService {
     let playback: PlaybackFile | undefined;
     const audioVideoId = invalid ? null : await this.audioJobVideoId(device, jobId);
     if (audioVideoId) {
-      const checked = await this.checkPlayback(data!, audioVideoId);
+      const checked = await this.checkPlayback(data!, jobId, audioVideoId);
       if (checked instanceof ProblemException) invalid = checked;
       else playback = checked;
     }
@@ -374,13 +374,23 @@ export class IngestService {
 
   /**
    * The playback file of a `transcribe_audio` result (spec 004 research R10): `audioKey` is
-   * required, the object must exist as `audio/mp4`, be used by no other lesson and be at most
-   * `audio.maxBytes` (a too large object is deleted). A refusal is returned as a 422 problem and
-   * counts as a failed attempt; a store that cannot be reached → 502 and nothing changes.
+   * required and must be exactly `jobAudioKey(jobId)`, the key `audio-upload-url` gave for this
+   * job (security review follow-up: no other object can be attached to the lesson). The object
+   * must exist as `audio/mp4`, be used by no other lesson and be at most `audio.maxBytes` (a too
+   * large object is deleted). A refusal is returned as a 422 problem and counts as a failed
+   * attempt; a store that cannot be reached → 502 and nothing changes.
    */
-  private async checkPlayback(r: TranscribeResultIn, videoId: string): Promise<PlaybackFile | ProblemException> {
+  private async checkPlayback(
+    r: TranscribeResultIn,
+    jobId: string,
+    videoId: string,
+  ): Promise<PlaybackFile | ProblemException> {
     const key = r.audioKey;
     if (!key) return resultProblem([{ path: '/audioKey', message: 'required for transcribe_audio jobs' }]);
+    // checked before any store call: a wrong key causes no head or delete on another object
+    if (key !== jobAudioKey(jobId)) {
+      return resultProblem([{ path: '/audioKey', message: 'must be the key from audio-upload-url of this job' }]);
+    }
     const object = await storeCall(() => this.store.head(key));
     // a repeated result of the same job finds its own lesson with this key: that is not "in use"
     const keyInUse = (await this.prisma.video.count({ where: { audioKey: key, id: { not: videoId } } })) > 0;

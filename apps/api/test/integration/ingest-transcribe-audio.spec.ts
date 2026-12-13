@@ -4,6 +4,7 @@ import type { INestApplication } from '@nestjs/common';
 import Ajv2020 from 'ajv/dist/2020';
 import addFormats from 'ajv-formats';
 import request from 'supertest';
+import { jobAudioKey } from '../../src/audio/audio-store';
 import { FakeAudioStore } from './fake-audio-store';
 import { createDeviceToken, createTestApp, disconnectTestPrisma, loginAs, testPrisma, truncateAll } from './setup';
 import { sampleResult } from './sample-result';
@@ -224,13 +225,39 @@ describe('transcribe_audio jobs (spec 002 US5)', () => {
     expect((await prisma.video.findUniqueOrThrow({ where: { id: videoId } })).uploadKey).toBe(uploadKey);
 
     await next(device.token);
-    const ghost = 'audio/0b6f3c2e-8d1a-4c9b-9f3e-2a7d5c1e4b60.m4a';
-    const notUploaded = await ingest(device.token, `/jobs/${jobId}/result`, sampleResult({ audioKey: ghost }));
+    // the job's own key, but the playback file is not in the store
+    await store.delete(jobAudioKey(jobId));
+    const notUploaded = await ingest(device.token, `/jobs/${jobId}/result`, sampleResult({ audioKey: jobAudioKey(jobId) }));
     expect(notUploaded.status).toBe(422);
     expect(notUploaded.body.code).toBe('audio_not_uploaded');
     job = await prisma.job.findUniqueOrThrow({ where: { id: jobId } });
     expect(job.status).toBe('queued');
     expect((await prisma.video.findUniqueOrThrow({ where: { id: videoId } })).status).toBe('queued');
+  });
+
+  it('result with any key other than audio/{jobId}.m4a → 422 before any store call; the attempt counts', async () => {
+    const { videoId, uploadKey, jobId } = await claimedWithPlayback();
+    // an object that exists in the store but belongs to nothing of this job
+    const other = 'audio/0b6f3c2e-8d1a-4c9b-9f3e-2a7d5c1e4b60.m4a';
+    store.put(other, 2048, 'audio/mp4');
+    for (const audioKey of [other, uploadKey, jobAudioKey(jobId).toUpperCase(), `${jobAudioKey(jobId)}x`]) {
+      store.calls.length = 0;
+      const res = await ingest(device.token, `/jobs/${jobId}/result`, sampleResult({ audioKey }));
+      expect(res.status).toBe(422);
+      expect(res.body.code).toBe('validation_error');
+      expect(res.body.errors).toEqual([expect.objectContaining({ path: '/audioKey' })]);
+      // a well-formed key of another object: refused by the exact-key check (the schema refuses the rest)
+      if (audioKey === other) expect(res.body.errors[0].message).toBe('must be the key from audio-upload-url of this job');
+      // no head of the given key and no delete except the original after the last failed attempt
+      expect(store.calls.filter((c) => c.method === 'head' || (c.method === 'delete' && c.key !== uploadKey))).toEqual([]);
+      const job = await prisma.job.findUniqueOrThrow({ where: { id: jobId } });
+      expect(['queued', 'failed']).toContain(job.status);
+      if (job.status === 'failed') break;
+      expect((await next(device.token)).body.jobId).toBe(jobId);
+    }
+    expect((await prisma.job.findUniqueOrThrow({ where: { id: jobId } })).status).toBe('failed');
+    expect(await prisma.video.findUniqueOrThrow({ where: { id: videoId } })).toMatchObject({ status: 'failed', audioKey: null });
+    expect(store.objects.has(other)).toBe(true);
   });
 
   it.each(['too_long', 'not_audio', 'no_speech'])(

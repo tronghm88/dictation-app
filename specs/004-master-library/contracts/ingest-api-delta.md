@@ -36,7 +36,9 @@ one object per job (security review M2).
   `levelEstimate { level, confidence, reasons, hardWords, metrics, promptVersion, model }`;
   `transcribe_audio` also `{ audioKey, durationS }`. The api re-validates the estimate (drops
   it if invalid; the lesson is still stored), `HeadObject`-checks the playback file, deletes the
-  original upload.
+  original upload. `audioKey` must be exactly `audio/{jobId}.m4a` of this job (the key from
+  `audio-upload-url`); any other key → `422 validation_error` (`/audioKey`) before any store call,
+  and the attempt counts as failed (security review follow-up).
 - `estimate_level`: body `{ levelEstimate }` only.
 
 ## Spec 002 folder import endpoints (changed)
