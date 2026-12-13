@@ -1,6 +1,7 @@
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { uuidv7 } from 'uuidv7';
+import { importAudioKey } from '../../src/audio/audio-store';
 import { SERVER_DEFAULTS } from '../../src/common/config/config';
 import { FakeAudioStore } from './fake-audio-store';
 import { sampleResult } from './sample-result';
@@ -145,7 +146,7 @@ describe('ingest audio lessons (spec 002 US1, folder import into the library)', 
   });
 
   describe('POST /upload-url (T022)', () => {
-    it('returns a presigned PUT for a new opaque key, never derived from the hash', async () => {
+    it('returns a presigned PUT for the opaque key of this file; the SHA-256 is not readable from it', async () => {
       const d = await libraryDevice();
       const res = await uploadUrl(d.token, { sizeBytes: 2345678 });
       expect(res.status).toBe(200);
@@ -157,10 +158,24 @@ describe('ingest audio lessons (spec 002 US1, folder import into the library)', 
         expiresAt: expect.any(String),
       });
       expect(res.body.key).not.toContain(SHA);
+      expect(res.body.key).not.toContain(SHA.slice(0, 8));
       const presign = store.calls.find((c) => c.method === 'presignPut');
       expect(presign).toMatchObject({ key: res.body.key, ttlS: SERVER_DEFAULTS.audio.uploadUrlTtlS });
       // no row is written yet
       expect(await prisma.video.count()).toBe(0);
+    });
+
+    it('the key is the same for every retry of one file and differs between files (security review follow-up)', async () => {
+      const d = await libraryDevice();
+      const first = await uploadUrl(d.token);
+      const retry = await uploadUrl(d.token, { sizeBytes: 999 });
+      const other = await uploadUrl(d.token, { sha256: SHA2 });
+      expect(first.body.key).toBe(importAudioKey(SHA));
+      expect(retry.body.key).toBe(first.body.key);
+      expect(other.body.key).toBe(importAudioKey(SHA2));
+      expect(other.body.key).not.toBe(first.body.key);
+      // a different presigned URL each time (bearer credential), one object key
+      expect(retry.body.url).not.toBe(first.body.url);
     });
 
     it('refuses a file over audio.maxBytes and a wrong content type (422)', async () => {
@@ -266,38 +281,61 @@ describe('ingest audio lessons (spec 002 US1, folder import into the library)', 
       expect(store.objects.has(key)).toBe(true);
     });
 
-    it('a PUT of known content with a fresh upload keeps the lesson and removes the unused object', async () => {
+    it('a PUT of content the library got another way keeps that lesson and removes the unused upload', async () => {
       const d = await libraryDevice();
-      const key = await uploaded(d.token);
-      const first = await put(d.token, SHA, lessonBody(key));
+      const libraryId = await libraryAccountIdForTest();
+      // e.g. an approved suggestion: same content, its own random key
+      const copyKey = `audio/${uuidv7()}.m4a`;
+      store.put(copyKey, 1000);
+      const lib = uuidv7();
+      await prisma.video.create({
+        data: { id: lib, userId: libraryId, source: 'audio', origin: 'suggestion', status: 'ready', audioSha256: SHA, audioKey: copyKey },
+      });
+      const key = importAudioKey(SHA);
+      store.put(key, 1000);
+      const again = await put(d.token, SHA, lessonBody(key));
+      expect(again.body).toEqual({ videoId: lib, created: false });
+      expect(store.objects.has(key)).toBe(false);
+      expect(store.objects.has(copyKey)).toBe(true);
+    });
+
+    it('a key other than the one upload-url gives for this file → 422 before any store call', async () => {
+      const d = await libraryDevice();
       const spare = `audio/${uuidv7()}.m4a`;
       store.put(spare, 1000);
-      const again = await put(d.token, SHA, lessonBody(spare));
-      expect(again.body).toEqual({ videoId: first.body.videoId, created: false });
-      expect(store.objects.has(spare)).toBe(false);
-      expect(store.objects.has(key)).toBe(true);
+      for (const key of [spare, importAudioKey(SHA2)]) {
+        store.calls.length = 0;
+        const res = await put(d.token, SHA, lessonBody(key));
+        expect(res.status).toBe(422);
+        expect(res.body.code).toBe('validation_error');
+        expect(res.body.errors).toEqual([{ path: '/audioKey', message: 'must be the key from upload-url for this sha256' }]);
+        expect(store.calls).toHaveLength(0);
+      }
+      expect(store.objects.has(spare)).toBe(true);
+      expect(await prisma.video.count()).toBe(0);
     });
 
     it('two parallel PUTs of the same content store one row', async () => {
       const d = await libraryDevice();
       const k1 = await uploaded(d.token);
-      const k2 = `audio/${uuidv7()}.m4a`;
-      store.put(k2, 1000);
+      const k2 = k1;
       const [a, b] = await Promise.all([put(d.token, SHA, lessonBody(k1)), put(d.token, SHA, lessonBody(k2))]);
       expect([a.status, b.status].sort()).toEqual([200, 201]);
       expect(a.body.videoId).toBe(b.body.videoId);
       expect(await prisma.video.count({ where: { audioSha256: SHA } })).toBe(1);
+      // the winner's object stays
+      expect(store.objects.has(k1)).toBe(true);
     });
 
     it('object missing → 422 audio_not_uploaded; key of another lesson → 422; nothing stored', async () => {
       const d = await libraryDevice();
-      const missing = await put(d.token, SHA, lessonBody(`audio/${uuidv7()}.m4a`));
+      const missing = await put(d.token, SHA, lessonBody(importAudioKey(SHA)));
       expect(missing.status).toBe(422);
       expect(missing.body.code).toBe('audio_not_uploaded');
 
       // a key already used by another lesson (here a learner's) cannot be taken over
       const learner = await createUser('learner@example.com');
-      const learnerKey = `audio/${uuidv7()}.m4a`;
+      const learnerKey = importAudioKey(SHA);
       store.put(learnerKey, 1000);
       await prisma.video.create({
         data: { id: uuidv7(), userId: learner.id, source: 'audio', status: 'ready', audioSha256: SHA2, audioKey: learnerKey },
@@ -311,7 +349,7 @@ describe('ingest audio lessons (spec 002 US1, folder import into the library)', 
 
     it('object too large → 422 audio_too_large and the object is deleted', async () => {
       const d = await libraryDevice();
-      const key = `audio/${uuidv7()}.m4a`;
+      const key = importAudioKey(SHA);
       store.put(key, MAX_BYTES + 1);
       const res = await put(d.token, SHA, lessonBody(key));
       expect(res.status).toBe(422);

@@ -7,7 +7,7 @@
  * Object keys are opaque (004 research R10): the owner lives in the database, not in the key,
  * so moving a lesson between accounts needs no rename.
  */
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { Readable } from 'node:stream';
 
 /** Injection token of the `AudioStore` (AudioModule). */
@@ -87,12 +87,30 @@ export function newAudioKey(): string {
 /**
  * Key of the playback file of a `transcribe_audio` job: `audio/{jobId}.m4a` (security review M2).
  * Job ids are UUIDs (v7), so the key has the same `audio/{uuid}.m4a` form. Only the job's
- * `audio-upload-url` makes keys from job ids; every other key is a random `newAudioKey()`.
+ * `audio-upload-url` makes keys from job ids; folder imports use `importAudioKey`, every other
+ * key is a random `newAudioKey()`.
  */
 export function jobAudioKey(jobId: string): string {
   const id = jobId.toLowerCase();
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id)) throw new Error('Invalid job id');
   return `audio/${id}.m4a`;
+}
+
+/**
+ * Key of the playback file of one folder-import item (security review follow-up): the same
+ * `audio/{uuid}.m4a` form, with the uuid derived from the original file's SHA-256, so a retried
+ * import of the same file writes the same object instead of leaving an orphan. One fingerprint
+ * has at most one library lesson (`UNIQUE (user_id, audio_sha256)`), so the key is never shared.
+ * The fingerprint itself is not readable from the key (hashed again with a fixed prefix); the
+ * version nibble is 8 (custom), so the key never equals a job key (v7) or a random key (v4).
+ */
+export function importAudioKey(sha256: string): string {
+  if (!/^[0-9a-f]{64}$/.test(sha256)) throw new Error('Invalid sha256');
+  const b = createHash('sha256').update(`dictation:folder-import:${sha256}`).digest().subarray(0, 16);
+  b[6] = (b[6]! & 0x0f) | 0x80;
+  b[8] = (b[8]! & 0x3f) | 0x80;
+  const h = b.toString('hex');
+  return `audio/${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}.m4a`;
 }
 
 /**
