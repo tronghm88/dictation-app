@@ -6,6 +6,7 @@ import { json, mockBackend, problem, renderApp } from '../../test/renderApp';
 const DAY = 24 * 60 * 60 * 1000;
 
 const entry = (over: Partial<NotebookEntry> = {}): NotebookEntry => ({
+  sourceRemoved: false,
   id: 'n-1',
   vocabItemId: 'v-1',
   segmentId: 's-1',
