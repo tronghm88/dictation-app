@@ -1,4 +1,4 @@
-# TRUST_PROXY: getting the real client IP
+# nginx and TRUST_PROXY: the real client IP and upload size
 
 The api limits sign-up (`SIGNUP_RATE_LIMIT_MAX` per `SIGNUP_RATE_LIMIT_WINDOW_S`) and login attempts
 per client IP address. If the api reads the wrong IP, many users share one counter and a few
@@ -49,6 +49,26 @@ Get the current Cloudflare ranges when you configure nginx, because they can cha
 
 Only accept `CF-Connecting-IP` from Cloudflare ranges (that is what `set_real_ip_from` does). If
 the origin can be reached directly, a client could send that header itself.
+
+## Upload size for learner audio files (spec 004)
+
+Learners upload one audio file with `POST /api/videos/audio` (multipart). The api refuses a
+file larger than `LEARNER_AUDIO_MAX_MB` (default 50) with `413 file_too_large`. It allows 1 MB
+more than that for the multipart headers. nginx has its own body limit (`client_max_body_size`,
+1 MB by default), so without a change nginx refuses most audio files before the api sees them.
+
+Set it for this path only, to `LEARNER_AUDIO_MAX_MB` + 1 MB:
+
+```nginx
+# in server { }, next to the location that forwards to the api
+location = /api/videos/audio {
+    client_max_body_size 51m;   # LEARNER_AUDIO_MAX_MB (50) + 1 MB
+    # same proxy_pass and proxy_set_header lines as the main api location
+}
+```
+
+When you change `LEARNER_AUDIO_MAX_MB`, change this value too. Other api paths keep the small
+default limit.
 
 ## How to check
 
