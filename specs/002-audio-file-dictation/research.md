@@ -94,6 +94,13 @@ example Cloudflare R2) by changing configuration only.
   gateway. If presigned PUT fails, the fallback is Supabase's own signed upload URL / signed URL
   REST calls, behind the same `AudioStore` interface in the api.
 
+**Verify result (spike T001, 2026-12-13)**: `@aws-sdk/client-s3` and `s3-request-presigner`
+3.1189.0 against a private bucket on the Supabase S3 endpoint: presigned PUT 200, GET with
+`Range` 206, full GET 200 with the same size, PUT and GET after expiry 400 `ExpiredToken`,
+`HeadObject` returns size and content type. The fallback is not needed. The project's file size
+limit is 50 MB (a 100 MB upload got `413 EntityTooLarge`), so `audio.maxBytes` is 50 MB (R7
+table; 004 research R10).
+
 **Alternatives considered**: (a) the worker holds the S3 key. Rejected: Supabase S3 keys give
 full access to the project storage, and the key would sit on a second machine. (b) Audio
 streams through the api. Rejected: more VPS traffic and load, plus Range request handling. (c) A
@@ -193,7 +200,7 @@ nullable parents); a rename to `lessons` (large churn).
 | Key | Default | Use |
 |---|---|---|
 | `audio.maxDurationS` | 5400 (90 min) | FR-011; checked by the worker and re-checked by the api |
-| `audio.maxBytes` | 104857600 (100 MB) | Upper bound for the converted file; checked on `HeadObject` |
+| `audio.maxBytes` | 52428800 (50 MB) | Upper bound for the converted file; checked on `HeadObject`. 50 MB is the store's file size limit (004 research R10) |
 | `audio.urlTtlS` | 1800 | Presigned GET lifetime |
 | `audio.uploadUrlTtlS` | 900 | Presigned PUT lifetime |
 

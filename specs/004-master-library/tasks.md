@@ -43,9 +43,9 @@ Existing symbols that change (callers to update in the same task):
 
 **Purpose**: confirm the Verify items of research R10 and R12; add the dependency.
 
-- [ ] T001 Spike (with 002 T001, same script and endpoint): stream a 50 MB file to the Supabase S3 endpoint with `@aws-sdk/lib-storage` `Upload`, abort one upload half-way and check no object remains, and copy an object with `CopyObjectCommand`. Extend `apps/api/scripts/spike-audio-store.ts` (keys from env, never committed). Record SDK version and results in `specs/004-master-library/research.md` R10
+- [X] T001 Spike (with 002 T001, same script and endpoint): stream a 50 MB file to the Supabase S3 endpoint with `@aws-sdk/lib-storage` `Upload`, abort one upload half-way and check no object remains, and copy an object with `CopyObjectCommand`. Extend `apps/api/scripts/spike-audio-store.ts` (keys from env, never committed). Record SDK version and results in `specs/004-master-library/research.md` R10
 - [ ] T002 [P] Spike: on the Mac mini, run one `level-v1`-style prompt (draft in `apps/worker/spikes/level_estimate.md`) with the configured `llmModel` on a 30-minute (~4,500 words) and a 90-minute transcript; record time, peak memory and JSON validity on 20 lessons in `apps/worker/spikes/level_estimate.md` and research R12 (SC-014 budget 2 min). If `llmModel` is not chosen yet (spec 001 T013), do that first
-- [ ] T003 Add `@aws-sdk/lib-storage` (same major version as `@aws-sdk/client-s3`) to `apps/api/package.json` and update `package-lock.json`
+- [X] T003 Add `@aws-sdk/lib-storage` (same major version as `@aws-sdk/client-s3`) to `apps/api/package.json` and update `package-lock.json`
 
 ---
 

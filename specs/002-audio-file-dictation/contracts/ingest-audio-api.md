@@ -32,7 +32,7 @@ Request:
   "config": {
     "segmentation": { "pauseS": 0.6, "maxWords": 30, "maxSeconds": 15 },
     "asr": { "lowConfidenceScore": 0.5 },
-    "audio": { "maxDurationS": 5400, "maxBytes": 104857600 }
+    "audio": { "maxDurationS": 5400, "maxBytes": 52428800 }
   }
 }
 ```

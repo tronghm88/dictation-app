@@ -68,7 +68,7 @@ api server defaults (`apps/api/src/common/config/config.ts`, returned by `lookup
 | Key | Default |
 |---|---|
 | `audio.maxDurationS` | 5400 |
-| `audio.maxBytes` | 104857600 |
+| `audio.maxBytes` | 52428800 (50 MB: the store's file size limit, 004 research R10) |
 | `audio.urlTtlS` | 1800 |
 | `audio.uploadUrlTtlS` | 900 |
 

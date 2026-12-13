@@ -215,6 +215,21 @@ changed here directly where 004 needs it (R14).
   `@aws-sdk/lib-storage` (same SDK family as 002's `@aws-sdk/client-s3`).
 - **Verify (spike, first task)**: streaming `Upload` to the Supabase S3 endpoint with a 50 MB
   file; `CopyObject` on Supabase.
+- **Spike result (T001, 2026-12-13, `apps/api/scripts/spike-audio-store.ts`, SDK
+  `@aws-sdk/client-s3` / `lib-storage` 3.1189.0, private bucket on the Supabase S3 endpoint)**:
+  - `CopyObject`: works; the copy has the same size and the source stays.
+  - Streamed `Upload` (5 MiB parts, queue 2): 50 MB stored in 10.1 s, 10 MB in 3.8 s. Process
+    memory grew 32 MB (10 MB file) and 79 MB (50 MB file): it grows with the file in this
+    test, so T067 must measure memory again inside the api with `busboy` and back-pressure
+    before the "never buffered in memory" rule is called met.
+  - Aborted upload (stopped at 10 of 20 MB): no object left, 0 open multipart uploads.
+  - 100 MB upload: refused with `413 EntityTooLarge`. The project's storage file size limit
+    is 50 MB (Supabase free plan), so every stored object MUST be ≤ 50 MB:
+    `LEARNER_AUDIO_MAX_MB` (50) fits; spec 002's `audio.maxBytes` default is lowered to 50 MB
+    (done in the 002 docs); a 90-minute library file at 64 kbit/s mono (~43 MB) fits.
+  - Presigned PUT/GET (spec 002 T001, `apps/worker/spikes/audio_store/run.sh`): PUT 200, GET
+    with `Range` 206, full GET 200 with the same size, PUT and GET after the link expired
+    400 `ExpiredToken`, `HeadObject` gives size and `audio/mp4`. Pass.
 
 ## R11. Folder import and admin YouTube links write to the library — Chosen
 
@@ -295,7 +310,7 @@ changed here directly where 004 needs it (R14).
 | `videos` audio columns (002 data-model §1) | kept; `audio_key` format becomes `audio/{uuid}.m4a` (R10); `UNIQUE (user_id, audio_sha256)` now also gives library dedupe (library account) |
 | Audio lessons are created `ready`, no jobs (002 §1) | still true for the folder import; **learner uploads** use `queued` → job `transcribe_audio` → `ready` / `failed` |
 | `audio.maxDurationS` 5400 | replaced by `LIBRARY_MAX_DURATION_MIN` (90) and `LEARNER_AUDIO_MAX_DURATION_MIN` (30) env settings |
-| `audio.maxBytes` 100 MB (playback file check) | kept as the server-side check of the stored playback file; learner upload size is `LEARNER_AUDIO_MAX_MB` (50) |
+| `audio.maxBytes` 50 MB (playback file check) | kept as the server-side check of the stored playback file; learner upload size is `LEARNER_AUDIO_MAX_MB` (50) |
 | Ingest audio endpoints write to the device's account | write to the library account; only `serves_library` devices (R11) |
 | `GET /videos/{id}/audio` owner only | anyone for whom `readableVideoWhere` allows the lesson (R2) |
 | `DELETE /videos/{id}` audio only | own lessons of both sources; cancel rule for waiting lessons (R8) |

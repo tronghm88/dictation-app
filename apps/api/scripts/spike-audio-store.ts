@@ -9,16 +9,30 @@
  *   ts-node --transpile-only scripts/spike-audio-store.ts presign <out.json> <ttlSeconds>
  *   ts-node --transpile-only scripts/spike-audio-store.ts head <key>
  *   ts-node --transpile-only scripts/spike-audio-store.ts delete <key>
+ *
+ * Spike T001 (spec 004, research R10): streamed upload, aborted upload and server-side copy.
+ *
+ *   ts-node --transpile-only scripts/spike-audio-store.ts stream <sizeMB>
+ *   ts-node --transpile-only scripts/spike-audio-store.ts abort <sizeMB>
+ *   ts-node --transpile-only scripts/spike-audio-store.ts copy
+ *
+ * The settings may come from apps/api/.env (loaded with dotenv; values are never printed).
  */
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { Readable } from 'node:stream';
 import { writeFileSync } from 'node:fs';
 import {
   DeleteObjectCommand,
   GetObjectCommand,
   HeadObjectCommand,
   PutObjectCommand,
+  CopyObjectCommand,
+  ListMultipartUploadsCommand,
   S3Client,
 } from '@aws-sdk/client-s3';
+import { Upload } from '@aws-sdk/lib-storage';
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+require('dotenv').config({ quiet: true });
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 
 const REQUIRED = [
@@ -64,6 +78,7 @@ function sdkVersions(): Record<string, string> {
   return {
     '@aws-sdk/client-s3': v('@aws-sdk/client-s3'),
     '@aws-sdk/s3-request-presigner': v('@aws-sdk/s3-request-presigner'),
+    '@aws-sdk/lib-storage': v('@aws-sdk/lib-storage'),
   };
 }
 
@@ -106,12 +121,131 @@ async function remove(key: string): Promise<void> {
   console.log(JSON.stringify({ step: 'delete', key, ok: true }));
 }
 
+/** A stream of random bytes, produced in 1 MiB chunks, so the file is never held in memory. */
+function randomStream(sizeMB: number, onChunk?: (sentMB: number) => void): Readable {
+  let sent = 0;
+  return new Readable({
+    read() {
+      if (sent >= sizeMB) return this.push(null);
+      sent += 1;
+      onChunk?.(sent);
+      this.push(randomBytes(1024 * 1024));
+    },
+  });
+}
+
+async function statusOf(s3: S3Client, key: string): Promise<{ found: boolean; bytes?: number }> {
+  try {
+    const r = await s3.send(new HeadObjectCommand({ Bucket: env('AUDIO_STORE_BUCKET'), Key: key }));
+    return { found: true, bytes: r.ContentLength };
+  } catch {
+    return { found: false };
+  }
+}
+
+async function openMultipartUploads(s3: S3Client, key: string): Promise<number | string> {
+  try {
+    const r = await s3.send(
+      new ListMultipartUploadsCommand({ Bucket: env('AUDIO_STORE_BUCKET'), Prefix: key }),
+    );
+    return (r.Uploads ?? []).length;
+  } catch (e) {
+    return `not supported (${(e as Error).name})`;
+  }
+}
+
+async function stream(sizeMB: number): Promise<void> {
+  const s3 = client();
+  const key = `spike/${randomUUID()}.bin`;
+  const rssBefore = process.memoryUsage().rss;
+  let rssMax = rssBefore;
+  const started = Date.now();
+  const upload = new Upload({
+    client: s3,
+    params: { Bucket: env('AUDIO_STORE_BUCKET'), Key: key, Body: randomStream(sizeMB), ContentType: 'application/octet-stream' },
+    partSize: 5 * 1024 * 1024,
+    queueSize: 2,
+  });
+  upload.on('httpUploadProgress', () => {
+    rssMax = Math.max(rssMax, process.memoryUsage().rss);
+  });
+  await upload.done();
+  const seconds = (Date.now() - started) / 1000;
+  const st = await statusOf(s3, key);
+  await s3.send(new DeleteObjectCommand({ Bucket: env('AUDIO_STORE_BUCKET'), Key: key }));
+  const after = await statusOf(s3, key);
+  console.log(
+    JSON.stringify({
+      step: 'stream',
+      sizeMB,
+      ok: st.found && st.bytes === sizeMB * 1024 * 1024,
+      bytes: st.bytes,
+      seconds,
+      rssGrowthMB: Math.round((rssMax - rssBefore) / 1024 / 1024),
+      deletedAfter: !after.found,
+      sdk: sdkVersions(),
+    }),
+  );
+}
+
+async function abort(sizeMB: number): Promise<void> {
+  const s3 = client();
+  const key = `spike/${randomUUID()}.bin`;
+  const stopAt = Math.max(1, Math.floor(sizeMB / 2));
+  const controller = new AbortController();
+  const upload = new Upload({
+    client: s3,
+    params: { Bucket: env('AUDIO_STORE_BUCKET'), Key: key, Body: randomStream(sizeMB, (mb) => { if (mb === stopAt) controller.abort(); }) },
+    partSize: 5 * 1024 * 1024,
+    queueSize: 2,
+    abortController: controller,
+  });
+  let aborted = false;
+  try {
+    await upload.done();
+  } catch (e) {
+    aborted = (e as Error).name === 'AbortError' || controller.signal.aborted;
+  }
+  const st = await statusOf(s3, key);
+  const open = await openMultipartUploads(s3, key);
+  if (st.found) await s3.send(new DeleteObjectCommand({ Bucket: env('AUDIO_STORE_BUCKET'), Key: key }));
+  console.log(
+    JSON.stringify({ step: 'abort', sizeMB, stoppedAtMB: stopAt, aborted, objectLeft: st.found, openMultipartUploads: open }),
+  );
+}
+
+async function copy(): Promise<void> {
+  const s3 = client();
+  const bucket = env('AUDIO_STORE_BUCKET');
+  const from = `spike/${randomUUID()}.m4a`;
+  const to = `spike/${randomUUID()}.m4a`;
+  const body = randomBytes(256 * 1024);
+  await s3.send(new PutObjectCommand({ Bucket: bucket, Key: from, Body: body, ContentType: CONTENT_TYPE }));
+  let error: string | undefined;
+  try {
+    await s3.send(new CopyObjectCommand({ Bucket: bucket, Key: to, CopySource: `${bucket}/${from}` }));
+  } catch (e) {
+    error = (e as Error).name;
+  }
+  const a = await statusOf(s3, from);
+  const b = await statusOf(s3, to);
+  for (const k of [from, to]) {
+    await s3.send(new DeleteObjectCommand({ Bucket: bucket, Key: k })).catch(() => undefined);
+  }
+  console.log(
+    JSON.stringify({ step: 'copy', ok: !error && b.found && b.bytes === body.length, error, sourceKept: a.found, copyBytes: b.bytes }),
+  );
+}
+
 async function main(): Promise<void> {
   const [cmd, arg, ttl] = process.argv.slice(2);
   if (cmd === 'presign' && arg) return presign(arg, Number(ttl ?? '20'));
   if (cmd === 'head' && arg) return head(arg);
   if (cmd === 'delete' && arg) return remove(arg);
-  console.error('usage: presign <out.json> <ttlSeconds> | head <key> | delete <key>');
+  if (cmd === 'stream') return stream(Number(arg ?? '50'));
+  if (cmd === 'abort') return abort(Number(arg ?? '20'));
+  if (cmd === 'copy') return copy();
+  console.error('usage: presign <out.json> <ttlSeconds> | head <key> | delete <key> | stream <MB> | abort <MB> | copy');
   process.exit(2);
 }
 
