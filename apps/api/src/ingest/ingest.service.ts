@@ -260,7 +260,7 @@ export class IngestService {
     }
     // transcribe_audio (spec 002 US5): the playback file must be in the store before the lesson is stored
     let playback: PlaybackFile | undefined;
-    const audioVideoId = invalid ? null : await this.audioJobVideoId(jobId);
+    const audioVideoId = invalid ? null : await this.audioJobVideoId(device, jobId);
     if (audioVideoId) {
       const checked = await this.checkPlayback(data!, audioVideoId);
       if (checked instanceof ProblemException) invalid = checked;
@@ -357,11 +357,19 @@ export class IngestService {
     if (ended && ended.type === 'transcribe_audio' && ended.status === 'failed') await this.deleteOriginal(ended);
   }
 
-  /** The lesson id of a `transcribe_audio` job, else null (the device check follows in `lockJob`). */
-  private async audioJobVideoId(jobId: string): Promise<string | null> {
+  /**
+   * The lesson id of a `transcribe_audio` job that `device` holds and that is processing, else
+   * null. Checked before any store call (security review L3): a device that does not hold the
+   * job causes no store call; `lockJob` then answers 404 / 409, and a repeated result of a done
+   * job is a no-op there.
+   */
+  private async audioJobVideoId(device: ClaimingDevice, jobId: string): Promise<string | null> {
     if (!UUID.test(jobId)) return null;
-    const job = await this.prisma.job.findUnique({ where: { id: jobId }, select: { type: true, refId: true } });
-    return job?.type === 'transcribe_audio' ? job.refId : null;
+    const job = await this.prisma.job.findFirst({
+      where: { id: jobId, deviceId: device.id, status: 'processing', type: 'transcribe_audio' },
+      select: { refId: true },
+    });
+    return job?.refId ?? null;
   }
 
   /**
