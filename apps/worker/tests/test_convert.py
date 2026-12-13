@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import json
+import logging
 import subprocess
 from pathlib import Path
 
 import pytest
 
-from worker.pipeline.convert import FfmpegConverter
+from worker.pipeline.convert import FfmpegConverter, scrub_paths
 from worker.pipeline.errors import PipelineError
 
 
@@ -142,3 +143,48 @@ def test_no_output_file_is_an_error(source, tmp_path):
 
     with pytest.raises(PipelineError):
         FfmpegConverter(runner=silent).to_asr_wav(source, tmp_path)
+
+
+def test_error_text_has_no_local_paths(source, tmp_path, caplog):
+    """Security review L2: the reason is sent to the api and shown to the learner as `lastError`;
+    it must not show the work folder or the operator's user name. The full text stays in the
+    local log."""
+    work = tmp_path / "Users" / "operator" / "dictation-job-abc"
+    work.mkdir(parents=True)
+    src = str(source.resolve())
+    stderr = f"Input #0, mp3, from '{src}':\n{src}: Invalid data found when processing input\n"
+    tools = FakeTools(fail=(1, stderr))
+    with (
+        caplog.at_level(logging.DEBUG, logger="worker.pipeline.convert"),
+        pytest.raises(PipelineError) as err,
+    ):
+        FfmpegConverter(runner=tools).to_playback_m4a(source, work)
+    reason = str(err.value)
+    assert reason == "ffmpeg (playback m4a) failed: <file>: Invalid data found when processing input"
+    assert str(tmp_path) not in reason and "operator" not in reason
+    assert src in caplog.text  # the full stderr is only in the local log
+
+    out = str((work / "playback.m4a").resolve())
+    tools = FakeTools(fail=(1, f"{out}: Permission denied\n"))
+    with pytest.raises(PipelineError) as err:
+        FfmpegConverter(runner=tools).to_playback_m4a(source, work)
+    assert str(err.value) == "ffmpeg (playback m4a) failed: <file>: Permission denied"
+
+
+def test_scrub_paths_replaces_any_absolute_path():
+    text = "Error opening /Users/alice/Library/x/asr.wav for audio/mp4 at 1/2"
+    assert scrub_paths(text) == "Error opening <file> for audio/mp4 at 1/2"
+    folder = "/Users/alice/My Music"
+    args = ["ffprobe", "-i", f"{folder}/a b.mp3"]
+    text = f"{folder}/a b.mp3: bad; {folder}/other: x"
+    assert scrub_paths(text, args) == "<file>: bad; <file>/other: x"
+
+
+def test_missing_tool_names_only_the_program(source, tmp_path):
+    def missing(args, timeout):
+        raise FileNotFoundError(args[0])
+
+    with pytest.raises(PipelineError) as err:
+        FfmpegConverter("/Users/alice/bin/ffmpeg", runner=missing).to_asr_wav(source, tmp_path)
+    assert "alice" not in str(err.value)
+    assert "(ffmpeg)" in str(err.value)
