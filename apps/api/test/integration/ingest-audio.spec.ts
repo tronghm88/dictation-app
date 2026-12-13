@@ -1,0 +1,365 @@
+import type { INestApplication } from '@nestjs/common';
+import request from 'supertest';
+import { uuidv7 } from 'uuidv7';
+import { SERVER_DEFAULTS } from '../../src/common/config/config';
+import { FakeAudioStore } from './fake-audio-store';
+import { sampleResult } from './sample-result';
+import {
+  createDeviceToken,
+  createTestApp,
+  createUser,
+  disconnectTestPrisma,
+  libraryAccountIdForTest,
+  loginAs,
+  testPrisma,
+  truncateAll,
+} from './setup';
+
+/**
+ * Spec 002 T021–T023 with the spec 004 changes (research R11, R14): folder import endpoints
+ * write to the library account and need a `serves_library` device.
+ */
+const SHA = 'a'.repeat(64);
+const SHA2 = 'b'.repeat(64);
+const MAX_BYTES = SERVER_DEFAULTS.audio.maxBytes;
+
+describe('ingest audio lessons (spec 002 US1, folder import into the library)', () => {
+  const store = new FakeAudioStore();
+  let app: INestApplication;
+  let appNoStore: INestApplication;
+  const prisma = testPrisma();
+
+  beforeAll(async () => {
+    app = await createTestApp({ LIBRARY_MAX_DURATION_MIN: '90' }, { audioStore: store });
+    appNoStore = await createTestApp();
+  });
+  afterAll(async () => {
+    await app.close();
+    await appNoStore.close();
+    await disconnectTestPrisma();
+  });
+  beforeEach(async () => {
+    await truncateAll();
+    store.reset();
+  });
+
+  const call = (method: 'post' | 'put', path: string, token: string, body: unknown, on = app) =>
+    request(on.getHttpServer())
+      [method](`/api/ingest/audio-lessons${path}`)
+      .set('Authorization', `Bearer ${token}`)
+      .set('X-Ingest-Contract', '1')
+      .send(body as object);
+  const lookup = (token: string, sha256: string[], on = app) => call('post', '/lookup', token, { sha256 }, on);
+  const uploadUrl = (token: string, body: Record<string, unknown> = {}) =>
+    call('post', '/upload-url', token, { sha256: SHA, sizeBytes: 1000, contentType: 'audio/mp4', ...body });
+  const put = (token: string, sha256: string, body: Record<string, unknown>) => call('put', `/${sha256}`, token, body);
+
+  async function libraryDevice(servesLibrary = true) {
+    const owner = await createUser(`operator${uuidv7()}@example.com`);
+    const d = await createDeviceToken(owner.id);
+    await prisma.device.update({ where: { id: d.deviceId }, data: { servesLibrary } });
+    return { ownerId: owner.id, ...d };
+  }
+
+  /** Gets an upload key and "uploads" `bytes` to it in the fake store. */
+  async function uploaded(token: string, bytes = 1000, sha256 = SHA): Promise<string> {
+    const res = await uploadUrl(token, { sha256, sizeBytes: bytes });
+    expect(res.status).toBe(200);
+    store.put(res.body.key as string, bytes);
+    return res.body.key as string;
+  }
+
+  const lessonBody = (audioKey: string, overrides: Record<string, unknown> = {}) => ({
+    title: 'Episode 12 - Daily Routines',
+    sourceName: 'Episode 12 - Daily Routines.mp3',
+    audioKey,
+    result: sampleResult({ title: null }),
+    ...overrides,
+  });
+
+  describe('POST /lookup (T021)', () => {
+    it('lists the library fingerprints only, with server config and the library length limit', async () => {
+      const d = await libraryDevice();
+      const libraryId = await libraryAccountIdForTest();
+      const lib = uuidv7();
+      await prisma.video.create({
+        data: {
+          id: lib,
+          userId: libraryId,
+          source: 'audio',
+          origin: 'folder_import',
+          status: 'ready',
+          title: 'Episode 1',
+          audioSha256: SHA,
+          audioKey: `audio/${uuidv7()}.m4a`,
+        },
+      });
+      // a learner's own lesson with the same content is not listed
+      await prisma.video.create({
+        data: {
+          id: uuidv7(),
+          userId: d.ownerId,
+          source: 'audio',
+          status: 'ready',
+          audioSha256: SHA2,
+          audioKey: `audio/${uuidv7()}.m4a`,
+        },
+      });
+
+      const res = await lookup(d.token, [SHA, SHA2]);
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({
+        imported: [{ sha256: SHA, videoId: lib, title: 'Episode 1' }],
+        config: {
+          segmentation: SERVER_DEFAULTS.segmentation,
+          asr: SERVER_DEFAULTS.asr,
+          audio: { maxBytes: MAX_BYTES },
+        },
+        limits: { maxDurationS: 90 * 60 },
+      });
+    });
+
+    it('refuses a device without serves_library (403), a revoked device (401) and a missing store (503)', async () => {
+      const plain = await libraryDevice(false);
+      const res = await lookup(plain.token, [SHA]);
+      expect(res.status).toBe(403);
+      expect(res.body.code).toBe('not_library_device');
+
+      const revoked = await libraryDevice();
+      await prisma.device.update({ where: { id: revoked.deviceId }, data: { revokedAt: new Date() } });
+      expect((await lookup(revoked.token, [SHA])).status).toBe(401);
+
+      const d = await libraryDevice();
+      const noStore = await lookup(d.token, [SHA], appNoStore);
+      expect(noStore.status).toBe(503);
+      expect(noStore.body.code).toBe('audio_store_not_configured');
+    });
+
+    it('validates the body (422)', async () => {
+      const d = await libraryDevice();
+      expect((await lookup(d.token, ['nope'])).status).toBe(422);
+      expect((await call('post', '/lookup', d.token, { sha256: [SHA], more: 1 })).status).toBe(422);
+    });
+  });
+
+  describe('POST /upload-url (T022)', () => {
+    it('returns a presigned PUT for a new opaque key, never derived from the hash', async () => {
+      const d = await libraryDevice();
+      const res = await uploadUrl(d.token, { sizeBytes: 2345678 });
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({
+        url: expect.stringMatching(/^https:\/\/fake-audio-store\.test\/put\//),
+        method: 'PUT',
+        headers: { 'Content-Type': 'audio/mp4' },
+        key: expect.stringMatching(/^audio\/[0-9a-f-]{36}\.m4a$/),
+        expiresAt: expect.any(String),
+      });
+      expect(res.body.key).not.toContain(SHA);
+      const presign = store.calls.find((c) => c.method === 'presignPut');
+      expect(presign).toMatchObject({ key: res.body.key, ttlS: SERVER_DEFAULTS.audio.uploadUrlTtlS });
+      // no row is written yet
+      expect(await prisma.video.count()).toBe(0);
+    });
+
+    it('refuses a file over audio.maxBytes and a wrong content type (422)', async () => {
+      const d = await libraryDevice();
+      const big = await uploadUrl(d.token, { sizeBytes: MAX_BYTES + 1 });
+      expect(big.status).toBe(422);
+      expect(big.body.code).toBe('audio_too_large');
+      expect((await uploadUrl(d.token, { contentType: 'audio/mpeg' })).status).toBe(422);
+      expect(store.calls).toHaveLength(0);
+    });
+
+    it('answers 409 already_imported with the library lesson id', async () => {
+      const d = await libraryDevice();
+      const key = await uploaded(d.token);
+      const created = await put(d.token, SHA, lessonBody(key));
+      expect(created.status).toBe(201);
+      const again = await uploadUrl(d.token);
+      expect(again.status).toBe(409);
+      expect(again.body).toMatchObject({ code: 'already_imported', videoId: created.body.videoId });
+    });
+
+    it('refuses a device without serves_library', async () => {
+      const d = await libraryDevice(false);
+      expect((await uploadUrl(d.token)).status).toBe(403);
+    });
+  });
+
+  describe('PUT /{sha256} (T023)', () => {
+    it('stores a ready library lesson: folder_import, audio, title, content, no quota; bad vocab dropped', async () => {
+      const d = await libraryDevice();
+      const libraryId = await libraryAccountIdForTest();
+      const key = await uploaded(d.token, 4321);
+      const result = sampleResult({
+        title: null,
+        vocabItems: [
+          ...sampleResult().vocabItems,
+          // does not match the words of its sentence: dropped by the re-check
+          {
+            segmentIdx: 1,
+            type: 'word',
+            text: 'evening',
+            lemma: 'evening',
+            wordFrom: 0,
+            wordTo: 0,
+            pos: 'NOUN',
+            meaningEn: 'late day',
+            meaningVi: 'buổi tối',
+            cefr: 'A1',
+          },
+        ],
+      });
+      const res = await put(d.token, SHA, lessonBody(key, { title: ' Episode\u0007 12 ', result }));
+      expect(res.status).toBe(201);
+      expect(res.body).toEqual({ videoId: expect.any(String), created: true });
+
+      const video = await prisma.video.findUniqueOrThrow({ where: { id: res.body.videoId } });
+      expect(video).toMatchObject({
+        userId: libraryId,
+        origin: 'folder_import',
+        source: 'audio',
+        status: 'ready',
+        title: 'Episode 12',
+        sourceName: 'Episode 12 - Daily Routines.mp3',
+        audioSha256: SHA,
+        audioKey: key,
+        audioBytes: BigInt(4321),
+        durationS: 3.5,
+        pipelineVersion: '1.0.0',
+        youtubeId: null,
+      });
+      expect(await prisma.segment.count({ where: { videoId: video.id } })).toBe(2);
+      expect(await prisma.videoWords.count({ where: { videoId: video.id } })).toBe(1);
+      expect(await prisma.vocabItem.count({ where: { segment: { videoId: video.id } } })).toBe(1);
+      expect(await prisma.job.count()).toBe(0);
+      expect(await prisma.lessonQuotaUse.count()).toBe(0);
+      expect(await prisma.video.count({ where: { userId: d.ownerId } })).toBe(0);
+    });
+
+    it('a repeated PUT answers 200 created:false and changes nothing (edits and attempts survive)', async () => {
+      const d = await libraryDevice();
+      const key = await uploaded(d.token);
+      const first = await put(d.token, SHA, lessonBody(key));
+      expect(first.status).toBe(201);
+      const videoId = first.body.videoId as string;
+      const segment = await prisma.segment.findFirstOrThrow({ where: { videoId, idx: 0 } });
+      await prisma.segment.update({ where: { id: segment.id }, data: { editedText: 'Hello there world' } });
+      const learner = await createUser('learner@example.com');
+      const session = await prisma.practiceSession.create({ data: { id: uuidv7(), userId: learner.id, videoId } });
+      await prisma.segmentAttempt.create({ data: { id: uuidv7(), sessionId: session.id, segmentId: segment.id } });
+
+      const again = await put(
+        d.token,
+        SHA,
+        lessonBody(key, { title: 'Another title', result: sampleResult({ segments: [sampleResult().segments[0]] }) }),
+      );
+      expect(again.status).toBe(200);
+      expect(again.body).toEqual({ videoId, created: false });
+      expect((await prisma.video.findUniqueOrThrow({ where: { id: videoId } })).title).toBe('Episode 12 - Daily Routines');
+      expect(await prisma.segment.count({ where: { videoId } })).toBe(2);
+      expect((await prisma.segment.findUniqueOrThrow({ where: { id: segment.id } })).editedText).toBe('Hello there world');
+      expect(await prisma.segmentAttempt.count()).toBe(1);
+      // the key belongs to the stored lesson: it is not deleted
+      expect(store.objects.has(key)).toBe(true);
+    });
+
+    it('a PUT of known content with a fresh upload keeps the lesson and removes the unused object', async () => {
+      const d = await libraryDevice();
+      const key = await uploaded(d.token);
+      const first = await put(d.token, SHA, lessonBody(key));
+      const spare = `audio/${uuidv7()}.m4a`;
+      store.put(spare, 1000);
+      const again = await put(d.token, SHA, lessonBody(spare));
+      expect(again.body).toEqual({ videoId: first.body.videoId, created: false });
+      expect(store.objects.has(spare)).toBe(false);
+      expect(store.objects.has(key)).toBe(true);
+    });
+
+    it('two parallel PUTs of the same content store one row', async () => {
+      const d = await libraryDevice();
+      const k1 = await uploaded(d.token);
+      const k2 = `audio/${uuidv7()}.m4a`;
+      store.put(k2, 1000);
+      const [a, b] = await Promise.all([put(d.token, SHA, lessonBody(k1)), put(d.token, SHA, lessonBody(k2))]);
+      expect([a.status, b.status].sort()).toEqual([200, 201]);
+      expect(a.body.videoId).toBe(b.body.videoId);
+      expect(await prisma.video.count({ where: { audioSha256: SHA } })).toBe(1);
+    });
+
+    it('object missing → 422 audio_not_uploaded; key of another lesson → 422; nothing stored', async () => {
+      const d = await libraryDevice();
+      const missing = await put(d.token, SHA, lessonBody(`audio/${uuidv7()}.m4a`));
+      expect(missing.status).toBe(422);
+      expect(missing.body.code).toBe('audio_not_uploaded');
+
+      // a key already used by another lesson (here a learner's) cannot be taken over
+      const learner = await createUser('learner@example.com');
+      const learnerKey = `audio/${uuidv7()}.m4a`;
+      store.put(learnerKey, 1000);
+      await prisma.video.create({
+        data: { id: uuidv7(), userId: learner.id, source: 'audio', status: 'ready', audioSha256: SHA2, audioKey: learnerKey },
+      });
+      const taken = await put(d.token, SHA, lessonBody(learnerKey));
+      expect(taken.status).toBe(422);
+      expect(taken.body.code).toBe('audio_not_uploaded');
+      expect(store.objects.has(learnerKey)).toBe(true);
+      expect(await prisma.video.count({ where: { audioSha256: SHA } })).toBe(0);
+    });
+
+    it('object too large → 422 audio_too_large and the object is deleted', async () => {
+      const d = await libraryDevice();
+      const key = `audio/${uuidv7()}.m4a`;
+      store.put(key, MAX_BYTES + 1);
+      const res = await put(d.token, SHA, lessonBody(key));
+      expect(res.status).toBe(422);
+      expect(res.body.code).toBe('audio_too_large');
+      expect(store.objects.has(key)).toBe(false);
+      expect(await prisma.video.count()).toBe(0);
+    });
+
+    it('durationS over LIBRARY_MAX_DURATION_MIN → 422 audio_too_long', async () => {
+      const d = await libraryDevice();
+      const key = await uploaded(d.token);
+      const long = sampleResult({ durationS: 90 * 60 + 1 });
+      const res = await put(d.token, SHA, lessonBody(key, { result: long }));
+      expect(res.status).toBe(422);
+      expect(res.body.code).toBe('audio_too_long');
+      expect(await prisma.video.count()).toBe(0);
+    });
+
+    it('invalid body or result → 422; a bad sha256 in the path → 422', async () => {
+      const d = await libraryDevice();
+      const key = await uploaded(d.token);
+      const badResult = sampleResult({ segments: [{ ...sampleResult().segments[0], end: 99 }] });
+      expect((await put(d.token, SHA, lessonBody(key, { result: badResult }))).status).toBe(422);
+      expect((await put(d.token, SHA, lessonBody(key, { title: '\u0007\u0008' }))).status).toBe(422);
+      expect((await put(d.token, SHA, { ...lessonBody(key), extra: 1 })).status).toBe(422);
+      expect((await put(d.token, 'A'.repeat(64), lessonBody(key))).status).toBe(422);
+      expect(await prisma.video.count()).toBe(0);
+    });
+
+    it('store down → 502 audio_store_unavailable', async () => {
+      const d = await libraryDevice();
+      const key = await uploaded(d.token);
+      store.fail('head');
+      const res = await put(d.token, SHA, lessonBody(key));
+      expect(res.status).toBe(502);
+      expect(res.body.code).toBe('audio_store_unavailable');
+      expect(await prisma.video.count()).toBe(0);
+    });
+
+    it('refuses a device without serves_library (403) before anything else', async () => {
+      const d = await libraryDevice(false);
+      const res = await put(d.token, SHA, lessonBody(`audio/${uuidv7()}.m4a`));
+      expect(res.status).toBe(403);
+      expect(res.body.code).toBe('not_library_device');
+      expect(store.calls).toHaveLength(0);
+    });
+
+    it('a learner token cannot call the ingest routes', async () => {
+      const { accessToken } = await loginAs(app, 'learner@example.com');
+      expect((await lookup(accessToken, [SHA])).status).toBe(401);
+    });
+  });
+});
