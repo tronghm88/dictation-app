@@ -34,6 +34,18 @@ export interface StoredObject {
   contentType: string | null;
 }
 
+/** One object of a `list` page. */
+export interface ListedObject {
+  key: string;
+  lastModified: Date;
+}
+
+export interface ListPage {
+  objects: ListedObject[];
+  /** Pass to the next `list` call; absent on the last page. */
+  next?: string;
+}
+
 export interface AudioStore {
   /** Upload link for one object. `sizeBytes` is checked by the caller before and by `head` after. */
   presignPut(key: string, contentType: string, sizeBytes: number, ttlS: number): Promise<PresignedPut>;
@@ -47,6 +59,8 @@ export interface AudioStore {
   uploadStream(key: string, body: Readable, contentType: string): Promise<{ bytes: number }>;
   /** Server-side copy (approved suggestion copies its audio, 004 research R4). */
   copy(fromKey: string, toKey: string): Promise<void>;
+  /** One page (up to 1 000 objects) of the keys under `prefix` (orphan sweep). */
+  list(prefix: string, next?: string): Promise<ListPage>;
 }
 
 /** The store cannot be reached (network error, timeout, 5xx). Maps to `502 audio_store_unavailable`. */

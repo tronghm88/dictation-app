@@ -27,6 +27,43 @@ describe('loadConfig', () => {
     expect(loadConfig(base).defaults.audio).not.toHaveProperty('maxDurationS');
   });
 
+  describe('audio orphan sweep (security review follow-up)', () => {
+    it('runs every 60 min with a 24 h grace, 100 deletes per run, not a dry run', () => {
+      expect(loadConfig(base).audioSweep).toEqual({ intervalMin: 60, graceH: 24, maxDeletes: 100, dryRun: false });
+    });
+
+    it('reads the variables; 0 turns the sweep off', () => {
+      const c = loadConfig({
+        ...base,
+        AUDIO_SWEEP_INTERVAL_MIN: '0',
+        AUDIO_SWEEP_GRACE_H: '48',
+        AUDIO_SWEEP_MAX_DELETES: '10',
+        AUDIO_SWEEP_DRY_RUN: 'true',
+      });
+      expect(c.audioSweep).toEqual({ intervalMin: 0, graceH: 48, maxDeletes: 10, dryRun: true });
+    });
+
+    it('refuses a grace below 1 h, a limit outside 1-1000 and a bad switch, naming only the variables', () => {
+      for (const [name, value] of [
+        ['AUDIO_SWEEP_GRACE_H', '0'],
+        ['AUDIO_SWEEP_MAX_DELETES', '0'],
+        ['AUDIO_SWEEP_MAX_DELETES', '1001'],
+        ['AUDIO_SWEEP_INTERVAL_MIN', '-1'],
+        ['AUDIO_SWEEP_DRY_RUN', 'maybe'],
+      ] as const) {
+        let error: unknown;
+        try {
+          loadConfig({ ...base, [name]: value });
+        } catch (err) {
+          error = err;
+        }
+        expect(error).toBeInstanceOf(ConfigError);
+        expect((error as ConfigError).invalid.join(' ')).toContain(name);
+        expect((error as ConfigError).message).not.toContain(`=${value}`);
+      }
+    });
+  });
+
   describe('master library and limits (spec 004 research R15, T004)', () => {
     it('applies every default, with the library switched off', () => {
       const c = loadConfig(base);

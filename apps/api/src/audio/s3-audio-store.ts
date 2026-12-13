@@ -12,6 +12,7 @@ import {
   DeleteObjectCommand,
   GetObjectCommand,
   HeadObjectCommand,
+  ListObjectsV2Command,
   PutObjectCommand,
   S3Client,
 } from '@aws-sdk/client-s3';
@@ -21,6 +22,7 @@ import type { ConfiguredAudioConfig } from './audio.config';
 import {
   type AudioStore,
   AudioStoreFull,
+  type ListPage,
   AudioStoreUnavailable,
   type PresignedGet,
   type PresignedPut,
@@ -160,6 +162,20 @@ export class S3AudioStore implements AudioStore {
       );
     } catch (err) {
       throw mapStoreError(err, 'copy');
+    }
+  }
+
+  async list(prefix: string, next?: string): Promise<ListPage> {
+    try {
+      const r = await this.client.send(
+        new ListObjectsV2Command({ Bucket: this.bucket, Prefix: prefix, ContinuationToken: next, MaxKeys: 1000 }),
+      );
+      const objects = (r.Contents ?? [])
+        .filter((o): o is typeof o & { Key: string; LastModified: Date } => !!o.Key && o.LastModified instanceof Date)
+        .map((o) => ({ key: o.Key, lastModified: o.LastModified }));
+      return r.IsTruncated && r.NextContinuationToken ? { objects, next: r.NextContinuationToken } : { objects };
+    } catch (err) {
+      throw mapStoreError(err, 'list');
     }
   }
 

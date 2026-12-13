@@ -33,6 +33,9 @@ export class NotConfiguredAudioStore implements AudioStore {
   copy(): Promise<never> {
     return Promise.reject(notConfigured());
   }
+  list(): Promise<never> {
+    return Promise.reject(notConfigured());
+  }
 }
 
 /** The private audio store (spec 002 research R3). Modules that need it import AudioModule. */
