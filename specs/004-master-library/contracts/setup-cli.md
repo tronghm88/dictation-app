@@ -14,8 +14,9 @@ row (actor `cli`).
 
 Needs `DATABASE_URL`. Read-only. Prints for library lessons with an admin-confirmed level:
 `checked N, exact X%, within one level Y%` (SC-011), and for lessons with ≥ 2 estimates of the
-same prompt and model: `repeat agreement Z% (M lessons)` (SC-012). Counts only; no titles or
-text. Exit 0.
+same prompt and model: `repeat agreement Z% (M lessons)` (SC-012), and for the check set
+(lessons with a confirmed level): `valid estimate V% (K of N lessons, goal ≥ 95%)` (SC-013;
+a stored estimate is a valid one). Counts only; no titles or text. Exit 0.
 
 ## `seed:user` (changed)
 
@@ -26,7 +27,9 @@ Refuses the library account's email (`library@system.invalid`) with exit 1.
 Adds lessons to the **library** (needs a `serves_library` device, else it stops before the
 first file with the message in `ingest-api-delta.md`). Length limit from the api
 (`LIBRARY_MAX_DURATION_MIN`, sent in the lookup answer). Prints the estimated level per file
-when made: `file 4 of 25: Episode 12 — done (level B1, estimate)`.
+when made, at the end of the progress line:
+`[4/25] <name> … imported (3m12s, 142 sentences, level B1, estimate)`. Without an estimate the
+line has no level part: `[4/25] <name> … imported (3m12s, 142 sentences)`.
 
 ## `worker run-once` (changed)
 

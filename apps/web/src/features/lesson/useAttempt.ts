@@ -90,6 +90,11 @@ export interface UseAttemptOptions {
   onLessonCompleted?(): void;
   /** The sentence score changed (local score, then the api's; null on redo). */
   onScoreChange?(segmentId: string, score: number | null): void;
+  /**
+   * An attempt call got 404 `video_not_found`: the lesson was removed or library access was
+   * turned off (spec 004 US5). Saving stops; the page leaves the lesson.
+   */
+  onNotFound?(): void;
 }
 
 export interface UseAttemptResult extends AttemptView {
@@ -136,6 +141,8 @@ class AttemptStore {
   private closed = false;
   private pendingOutcome: Outcome | null = null;
   private openedAt = Date.now();
+  /** The api answered 404: the lesson is gone, nothing is saved or retried any more. */
+  private removed = false;
 
   constructor(
     public deps: Deps,
@@ -195,8 +202,22 @@ class AttemptStore {
     if (this.view.loading) void this.ensureAttempt();
   }
 
+  /** True (and the page is told once) when `err` is a 404: the lesson is gone. */
+  private goneOn(err: unknown): boolean {
+    if (!(isApiError(err) && err.status === 404)) return false;
+    this.closed = true;
+    this.clearTimer();
+    this.pendingOutcome = null;
+    if (!this.removed) {
+      this.removed = true;
+      this.deps.onNotFound?.();
+    }
+    return true;
+  }
+
   private ensureAttempt(): Promise<string | null> {
     if (this.attemptId) return Promise.resolve(this.attemptId);
+    if (this.removed) return Promise.resolve(null);
     this.creating ??= (async () => {
       try {
         const { api, segment, ensureSession, resetSession } = this.deps;
@@ -218,8 +239,9 @@ class AttemptStore {
         this.attemptId = body.id;
         this.merge(body);
         return body.id;
-      } catch {
-        this.set({ loading: false, saveError: SAVE_PROGRESS_ERROR });
+      } catch (err) {
+        if (this.goneOn(err)) this.set({ loading: false });
+        else this.set({ loading: false, saveError: SAVE_PROGRESS_ERROR });
         return null;
       } finally {
         this.creating = null;
@@ -325,6 +347,7 @@ class AttemptStore {
         this.closed = true;
         return;
       }
+      if (this.goneOn(err)) return;
       this.dirty = true;
       this.set({ saveError: SAVE_PROGRESS_ERROR });
       if (!keepalive) this.schedule();
@@ -341,6 +364,7 @@ class AttemptStore {
     this.clearTimer();
     this.pendingOutcome = null;
     const id = await this.ensureAttempt();
+    if (this.removed) return;
     if (!id) {
       this.pendingOutcome = outcome;
       this.set({ saveError: SAVE_RESULT_ERROR });
@@ -354,7 +378,8 @@ class AttemptStore {
       this.setScore(result.score ?? this.view.score);
       this.set({ saveError: null, savedOutcome: outcome });
       if (result.lessonCompleted) this.deps.onLessonCompleted?.();
-    } catch {
+    } catch (err) {
+      if (this.goneOn(err)) return;
       this.pendingOutcome = outcome;
       this.set({ saveError: SAVE_RESULT_ERROR });
     }
@@ -461,7 +486,7 @@ class AttemptStore {
   }
 
   redo() {
-    if (!isDone(this.view.status)) return;
+    if (!isDone(this.view.status) || this.removed) return;
     this.clearTimer();
     this.attemptId = null;
     this.creating = null;
@@ -492,6 +517,7 @@ class AttemptStore {
   }
 
   retrySave() {
+    if (this.removed) return;
     if (this.pendingOutcome) {
       void this.finish(this.pendingOutcome);
       return;

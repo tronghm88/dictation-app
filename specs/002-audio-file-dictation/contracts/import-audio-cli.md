@@ -35,11 +35,12 @@ printed or logged.
 | Code | Meaning |
 |---|---|
 | `0` | Finished; no file failed (skipped files are fine) |
-| `1` | Not registered, device token rejected, or the api cannot be reached at start |
+| `1` | Not registered, device token rejected, the device is not a library device (`403 not_library_device`, spec 004), or the api cannot be reached at start |
 | `2` | Invalid or missing settings |
 | `3` | Folder missing, not readable, or has no supported audio file (FR-010); nothing changed |
 | `4` | Finished, but at least one file failed |
 | `5` | Another worker run is active (run lock held); nothing changed |
+| `130` | Stopped with Ctrl-C, after the current work folder is deleted; files finished before are kept |
 
 ## Behaviour
 
@@ -54,4 +55,11 @@ printed or logged.
 - The original files are only read (FR-024c).
 - A second run finishes the files that have no lesson yet (FR-009): "already imported" is asked
   from the api.
-- Ctrl-C stops after cleaning the current work folder; files finished before are kept.
+- Ctrl-C stops after cleaning the current work folder; files finished before are kept (exit
+  130).
+- A device that is not a library device (spec 004: the api answers `403 not_library_device`)
+  stops with exit 1 and prints this line to stderr. At the start (lookup) this happens before
+  the first file, and nothing is changed.
+  ```text
+  This worker is not allowed to add to the library. Ask the operator to run device:library.
+  ```

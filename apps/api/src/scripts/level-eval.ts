@@ -1,12 +1,14 @@
 /**
- * Quality check of the AI level estimate (spec 004 SC-011, SC-012; contracts/setup-cli.md).
+ * Quality check of the AI level estimate (spec 004 SC-011 to SC-013; contracts/setup-cli.md).
  *
  *   npm run level:eval -w apps/api
  *
  * Needs DATABASE_URL only. Read-only. For library lessons with an admin-confirmed level it
  * compares the latest estimate with the confirmed level (exact and within-one rates); for
  * lessons with at least 2 estimates of the same prompt version and model it checks whether the
- * last two agree. Prints counts and rates only: no titles, no text, no ids.
+ * last two agree. The valid-estimate rate is the share of the check set (lessons with a
+ * confirmed level) that has a stored estimate: only valid estimates are stored, an invalid one
+ * is "no estimate" (research R12). Prints counts and rates only: no titles, no text, no ids.
  */
 import { type Cefr, PrismaClient } from '@prisma/client';
 
@@ -26,7 +28,9 @@ export interface EvalLesson {
 }
 
 export interface LevelEvalReport {
-  /** Lessons with a confirmed level and at least one estimate. */
+  /** The check set: lessons with a confirmed level (SC-011). */
+  checkSet: number;
+  /** Lessons of the check set with a stored (valid) estimate. */
   checked: number;
   exact: number;
   withinOne: number;
@@ -37,10 +41,21 @@ export interface LevelEvalReport {
 
 const byTime = (a: EvalEstimate, b: EvalEstimate): number => a.createdAt.getTime() - b.createdAt.getTime();
 
-/** The maths of SC-011 and SC-012 (pure, unit-tested). */
+/** Goal of SC-013: share of the check set with a valid estimate. */
+export const VALID_ESTIMATE_GOAL_PERCENT = 95;
+
+/** The maths of SC-011 to SC-013 (pure, unit-tested). */
 export function evaluateLevels(lessons: readonly EvalLesson[]): LevelEvalReport {
-  const report: LevelEvalReport = { checked: 0, exact: 0, withinOne: 0, repeatLessons: 0, repeatAgree: 0 };
+  const report: LevelEvalReport = {
+    checkSet: 0,
+    checked: 0,
+    exact: 0,
+    withinOne: 0,
+    repeatLessons: 0,
+    repeatAgree: 0,
+  };
   for (const lesson of lessons) {
+    if (lesson.confirmed) report.checkSet += 1;
     const sorted = [...lesson.estimates].sort(byTime);
     const latest = sorted[sorted.length - 1];
     if (!latest) continue;
@@ -67,6 +82,7 @@ export function formatReport(r: LevelEvalReport): string[] {
   return [
     `checked ${r.checked}, exact ${percent(r.exact, r.checked)}, within one level ${percent(r.withinOne, r.checked)}`,
     `repeat agreement ${percent(r.repeatAgree, r.repeatLessons)} (${r.repeatLessons} lessons)`,
+    `valid estimate ${percent(r.checked, r.checkSet)} (${r.checked} of ${r.checkSet} lessons, goal ≥ ${VALID_ESTIMATE_GOAL_PERCENT}%)`,
   ];
 }
 

@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router';
 import { isApiError } from '../../api';
@@ -150,7 +150,11 @@ function LessonView({ data, onRestart }: { data: LessonData; onRestart(): Promis
   const playerText = PLAYER_TEXT[data.source];
   const navigate = useNavigate();
   // The lesson was removed while open (spec 004 US5 scenario 3): back to the list with a note.
+  // Session, progress and attempt calls can all get the 404: leave only once.
+  const removedRef = useRef(false);
   const onRemoved = useCallback(() => {
+    if (removedRef.current) return;
+    removedRef.current = true;
     player.controller?.stop();
     const state: ListNotice = { notice: LESSON_REMOVED };
     void navigate('/videos', { replace: true, state });
@@ -339,6 +343,7 @@ function LessonView({ data, onRestart }: { data: LessonData; onRestart(): Promis
             onStatusChange={onStatusChange}
             onLessonCompleted={() => setLessonDone(true)}
             onScoreChange={onScoreChange}
+            onRemoved={onRemoved}
             onGo={go}
             onCorrectNext={correctNext}
             autoPlay={autoPlayIdx === currentIdx}
