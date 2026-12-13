@@ -99,7 +99,20 @@ describe('VideoListPage (US1, FR-010..FR-012)', () => {
     renderApp('/videos', fetch);
 
     await screen.findByText('Queued talk');
-    expect(itemFor('Queued talk')).toHaveTextContent('Network timeout');
+    expect(itemFor('Queued talk')).toHaveTextContent(
+      'Lần thử trước bị lỗi, sẽ thử lại. Lỗi: Network timeout',
+    );
+  });
+
+  it('says the retry is running while a video with an earlier error is processed', async () => {
+    const running: Video = { ...queued, status: 'processing', lastError: 'Network timeout' };
+    const fetch = mockBackend({ ...signedIn, 'GET /videos': [json(200, [running])] });
+    renderApp('/videos', fetch);
+
+    await screen.findByText('Queued talk');
+    expect(itemFor('Queued talk')).toHaveTextContent(
+      'Lần thử trước bị lỗi, đang thử lại. Lỗi: Network timeout',
+    );
   });
 
   it('shows an alert when the list cannot be loaded', async () => {

@@ -117,6 +117,13 @@ function libraryMeta(v: Video): string {
 
 type Confirm = { kind: 'cancel' | 'delete'; video: Video };
 
+/** Label before the error: a failed lesson, or an earlier try while the next one waits or runs. */
+function failureLabel(status: Video['status']): string {
+  if (status === 'failed') return 'Lý do lỗi: ';
+  if (status === 'processing') return 'Lần thử trước bị lỗi, đang thử lại. Lỗi: ';
+  return 'Lần thử trước bị lỗi, sẽ thử lại. Lỗi: ';
+}
+
 interface VideoRowProps {
   video: Video;
   limits: MyLimits | undefined;
@@ -154,7 +161,7 @@ function VideoRow({ video, limits, onCancel, onDelete }: VideoRowProps) {
         )}
         {failure && (
           <p className={styles.lastError}>
-            {status === 'failed' ? 'Lý do lỗi: ' : 'Lỗi lần trước: '}
+            {failureLabel(status)}
             {failure}
           </p>
         )}

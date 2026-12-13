@@ -549,7 +549,8 @@ def test_tight_sentence_boundaries_are_logged_and_the_result_is_unchanged(tmp_pa
     warnings = [r.getMessage() for r in caplog.records if "tight" in r.getMessage()]
     assert len(warnings) == 1
     assert "1 of 1 sentence boundaries" in warnings[0] and "0 overlap" in warnings[0]
-    assert '#0 0.020 s "there. | I"' in warnings[0]
+    assert "#0 0.020 s" in warnings[0]
+    assert "there." not in warnings[0]  # transcript text is never logged
 
 
 def test_no_boundary_warning_when_every_silence_is_long_enough(tmp_path, caplog):

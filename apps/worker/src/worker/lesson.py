@@ -109,7 +109,8 @@ def build_lesson(
     spans = split_sentences(words, seg_config, phrases)
     tight = tight_boundaries(spans, seg_settings.tightGapS)
     if tight:
-        examples = ", ".join(f'#{b.idx} {b.gap:.3f} s "{b.before} | {b.after}"' for b in tight[:5])
+        # Only positions and gaps: transcript text is never logged.
+        examples = ", ".join(f"#{b.idx} {b.gap:.3f} s" for b in tight[:5])
         log.warning(
             "%s: %d of %d sentence boundaries are tight (< %.2f s), %d overlap: %s",
             log_prefix,
