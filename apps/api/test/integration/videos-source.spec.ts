@@ -62,6 +62,16 @@ describe('videos.source and the audio columns (migration audio_lessons)', () => 
     await prisma.video.create({ data: { ...audio('audio/three.m4a'), userId: other.id } });
   });
 
+  it('a learner upload may wait without audio_key while upload_key is set (migration learner_audio_upload)', async () => {
+    const row = (c: string, data: { status: 'queued' | 'processing' | 'ready' | 'failed'; uploadKey?: string }) =>
+      prisma.video.create({ data: { id: uuidv7(), userId, source: 'audio', audioSha256: sha(c), ...data } });
+    await row('1', { status: 'queued', uploadKey: 'uploads/u/1' });
+    await row('2', { status: 'processing', uploadKey: 'uploads/u/2' });
+    await row('3', { status: 'failed' }); // failed for good: the original was deleted
+    await expect(row('4', { status: 'ready', uploadKey: 'uploads/u/4' })).rejects.toThrow(/videos_source_columns_check/);
+    await expect(row('5', { status: 'queued' })).rejects.toThrow(/videos_source_columns_check/);
+  });
+
   it('allows several audio rows (null youtube_id) for one user', async () => {
     for (const c of ['c', 'd', 'e']) {
       await prisma.video.create({
