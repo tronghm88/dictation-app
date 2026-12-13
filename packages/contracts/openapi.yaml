@@ -288,6 +288,7 @@ paths:
       responses:
         '201': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/AttemptProgress' } } } }
         '200': { description: An in-progress attempt already exists; it is returned for resume (FR-032b), content: { application/json: { schema: { $ref: '#/components/schemas/AttemptProgress' } } } }
+        '404': { description: 'Unknown session (session_not_found), or the learner may no longer read the lesson (video_not_found)', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
   /attempts/{id}:
     patch:
       summary: Save progress (debounced). Never contains typed text (clarification Q3).
@@ -297,6 +298,7 @@ paths:
         content: { application/json: { schema: { $ref: '#/components/schemas/AttemptProgressUpdate' } } }
       responses:
         '204': { description: Saved }
+        '404': { description: 'Unknown attempt (attempt_not_found), or the learner may no longer read the lesson (video_not_found)', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
         '409': { description: Attempt already finished }
         '422': { description: 'A revealedWordIdx is outside the original words of the sentence (code revealed_word_out_of_range)', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
   /attempts/{id}/finish:
@@ -308,6 +310,7 @@ paths:
         content: { application/json: { schema: { $ref: '#/components/schemas/AttemptFinish' } } }
       responses:
         '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/AttemptResult' } } } }
+        '404': { description: 'Unknown attempt (attempt_not_found), or the learner may no longer read the lesson (video_not_found)', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
         '422': { description: 'A finalProgress.revealedWordIdx is outside the original words of the sentence (code revealed_word_out_of_range)', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
 
   /progress/{videoId}:

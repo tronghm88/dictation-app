@@ -1107,6 +1107,15 @@ export interface paths {
                         "application/json": components["schemas"]["AttemptProgress"];
                     };
                 };
+                /** @description Unknown session (session_not_found), or the learner may no longer read the lesson (video_not_found) */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
             };
         };
         delete?: never;
@@ -1150,6 +1159,15 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content?: never;
+                };
+                /** @description Unknown attempt (attempt_not_found), or the learner may no longer read the lesson (video_not_found) */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
                 };
                 /** @description Attempt already finished */
                 409: {
@@ -1203,6 +1221,15 @@ export interface paths {
                     };
                     content: {
                         "application/json": components["schemas"]["AttemptResult"];
+                    };
+                };
+                /** @description Unknown attempt (attempt_not_found), or the learner may no longer read the lesson (video_not_found) */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
                 /** @description A finalProgress.revealedWordIdx is outside the original words of the sentence (code revealed_word_out_of_range) */

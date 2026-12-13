@@ -79,6 +79,15 @@ export class PracticeService {
     });
   }
 
+  /**
+   * 404 when the learner may no longer read the lesson (library access or the library switched
+   * off, lesson removed; security review L4). Attempts belong to the learner's own session, but
+   * they grade against the lesson's text, so they must not outlive read access.
+   */
+  private async assertReadable(userId: string, videoId: string): Promise<void> {
+    if (!(await this.readableVideo(userId, videoId))) throw notFound('video');
+  }
+
   /** A ready lesson the learner may read (own or readable library lesson), or 404 / 409. */
   private async readyVideo(userId: string, videoId: string): Promise<{ id: string }> {
     const video = await this.readableVideo(userId, videoId);
@@ -123,6 +132,7 @@ export class PracticeService {
     if (session.endedAt) {
       throw new ProblemException(409, { code: 'session_ended', detail: 'This practice session has ended; start a new one' });
     }
+    await this.assertReadable(userId, session.videoId);
     return this.prisma.$transaction(async (tx) => {
       const locked = await tx.$queryRaw<Array<{ id: string }>>`
         SELECT id::text FROM segments WHERE id = ${segmentId}::uuid AND video_id = ${session.videoId}::uuid FOR UPDATE`;
@@ -192,8 +202,9 @@ export class PracticeService {
       if (attempt.status !== 'in_progress') throw attemptFinished();
       const segment = await tx.segment.findUniqueOrThrow({
         where: { id: attempt.segmentId },
-        select: { text: true, editedText: true },
+        select: { text: true, editedText: true, videoId: true },
       });
+      await this.assertReadable(userId, segment.videoId);
       const count = wordCount(segment);
       assertRevealedInRange(update, count);
       const merged = mergeProgress(PracticeService.stored(attempt), update, count);
@@ -213,6 +224,7 @@ export class PracticeService {
         where: { id: attempt.segmentId },
         select: { text: true, editedText: true, videoId: true },
       });
+      await this.assertReadable(userId, segment.videoId);
 
       if (attempt.status !== 'in_progress') {
         if (attempt.status !== input.outcome) throw attemptFinished();

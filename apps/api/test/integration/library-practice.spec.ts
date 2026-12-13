@@ -110,6 +110,51 @@ describe('practising a library lesson (spec 004 US1)', () => {
     expect(await prisma.lessonProgress.count({ where: { videoId: lib.videoId } })).toBe(2);
   });
 
+  it('attempts answer 404 once the lesson is no longer readable: access turned off, or the lesson removed (security review L4)', async () => {
+    const { a, b, lib } = await setup();
+    const segmentId = lib.segmentIds[0]!;
+
+    /** Session and in-progress attempt on the library lesson, while it is readable. */
+    async function openAttempt(token: string) {
+      const session = await http().post('/api/sessions').set('Authorization', auth(token)).send({ videoId: lib.videoId });
+      expect(session.status).toBe(201);
+      const attempt = await http()
+        .post('/api/attempts')
+        .set('Authorization', auth(token))
+        .send({ sessionId: session.body.id, segmentId });
+      expect(attempt.status).toBe(201);
+      return { sessionId: session.body.id as string, attemptId: attempt.body.id as string };
+    }
+    async function expectAllNotFound(token: string, ids: { sessionId: string; attemptId: string }) {
+      const start = await http().post('/api/attempts').set('Authorization', auth(token)).send({ sessionId: ids.sessionId, segmentId });
+      expect(start.status).toBe(404);
+      const save = await http()
+        .patch(`/api/attempts/${ids.attemptId}`)
+        .set('Authorization', auth(token))
+        .send({ replaysFull: 1 });
+      expect(save.status).toBe(404);
+      const finish = await http()
+        .post(`/api/attempts/${ids.attemptId}/finish`)
+        .set('Authorization', auth(token))
+        .send({ outcome: 'completed', firstSubmitText: FIXTURE_SEGMENTS[0]!.text });
+      expect(finish.status).toBe(404);
+      // nothing was graded
+      const row = await prisma.segmentAttempt.findUniqueOrThrow({ where: { id: ids.attemptId } });
+      expect(row).toMatchObject({ status: 'in_progress', score: null, firstSubmitAccuracy: null, replaysFull: 0 });
+    }
+
+    const aIds = await openAttempt(a.accessToken);
+    const bIds = await openAttempt(b.accessToken);
+
+    // A loses library access
+    await prisma.user.update({ where: { id: a.userId }, data: { libraryAccess: false } });
+    await expectAllNotFound(a.accessToken, aIds);
+
+    // the admin removes the lesson: B (still with access) cannot practise it either
+    await prisma.video.update({ where: { id: lib.videoId }, data: { removedAt: new Date() } });
+    await expectAllNotFound(b.accessToken, bIds);
+  });
+
   it('refuses to correct a library sentence with 403 library_read_only; own sentences still work', async () => {
     const { a, lib, own } = await setup();
     const res = await http()
