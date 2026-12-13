@@ -99,14 +99,108 @@ paths:
               required: [url]
               properties: { url: { type: string, maxLength: 2048 } }
       responses:
-        '201': { description: New video queued, content: { application/json: { schema: { $ref: '#/components/schemas/Video' } } } }
-        '200': { description: Video already exists for this user; no new job (F-02), content: { application/json: { schema: { $ref: '#/components/schemas/Video' } } } }
-        '409': { description: 'Too many videos waiting (code too_many_waiting, member limit; spec 003 FR-043)', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+        '201': { description: New video queued, content: { application/json: { schema: { $ref: '#/components/schemas/VideoAdded' } } } }
+        '200': { description: Video already exists for this user; no new job (F-02), content: { application/json: { schema: { $ref: '#/components/schemas/VideoAdded' } } } }
+        '409':
+          description: >-
+            Nothing was queued. Code too_many_waiting (member limit; spec 003 FR-043), or
+            quota_reached with `quota` and `resetsAt` (daily lesson quota; spec 004 FR-022).
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/QuotaProblem' } } }
         '422': { description: Not a valid YouTube video URL, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
     get:
-      summary: List videos with status and latest error (F-03)
+      summary: >-
+        List own lessons and readable library lessons, newest first (F-03; spec 004 FR-005,
+        FR-035, FR-036)
+      description: >-
+        Filters by category, level and tag apply to library lessons only. Library lessons
+        without a category or level are included only when no category or level filter is set.
+      parameters:
+        - { name: origin, in: query, schema: { type: string, enum: [mine, library] } }
+        - { name: categoryId, in: query, schema: { type: string, format: uuid } }
+        - { name: level, in: query, schema: { $ref: '#/components/schemas/Cefr' } }
+        - { name: tag, in: query, description: Repeatable; every tag must match, style: form, explode: true, schema: { type: array, maxItems: 10, items: { type: string, minLength: 1, maxLength: 40 } } }
       responses:
         '200': { description: OK, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Video' } } } } }
+  /videos/audio:
+    post:
+      summary: Add a lesson from one audio file (spec 002 US5, spec 004 public-api-delta)
+      description: >-
+        Checks in this order: quota_reached (409, before the body is read), file_too_large (413,
+        Content-Length over LEARNER_AUDIO_MAX_MB, before the body is read), not_audio (422, the
+        first bytes are not a supported format), duplicate_audio (409 with `videoId`),
+        audio_store_not_configured / upload_unavailable (503). A broken upload leaves no object,
+        no lesson and no quota use (FR-019).
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [file]
+              properties: { file: { type: string, format: binary } }
+      responses:
+        '201': { description: Lesson queued, content: { application/json: { schema: { $ref: '#/components/schemas/Video' } } } }
+        '409':
+          description: Code quota_reached (with `quota`, `resetsAt`) or duplicate_audio (with `videoId` of the learner's existing lesson)
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/QuotaProblem' }
+                  - type: object
+                    properties: { videoId: { type: string, format: uuid } }
+        '413': { description: Code file_too_large, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+        '422': { description: Code not_audio, or one_file_only when more than one file is sent, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+        '503': { description: Code audio_store_not_configured or upload_unavailable (store full or down), content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+  /videos/{id}:
+    delete:
+      summary: Delete or cancel an own lesson (spec 002 FR-027, spec 004 FR-028a)
+      description: >-
+        Own lessons only (library lessons answer 404). queued → cancel: removes the lesson, its
+        job and the uploaded original and gives the quota slot back. ready / failed → delete: the
+        stored audio first (audio lessons), then the row and everything that cascades from it;
+        the quota is not given back.
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      responses:
+        '204': { description: Deleted or cancelled }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { description: 'Code already_started: the lesson is processing, or the worker claimed it meanwhile', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+        '502': { description: Code audio_store_unavailable; the audio could not be deleted and nothing was changed, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+  /videos/{id}/audio:
+    get:
+      summary: Short-lived link to the playback file of an audio lesson (spec 002 FR-024b)
+      description: >-
+        A presigned GET URL valid for `audio.urlTtlS` seconds; the response has
+        `Cache-Control: no-store`. Allowed for every lesson the learner may read (own, readable
+        library, moved from the learner; spec 004 research R2).
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/AudioUrl' } } } }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { description: Code not_audio; the lesson is a YouTube lesson, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+        '502': { description: Code audio_store_unavailable, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+        '503': { description: Code audio_store_not_configured, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+  /videos/{id}/suggest:
+    post:
+      summary: Suggest an own ready lesson for the library (spec 004 FR-014)
+      description: Needs library access and LIBRARY_ENABLED; otherwise 404.
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      responses:
+        '201': { description: Suggestion created, content: { application/json: { schema: { type: object, additionalProperties: false, required: [status], properties: { status: { const: pending } } } } } }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { description: Code already_suggested, already_in_library or not_ready, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+  /library/filters:
+    get:
+      summary: Filter values used by readable library lessons (spec 004 FR-035)
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/LibraryFilters' } } } }
+        '404': { $ref: '#/components/responses/Problem' }
+  /me/limits:
+    get:
+      summary: The learner's daily lesson quota and length limits (spec 004 FR-022)
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/MyLimits' } } } }
   /videos/{id}/lesson:
     get:
       summary: Everything needed to practise a ready video, in one response (R15)
@@ -143,9 +237,10 @@ paths:
               properties: { editedText: { type: [string, 'null'], maxLength: 1000, description: 'null removes the correction' } }
       responses:
         '200': { description: Updated segment with recomputed visible vocabulary, content: { application/json: { schema: { $ref: '#/components/schemas/LessonSegment' } } } }
+        '403': { description: 'Code library_read_only: library lessons cannot be corrected (spec 004 FR-030a)', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
   /segments/{id}/report:
     post:
-      summary: Report a wrong answer or wrong proper-noun hint (F-15, H-09)
+      summary: Report a wrong answer or wrong proper-noun hint (F-15, H-09); also on library lessons (stored with the learner's user_id)
       parameters: [ { $ref: '#/components/parameters/Id' } ]
       requestBody:
         content:
@@ -396,6 +491,312 @@ paths:
         '403': { $ref: '#/components/responses/Problem' }
         '404': { $ref: '#/components/responses/Problem' }
         '422': { $ref: '#/components/responses/Problem' }
+  /admin/users/{id}/library-access:
+    put:
+      tags: [admin]
+      security: [ { adminSession: [] } ]
+      summary: Turn library access on or off for an active or pending learner (spec 004 FR-011); audit library_access_on / _off
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: false, required: [enabled], properties: { enabled: { type: boolean } } }
+      responses:
+        '200': { description: Updated, content: { application/json: { schema: { $ref: '#/components/schemas/AdminUser' } } } }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { description: Unknown id, or the library account, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+  /admin/users/{id}/daily-quota:
+    put:
+      tags: [admin]
+      security: [ { adminSession: [] } ]
+      summary: Set a learner's daily lesson quota (spec 004 FR-021); takes effect on the learner's next add; audit quota_set
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminDailyQuotaRequest' }
+      responses:
+        '200': { description: Updated, content: { application/json: { schema: { $ref: '#/components/schemas/AdminUser' } } } }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '422': { description: Code invalid_quota (value outside 0–1000), content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+  /admin/users/{id}/lessons:
+    get:
+      tags: [admin]
+      security: [ { adminSession: [] } ]
+      summary: Own lessons of a learner, newest first, for "move to library" (spec 004 FR-009a); titles and metadata only
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/AdminUserLessons' } } } }
+        '401': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+
+  /admin/library:
+    get:
+      tags: [admin]
+      security: [ { adminSession: [] } ]
+      summary: List library lessons (spec 004 FR-008)
+      parameters:
+        - { name: q, in: query, description: Title substring, schema: { type: string, minLength: 1, maxLength: 200 } }
+        - { name: categoryId, in: query, schema: { type: string, format: uuid } }
+        - { name: level, in: query, schema: { $ref: '#/components/schemas/Cefr' } }
+        - { name: tag, in: query, schema: { type: string, minLength: 1, maxLength: 40 } }
+        - { name: status, in: query, schema: { $ref: '#/components/schemas/VideoStatus' } }
+        - { name: removed, in: query, schema: { type: boolean, default: false } }
+        - { name: page, in: query, schema: { type: integer, minimum: 1 } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/AdminLibraryPage' } } } }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+  /admin/library/youtube:
+    post:
+      tags: [admin]
+      security: [ { adminSession: [] } ]
+      summary: Add a YouTube link to the library (spec 004 FR-006); no quota; audit library_add_link
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: false, required: [url], properties: { url: { type: string, maxLength: 2048 } } }
+      responses:
+        '201': { description: Library lesson queued (origin admin_link), content: { application/json: { schema: { $ref: '#/components/schemas/AdminLibraryItem' } } } }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/AlreadyInLibrary' }
+        '422': { description: Not a valid YouTube video URL, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+  /admin/library/move:
+    post:
+      tags: [admin]
+      security: [ { adminSession: [] } ]
+      summary: Move ready own lessons of a learner to the library, all or nothing (spec 004 FR-009a); audit library_move
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [userId, videoIds]
+              properties:
+                userId: { type: string, format: uuid }
+                videoIds: { type: array, minItems: 1, maxItems: 100, uniqueItems: true, items: { type: string, format: uuid } }
+      responses:
+        '200': { description: Moved, content: { application/json: { schema: { type: object, additionalProperties: false, required: [moved], properties: { moved: { type: integer, minimum: 0 } } } } } }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { description: 'Code already_in_library (the library already has a YouTube id or audio content; nothing moved) or not_ready', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+  /admin/library/{id}:
+    get:
+      tags: [admin]
+      security: [ { adminSession: [] } ]
+      summary: One library lesson with its sentences for review
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/AdminLibraryDetail' } } } }
+        '401': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+  /admin/library/{id}/meta:
+    put:
+      tags: [admin]
+      security: [ { adminSession: [] } ]
+      summary: Set category, confirmed level and tags (spec 004 FR-033, FR-042); audit library_meta_set
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LibraryMetaRequest' }
+      responses:
+        '200': { description: Updated, content: { application/json: { schema: { $ref: '#/components/schemas/AdminLibraryItem' } } } }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { description: Unknown lesson, or code category_not_found, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+        '422': { description: Code invalid_tags (more than 10, or a tag of the wrong length), content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+  /admin/library/{id}/estimate-level:
+    post:
+      tags: [admin]
+      security: [ { adminSession: [] } ]
+      summary: Queue an estimate_level job (spec 004 FR-044); counts toward the worker cap, no quota; audit level_estimate_request
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      responses:
+        '202': { description: Job queued, content: { application/json: { schema: { type: object, additionalProperties: false, required: [jobId], properties: { jobId: { type: string, format: uuid } } } } } }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { description: Code not_ready, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+  /admin/library/{id}/remove:
+    post:
+      tags: [admin]
+      security: [ { adminSession: [] } ]
+      summary: Remove a library lesson, or return a moved lesson to its learner (spec 004 research R3); audit library_remove or library_return
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: false, required: [mode], properties: { mode: { type: string, enum: [return, delete] } } }
+      responses:
+        '200': { description: Done, content: { application/json: { schema: { type: object, additionalProperties: false, required: [mode], properties: { mode: { type: string, enum: [return, delete] } } } } } }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { description: 'Code cannot_return: origin is not moved, or the original learner no longer exists', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+        '502': { description: Code audio_store_unavailable, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+
+  /admin/categories:
+    get:
+      tags: [admin]
+      security: [ { adminSession: [] } ]
+      summary: Library categories by position
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, additionalProperties: false, required: [items], properties: { items: { type: array, items: { $ref: '#/components/schemas/AdminCategory' } } } } } } }
+        '401': { $ref: '#/components/responses/Problem' }
+    post:
+      tags: [admin]
+      security: [ { adminSession: [] } ]
+      summary: Add a category; audit category_add
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CategoryNameRequest' }
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/AdminCategory' } } } }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '409': { description: Code category_exists, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+        '422': { $ref: '#/components/responses/Problem' }
+  /admin/categories/order:
+    put:
+      tags: [admin]
+      security: [ { adminSession: [] } ]
+      summary: Reorder all categories; audit category_reorder
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: false, required: [ids], properties: { ids: { type: array, uniqueItems: true, items: { type: string, format: uuid } } } }
+      responses:
+        '200': { description: New order, content: { application/json: { schema: { type: object, additionalProperties: false, required: [items], properties: { items: { type: array, items: { $ref: '#/components/schemas/AdminCategory' } } } } } } }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '422': { description: Code order_mismatch (the set of ids differs from the existing categories), content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+  /admin/categories/{id}:
+    patch:
+      tags: [admin]
+      security: [ { adminSession: [] } ]
+      summary: Rename a category; audit category_rename
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CategoryNameRequest' }
+      responses:
+        '200': { description: Renamed, content: { application/json: { schema: { $ref: '#/components/schemas/AdminCategory' } } } }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { description: Code category_exists, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+        '422': { $ref: '#/components/responses/Problem' }
+    delete:
+      tags: [admin]
+      security: [ { adminSession: [] } ]
+      summary: Delete an unused category (spec 004 FR-032); audit category_remove
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      responses:
+        '204': { description: Deleted }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409':
+          description: Code category_in_use
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/Problem' }
+                  - type: object
+                    required: [lessonCount]
+                    properties: { lessonCount: { type: integer, minimum: 1 } }
+
+  /admin/tags:
+    get:
+      tags: [admin]
+      security: [ { adminSession: [] } ]
+      summary: Tag suggestions of library lessons, normalised prefix match (at most 20)
+      parameters:
+        - { name: prefix, in: query, schema: { type: string, maxLength: 40 } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, additionalProperties: false, required: [items], properties: { items: { type: array, maxItems: 20, items: { type: string } } } } } } }
+        '401': { $ref: '#/components/responses/Problem' }
+
+  /admin/suggestions:
+    get:
+      tags: [admin]
+      security: [ { adminSession: [] } ]
+      summary: Learner suggestions for the library (spec 004 FR-015, FR-047)
+      parameters:
+        - { name: status, in: query, schema: { $ref: '#/components/schemas/SuggestionStatus' } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/AdminSuggestionPage' } } } }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+  /admin/suggestions/{id}:
+    get:
+      tags: [admin]
+      security: [ { adminSession: [] } ]
+      summary: One suggestion with the sentences of the suggested lesson
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/AdminSuggestionDetail' } } } }
+        '401': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+  /admin/suggestions/{id}/approve:
+    post:
+      tags: [admin]
+      security: [ { adminSession: [] } ]
+      summary: Approve a pending suggestion and copy the lesson into the library (spec 004 research R4); audit suggestion_approve
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LibraryMetaRequest' }
+      responses:
+        '200':
+          description: Approved
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [libraryVideoId, autoRejected]
+                properties:
+                  libraryVideoId: { type: string, format: uuid }
+                  autoRejected: { type: integer, minimum: 0, description: Other pending suggestions of the same video that were rejected automatically (FR-018) }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { description: 'Code status_changed (not pending), or already_in_library (the suggestion is then rejected automatically)', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+        '422': { description: Code invalid_tags, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+  /admin/suggestions/{id}/reject:
+    post:
+      tags: [admin]
+      security: [ { adminSession: [] } ]
+      summary: Reject a pending suggestion; audit suggestion_reject
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      responses:
+        '200': { description: Rejected }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { description: Code status_changed, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
 
 components:
   securitySchemes:
@@ -417,6 +818,15 @@ components:
               - type: object
                 required: [currentStatus]
                 properties: { currentStatus: { oneOf: [ { $ref: '#/components/schemas/UserStatus' }, { type: 'null' } ] } }
+    AlreadyInLibrary:
+      description: The library already has this video or audio content (code already_in_library), with the id of the existing library lesson
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+              - { $ref: '#/components/schemas/Problem' }
+              - type: object
+                properties: { videoId: { type: string, format: uuid } }
   schemas:
     Problem:
       type: object
@@ -446,7 +856,9 @@ components:
       required: [email, idleTimeoutMin, maxSessionH]
       properties: { email: { type: string }, idleTimeoutMin: { type: integer }, maxSessionH: { type: integer } }
     AdminUser:
-      description: Account data only (spec 003 FR-032). Adding a field needs a spec change.
+      description: >-
+        Account data only (spec 003 FR-032). Adding a field needs a spec change. Spec 004 adds
+        libraryAccess and dailyLessonQuota (FR-011, FR-012, FR-021).
       type: object
       additionalProperties: false
       required: [id, email, status, createdAt, lastSignInAt]
@@ -456,6 +868,199 @@ components:
         status: { $ref: '#/components/schemas/UserStatus' }
         createdAt: { type: string, format: date-time }
         lastSignInAt: { type: [string, 'null'], format: date-time }
+        libraryAccess: { type: boolean }
+        dailyLessonQuota: { $ref: '#/components/schemas/AdminDailyQuota' }
+    AdminDailyQuota:
+      type: object
+      additionalProperties: false
+      required: [mode, value]
+      description: 'default: value is the current LESSON_DAILY_QUOTA_DEFAULT; custom: 0–1000; unlimited: value is null'
+      properties:
+        mode: { type: string, enum: [default, custom, unlimited] }
+        value: { type: [integer, 'null'], minimum: 0, maximum: 1000 }
+    AdminDailyQuotaRequest:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [mode, value]
+          properties: { mode: { const: custom }, value: { type: integer, minimum: 0, maximum: 1000 } }
+        - type: object
+          additionalProperties: false
+          required: [mode]
+          properties: { mode: { type: string, enum: [default, unlimited] } }
+    AdminUserLessons:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, title, source, durationS, status, createdAt]
+            properties:
+              id: { type: string, format: uuid }
+              title: { type: [string, 'null'] }
+              source: { $ref: '#/components/schemas/LessonSource' }
+              durationS: { type: [number, 'null'] }
+              status: { $ref: '#/components/schemas/VideoStatus' }
+              createdAt: { type: string, format: date-time }
+    Cefr: { type: string, enum: [A1, A2, B1, B2, C1, C2] }
+    VideoStatus: { type: string, enum: [queued, processing, ready, failed] }
+    LessonSource: { type: string, enum: [youtube, audio] }
+    LibraryOrigin: { type: string, enum: [admin_link, folder_import, suggestion, moved] }
+    SuggestionStatus: { type: string, enum: [pending, approved, rejected] }
+    JobStage:
+      type: string
+      description: waiting = the job is queued; the other values are set by the worker (spec 004 research R8)
+      enum: [waiting, checking, downloading, transcribing, aligning, splitting, translating, vocabulary, estimating_level, uploading_audio]
+    Category:
+      type: object
+      additionalProperties: false
+      required: [id, name]
+      properties: { id: { type: string, format: uuid }, name: { type: string, minLength: 1, maxLength: 60 } }
+    AdminCategory:
+      type: object
+      additionalProperties: false
+      required: [id, name, position, lessonCount]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string, minLength: 1, maxLength: 60 }
+        position: { type: integer }
+        lessonCount: { type: integer, minimum: 0 }
+    CategoryNameRequest:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties: { name: { type: string, minLength: 1, maxLength: 60, description: Trimmed by the api } }
+    LibraryMetaRequest:
+      type: object
+      additionalProperties: false
+      required: [categoryId, cefrLevel, tags]
+      properties:
+        categoryId: { type: [string, 'null'], format: uuid }
+        cefrLevel: { oneOf: [ { $ref: '#/components/schemas/Cefr' }, { type: 'null' } ] }
+        tags: { type: array, description: 'Normalised by the api (trim, collapse spaces, lower case, unique); at most 10, each 1–40 chars (code invalid_tags)', items: { type: string } }
+    LevelMetrics:
+      type: object
+      additionalProperties: false
+      required: [wpm, meanWords, unclearShare, words]
+      description: Measured by code on the worker (spec 004 research R12)
+      properties:
+        wpm: { type: number, minimum: 0 }
+        meanWords: { type: number, minimum: 0 }
+        unclearShare: { type: number, minimum: 0, maximum: 1 }
+        words: { type: integer, minimum: 0 }
+    LevelEstimateCore:
+      type: object
+      required: [level, confidence, reasons, hardWords]
+      description: Fields shared by LevelEstimateSummary and LevelEstimate
+      properties:
+        level: { $ref: '#/components/schemas/Cefr' }
+        confidence: { type: string, enum: [low, medium, high] }
+        reasons: { type: array, minItems: 1, maxItems: 3, items: { type: string, maxLength: 200 } }
+        hardWords: { type: array, maxItems: 10, items: { type: string } }
+    LevelEstimateSummary:
+      description: Estimated CEFR level of a lesson by the local model; a suggestion, not a confirmed level (spec 004 FR-043)
+      allOf: [ { $ref: '#/components/schemas/LevelEstimateCore' } ]
+      unevaluatedProperties: false
+    LevelEstimate:
+      description: Full estimate for the admin, with the audit fields (Principle II)
+      unevaluatedProperties: false
+      allOf:
+        - { $ref: '#/components/schemas/LevelEstimateCore' }
+        - type: object
+          required: [metrics, promptVersion, model, createdAt]
+          properties:
+            metrics: { $ref: '#/components/schemas/LevelMetrics' }
+            promptVersion: { type: string }
+            model: { type: string }
+            createdAt: { type: string, format: date-time }
+    AdminLibraryItemCore:
+      type: object
+      description: Fields shared by AdminLibraryItem and AdminLibraryDetail
+      required: [id, title, source, durationS, status, origin, movedFrom, category, cefrLevel, tags, levelEstimate, learnersStarted, createdAt, removedAt]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: [string, 'null'] }
+        source: { $ref: '#/components/schemas/LessonSource' }
+        durationS: { type: [number, 'null'] }
+        status: { $ref: '#/components/schemas/VideoStatus' }
+        origin: { $ref: '#/components/schemas/LibraryOrigin' }
+        movedFrom: { type: [string, 'null'], description: 'Masked email of the learner the lesson was moved from (origin moved), e.g. ne***@example.com' }
+        category: { oneOf: [ { $ref: '#/components/schemas/Category' }, { type: 'null' } ] }
+        cefrLevel: { oneOf: [ { $ref: '#/components/schemas/Cefr' }, { type: 'null' } ] }
+        tags: { type: array, items: { type: string } }
+        levelEstimate: { oneOf: [ { $ref: '#/components/schemas/LevelEstimate' }, { type: 'null' } ] }
+        learnersStarted: { type: integer, minimum: 0, description: Distinct learners with a practice session; a number only (FR-008) }
+        createdAt: { type: string, format: date-time }
+        removedAt: { type: [string, 'null'], format: date-time }
+    AdminLibraryItem:
+      allOf: [ { $ref: '#/components/schemas/AdminLibraryItemCore' } ]
+      unevaluatedProperties: false
+    ReviewSentence:
+      type: object
+      additionalProperties: false
+      required: [idx, text, translationVi]
+      properties:
+        idx: { type: integer, minimum: 0 }
+        text: { type: string }
+        translationVi: { type: [string, 'null'] }
+    AdminLibraryDetail:
+      description: A library item plus its sentences for review (amended Principle III)
+      unevaluatedProperties: false
+      allOf:
+        - { $ref: '#/components/schemas/AdminLibraryItemCore' }
+        - type: object
+          required: [sentences]
+          properties: { sentences: { type: array, items: { $ref: '#/components/schemas/ReviewSentence' } } }
+    AdminLibraryPage:
+      type: object
+      additionalProperties: false
+      required: [items, page, pageSize, total]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/AdminLibraryItem' } }
+        page: { type: integer, minimum: 1 }
+        pageSize: { type: integer }
+        total: { type: integer }
+    AdminSuggestionCore:
+      type: object
+      description: Fields shared by AdminSuggestion and AdminSuggestionDetail
+      required: [id, status, createdAt, learner, lesson, levelEstimate]
+      properties:
+        id: { type: string, format: uuid }
+        status: { $ref: '#/components/schemas/SuggestionStatus' }
+        createdAt: { type: string, format: date-time }
+        learner: { type: string, description: 'Masked email of the suggesting learner, e.g. ne***@example.com' }
+        lesson:
+          type: object
+          additionalProperties: false
+          required: [id, title, source, durationS]
+          properties:
+            id: { type: string, format: uuid }
+            title: { type: [string, 'null'] }
+            source: { $ref: '#/components/schemas/LessonSource' }
+            durationS: { type: [number, 'null'] }
+        levelEstimate: { oneOf: [ { $ref: '#/components/schemas/LevelEstimate' }, { type: 'null' } ] }
+    AdminSuggestion:
+      allOf: [ { $ref: '#/components/schemas/AdminSuggestionCore' } ]
+      unevaluatedProperties: false
+    AdminSuggestionDetail:
+      description: A suggestion plus the sentences of the suggested lesson (amended Principle III)
+      unevaluatedProperties: false
+      allOf:
+        - { $ref: '#/components/schemas/AdminSuggestionCore' }
+        - type: object
+          required: [sentences]
+          properties: { sentences: { type: array, items: { $ref: '#/components/schemas/ReviewSentence' } } }
+    AdminSuggestionPage:
+      type: object
+      additionalProperties: false
+      required: [items, pendingCount]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/AdminSuggestion' } }
+        pendingCount: { type: integer, minimum: 0 }
     AdminUserPage:
       type: object
       additionalProperties: false
@@ -487,14 +1092,85 @@ components:
         revokedAt: { type: [string, 'null'], format: date-time }
     Video:
       type: object
+      description: >-
+        A lesson (spec 002: built from a YouTube video or an audio file). No audio URL is
+        embedded; GET /videos/{id}/audio issues one on demand.
       properties:
         id: { type: string, format: uuid }
-        youtubeId: { type: string }
+        source: { $ref: '#/components/schemas/LessonSource' }
+        youtubeId: { type: [string, 'null'], description: null if and only if source is audio }
         title: { type: [string, 'null'] }
         durationS: { type: [number, 'null'] }
-        status: { type: string, enum: [queued, processing, ready, failed] }
+        status: { $ref: '#/components/schemas/VideoStatus' }
         lastError: { type: [string, 'null'] }
+        errorCode: { type: [string, 'null'], description: 'Machine code when status is failed: too_long, not_audio, no_speech, not_english, download_failed, other (spec 004)' }
         createdAt: { type: string, format: date-time }
+        origin: { type: string, enum: [mine, library], description: 'List label (spec 004 FR-005); a lesson moved from me shows library' }
+        category: { description: Library lessons only, oneOf: [ { $ref: '#/components/schemas/Category' }, { type: 'null' } ] }
+        level: { description: 'Library lessons: the admin-confirmed level only; own lessons: null', oneOf: [ { $ref: '#/components/schemas/Cefr' }, { type: 'null' } ] }
+        levelEstimate: { description: Own lessons only (FR-043); never sent for library lessons, oneOf: [ { $ref: '#/components/schemas/LevelEstimateSummary' }, { type: 'null' } ] }
+        tags: { type: array, description: 'Library lessons only, else []', items: { type: string } }
+        canCorrect: { type: boolean, description: false on library lessons (FR-030a) }
+        suggestion:
+          description: Own lessons only; the state of the learner's library suggestion
+          oneOf:
+            - type: 'null'
+            - { type: object, additionalProperties: false, required: [status], properties: { status: { $ref: '#/components/schemas/SuggestionStatus' } } }
+        progress:
+          description: Set while status is queued or processing (FR-028), else null
+          oneOf:
+            - type: 'null'
+            - type: object
+              additionalProperties: false
+              required: [stage, queuePosition, capReached]
+              properties:
+                stage: { $ref: '#/components/schemas/JobStage' }
+                queuePosition: { type: [integer, 'null'], minimum: 1, description: Position in the worker queue while waiting }
+                capReached: { type: boolean, description: "Today's worker cap is used up; the lesson waits for tomorrow" }
+        cancellable: { type: boolean, description: true only while queued and the lesson is mine (FR-028a) }
+    VideoAdded:
+      description: Answer of POST /videos
+      allOf:
+        - { $ref: '#/components/schemas/Video' }
+        - type: object
+          properties: { alsoInLibrary: { type: boolean, description: The video is also a library lesson; it was still added as the learner's own lesson } }
+    QuotaProblem:
+      description: Problem details; with code quota_reached it also has the quota and the next reset
+      allOf:
+        - { $ref: '#/components/schemas/Problem' }
+        - type: object
+          properties:
+            quota: { type: integer, minimum: 0 }
+            resetsAt: { type: string, format: date-time }
+    AudioUrl:
+      type: object
+      additionalProperties: false
+      required: [url, expiresAt]
+      properties:
+        url: { type: string, format: uri, description: Presigned GET URL; a bearer credential until it expires, never logged }
+        expiresAt: { type: string, format: date-time }
+    LibraryFilters:
+      type: object
+      additionalProperties: false
+      required: [categories, levels, tags]
+      description: Only values used by readable library lessons
+      properties:
+        categories: { type: array, items: { $ref: '#/components/schemas/Category' } }
+        levels: { type: array, items: { $ref: '#/components/schemas/Cefr' } }
+        tags: { type: array, items: { type: string } }
+    MyLimits:
+      type: object
+      additionalProperties: false
+      required: [dailyLessonQuota, usedToday, resetsAt, libraryAccess, libraryEnabled, maxYoutubeMin, maxAudioMb, maxAudioMin]
+      properties:
+        dailyLessonQuota: { type: [integer, 'null'], minimum: 0, description: null = unlimited }
+        usedToday: { type: integer, minimum: 0 }
+        resetsAt: { type: string, format: date-time, description: Next quota reset in QUOTA_TIME_ZONE }
+        libraryAccess: { type: boolean }
+        libraryEnabled: { type: boolean }
+        maxYoutubeMin: { type: integer, minimum: 1 }
+        maxAudioMb: { type: integer, minimum: 1 }
+        maxAudioMin: { type: integer, minimum: 1 }
     Lesson:
       type: object
       properties:
