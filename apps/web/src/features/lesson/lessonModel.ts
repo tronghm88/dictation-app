@@ -2,7 +2,7 @@
 // Every field of the generated contract type is optional, so the page reads it once here.
 import { mergeGradingConfig } from '@dictation/grading';
 import type { DeepPartial, GradingConfig } from '@dictation/grading';
-import type { AttemptProgress, Lesson, LessonSegment, VocabItem } from '../../api';
+import type { AttemptProgress, Lesson, LessonSegment, LessonSource, VocabItem } from '../../api';
 import { playerConfigFrom } from '../../player/player-controller';
 import type { PlayerConfig } from '../../player/player-controller';
 
@@ -22,8 +22,14 @@ export interface Segment {
 
 export interface LessonData {
   videoId: string;
-  youtubeId: string;
+  /** `youtube` or `audio` (spec 002); an older api without the field means `youtube`. */
+  source: LessonSource;
+  /** null for an audio lesson. */
+  youtubeId: string | null;
   title: string;
+  /** False on library lessons: the learner cannot correct the expected text (spec 004 FR-030a). */
+  canCorrect: boolean;
+
   segments: Segment[];
   currentSegmentIdx: number;
   openAttempt: AttemptProgress | null;
@@ -93,10 +99,15 @@ export function toLessonData(raw: Lesson, videoId: string): LessonData {
   }
   const last = Math.max(0, segments.length - 1);
   const current = raw.progress?.currentSegmentIdx ?? 0;
+  const video = raw.video;
+  const source: LessonSource = video?.source ?? 'youtube';
+  const youtubeId = source === 'youtube' ? video?.youtubeId || null : null;
   return {
-    videoId: raw.video?.id ?? videoId,
-    youtubeId: raw.video?.youtubeId ?? '',
-    title: raw.video?.title || raw.video?.youtubeId || 'Bài học',
+    videoId: video?.id ?? videoId,
+    source,
+    youtubeId,
+    title: video?.title || youtubeId || 'Bài học',
+    canCorrect: video?.canCorrect ?? video?.origin !== 'library',
     segments,
     currentSegmentIdx: Math.min(last, Math.max(0, Number.isInteger(current) ? current : 0)),
     openAttempt: raw.progress?.openAttempt ?? null,

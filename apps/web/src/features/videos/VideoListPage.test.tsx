@@ -295,3 +295,195 @@ describe('VideoListPage (US1, FR-010..FR-012)', () => {
     expect(getCalls(fetch)).toBe(2);
   });
 });
+
+const limits = (over: Record<string, unknown> = {}) =>
+  json(200, {
+    dailyLessonQuota: 1,
+    usedToday: 0,
+    resetsAt: '2026-12-14T00:00:00+07:00',
+    libraryAccess: true,
+    libraryEnabled: true,
+    maxYoutubeMin: 30,
+    maxAudioMb: 50,
+    maxAudioMin: 30,
+    ...over,
+  });
+
+describe('VideoListPage library labels and filter (spec 004 US1, T022)', () => {
+  const mine = video({ id: 'cccccccc-0000-0000-0000-000000000001', title: 'My talk', origin: 'mine' });
+  const lib = video({ id: 'cccccccc-0000-0000-0000-000000000002', title: 'Library talk', origin: 'library' });
+
+  it('shows "Thư viện" / "Của tôi" on each lesson', async () => {
+    const fetch = mockBackend({
+      ...signedIn,
+      'GET /videos': [json(200, [mine, lib])],
+      'GET /me/limits': [limits()],
+    });
+    renderApp('/videos', fetch);
+    await screen.findByText('My talk');
+    expect(within(itemFor('My talk')).getByText('Của tôi')).toBeInTheDocument();
+    expect(within(itemFor('Library talk')).getByText('Thư viện')).toBeInTheDocument();
+  });
+
+  it('filters by origin through the api', async () => {
+    const fetch = mockBackend({
+      ...signedIn,
+      'GET /videos': [json(200, [mine, lib])],
+      'GET /me/limits': [limits()],
+    });
+    renderApp('/videos', fetch);
+    const user = userEvent.setup();
+    await screen.findByText('My talk');
+    const filter = await screen.findByRole('combobox', { name: 'Hiển thị' });
+    expect(
+      within(filter)
+        .getAllByRole('option')
+        .map((o) => o.textContent),
+    ).toEqual(['Tất cả', 'Của tôi', 'Thư viện']);
+    await user.selectOptions(filter, 'library');
+    await waitFor(() =>
+      expect(fetch.mock.calls.some(([u]) => u === '/api/videos?origin=library')).toBe(true),
+    );
+    await user.selectOptions(filter, 'mine');
+    await waitFor(() => expect(fetch.mock.calls.some(([u]) => u === '/api/videos?origin=mine')).toBe(true));
+  });
+
+  it('offers no filter to a learner without library access and without library lessons', async () => {
+    const fetch = mockBackend({
+      ...signedIn,
+      'GET /videos': [json(200, [mine])],
+      'GET /me/limits': [limits({ libraryAccess: false })],
+    });
+    renderApp('/videos', fetch);
+    await screen.findByText('My talk');
+    await screen.findByTestId('quota-line');
+    expect(screen.queryByRole('combobox', { name: 'Hiển thị' })).not.toBeInTheDocument();
+  });
+});
+
+describe('VideoListPage progress and cancel (spec 004 US2, T039)', () => {
+  const WAITING_ID = 'dddddddd-0000-0000-0000-000000000001';
+  const waiting = (over: Partial<Video> = {}) =>
+    video({
+      id: WAITING_ID,
+      title: 'Waiting talk',
+      status: 'queued',
+      origin: 'mine',
+      progress: { stage: 'waiting', queuePosition: 4, capReached: false },
+      cancellable: true,
+      ...over,
+    });
+  const deletes = (fetch: ReturnType<typeof mockBackend>) =>
+    fetch.mock.calls.filter(([, init]) => init.method === 'DELETE');
+
+  it('polls every 10 s', () => {
+    expect(VIDEO_LIST_POLL_MS).toBe(10_000);
+  });
+
+  it('shows the queue position, the cap note, the worker stage and the failure reason', async () => {
+    const capped = waiting({
+      id: 'dddddddd-0000-0000-0000-000000000002',
+      title: 'Capped talk',
+      progress: { stage: 'waiting', queuePosition: 9, capReached: true },
+    });
+    const working = video({
+      id: 'dddddddd-0000-0000-0000-000000000003',
+      title: 'Working talk',
+      status: 'processing',
+      progress: { stage: 'transcribing', queuePosition: null, capReached: false },
+    });
+    const tooLong = video({
+      id: 'dddddddd-0000-0000-0000-000000000004',
+      title: 'Long talk',
+      status: 'failed',
+      errorCode: 'too_long',
+      lastError: 'duration over limit',
+    });
+    const fetch = mockBackend({
+      ...signedIn,
+      'GET /videos': [json(200, [waiting(), capped, working, tooLong])],
+      'GET /me/limits': [limits()],
+    });
+    renderApp('/videos', fetch);
+    await screen.findByText('Waiting talk');
+    expect(itemFor('Waiting talk')).toHaveTextContent('Đang chờ: còn 4 bài trước bài của bạn.');
+    expect(itemFor('Capped talk')).toHaveTextContent(
+      'Đang chờ: hôm nay đã đạt giới hạn xử lý. Bài của bạn sẽ bắt đầu vào ngày mai.',
+    );
+    expect(itemFor('Working talk')).toHaveTextContent('Đang xử lý: chép lời');
+    await waitFor(() => expect(itemFor('Long talk')).toHaveTextContent('Video này dài hơn 30 phút.'));
+  });
+
+  it('keeps polling while a lesson is waiting and stops when it is ready', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const fetch = mockBackend({
+      ...signedIn,
+      'GET /videos': [
+        json(200, [waiting()]),
+        json(200, [waiting({ status: 'ready', progress: null, cancellable: false })]),
+      ],
+      'GET /me/limits': [limits()],
+    });
+    renderApp('/videos', fetch);
+    await screen.findByText('Waiting talk');
+    await act(() => vi.advanceTimersByTimeAsync(10_000));
+    await waitFor(() => expect(itemFor('Waiting talk')).toHaveTextContent('Sẵn sàng'));
+    const before = getCalls(fetch);
+    await act(() => vi.advanceTimersByTimeAsync(30_000));
+    expect(getCalls(fetch)).toBe(before);
+  });
+
+  it('asks before cancelling; cancel calls DELETE and reloads the list and the quota', async () => {
+    const fetch = mockBackend({
+      ...signedIn,
+      'GET /videos': [json(200, [waiting()]), json(200, [])],
+      'GET /me/limits': [limits({ usedToday: 1 }), limits({ usedToday: 0 })],
+      [`DELETE /videos/${WAITING_ID}`]: [new Response(null, { status: 204 })],
+    });
+    renderApp('/videos', fetch);
+    const user = userEvent.setup();
+    await screen.findByText('Waiting talk');
+    expect(await screen.findByTestId('quota-line')).toHaveTextContent('Bài mới hôm nay: 1/1');
+
+    await user.click(screen.getByRole('button', { name: 'Hủy bài: Waiting talk' }));
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toHaveTextContent('Hủy bài này? Bạn có thể thêm bài khác trong hôm nay.');
+    await user.click(within(dialog).getByRole('button', { name: 'Không' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(deletes(fetch)).toHaveLength(0);
+
+    await user.click(screen.getByRole('button', { name: 'Hủy bài: Waiting talk' }));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Hủy bài' }));
+    await waitFor(() => expect(screen.queryByText('Waiting talk')).not.toBeInTheDocument());
+    expect(deletes(fetch)).toHaveLength(1);
+    await waitFor(() => expect(screen.getByTestId('quota-line')).toHaveTextContent('Bài mới hôm nay: 0/1'));
+  });
+
+  it('shows cancel.started when the worker took the lesson first (409)', async () => {
+    const fetch = mockBackend({
+      ...signedIn,
+      'GET /videos': [json(200, [waiting()])],
+      'GET /me/limits': [limits()],
+      [`DELETE /videos/${WAITING_ID}`]: [codedProblem(409, 'already_started')],
+    });
+    renderApp('/videos', fetch);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Hủy bài: Waiting talk' }));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Hủy bài' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Bài đã bắt đầu xử lý, không thể hủy nữa.');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('has no cancel action on lessons that are not cancellable', async () => {
+    const fetch = mockBackend({
+      ...signedIn,
+      'GET /videos': [
+        json(200, [waiting({ cancellable: false }), video({ title: 'Lib', origin: 'library' })]),
+      ],
+      'GET /me/limits': [limits()],
+    });
+    renderApp('/videos', fetch);
+    await screen.findByText('Waiting talk');
+    expect(screen.queryByRole('button', { name: /^Hủy bài/ })).not.toBeInTheDocument();
+  });
+});

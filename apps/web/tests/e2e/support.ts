@@ -3,6 +3,8 @@
 import type { BrowserContext, Page, Request, Route } from '@playwright/test';
 
 export const VIDEO_ID = '11111111-1111-4111-8111-111111111111';
+/** Stands in for the presigned link of the audio store (spec 002 T044); not a real store. */
+export const AUDIO_URL = 'https://audio-store.test/lesson.wav';
 export const SEG = (n: number) => `22222222-2222-4222-8222-00000000000${n}`;
 
 export interface Segment {
@@ -63,6 +65,9 @@ export class FakeBackend {
   patches: Record<string, unknown>[] = [];
   finishes: Record<string, unknown>[] = [];
   segmentPatches: Record<string, unknown>[] = [];
+  /** `audio` makes the lesson an audio lesson played from `AUDIO_URL` (spec 002 US2). */
+  source: 'youtube' | 'audio' = 'youtube';
+  audioUrlRequests = 0;
   private seq = 0;
 
   constructor(
@@ -95,7 +100,14 @@ export class FakeBackend {
     const current = this.segments[this.currentSegmentIdx];
     const open = current ? this.openAttempt(current.id) : null;
     return {
-      video: { id: VIDEO_ID, youtubeId: 'abcdefghijk', title: 'Small talk', status: 'ready', durationS: 60 },
+      video: {
+        id: VIDEO_ID,
+        source: this.source,
+        youtubeId: this.source === 'audio' ? null : 'abcdefghijk',
+        title: 'Small talk',
+        status: 'ready',
+        durationS: 60,
+      },
       segments: this.segments,
       progress: { currentSegmentIdx: this.currentSegmentIdx, openAttempt: open ? progressOf(open) : null },
       segmentStatus: this.segments.map((s) => ({
@@ -125,6 +137,11 @@ export class FakeBackend {
     if (method === 'POST' && path === '/auth/refresh')
       return json(200, { accessToken: 'test-token', expiresIn: 900 });
     if (method === 'GET' && path === `/videos/${VIDEO_ID}/lesson`) return json(200, this.lesson());
+    if (method === 'GET' && path === `/videos/${VIDEO_ID}/audio`) {
+      if (this.source !== 'audio') return json(409, { type: 'urn:dictation:problem:not_audio', status: 409 });
+      this.audioUrlRequests += 1;
+      return json(200, { url: AUDIO_URL, expiresAt: new Date(Date.now() + 900_000).toISOString() });
+    }
     if (method === 'POST' && path === '/sessions') return json(201, { id: this.id('33333333') });
     if (method === 'POST' && /^\/sessions\/[^/]+\/end$/.test(path)) return route.fulfill({ status: 204 });
     if (method === 'PUT' && path === `/progress/${VIDEO_ID}`) {
@@ -299,9 +316,62 @@ const YT_STUB = `
 })();
 `;
 
+/**
+ * A WAV file of `seconds` of a quiet 220 Hz tone (8 kHz, mono, 16 bit). It stands in for the
+ * lesson's M4A: Playwright's Chromium has no AAC decoder, and the controller only needs a media
+ * clock that plays, seeks and stops.
+ */
+export function wavFixture(seconds = 12): Buffer {
+  const rate = 8000;
+  const samples = rate * seconds;
+  const buf = Buffer.alloc(44 + samples * 2);
+  buf.write('RIFF', 0);
+  buf.writeUInt32LE(36 + samples * 2, 4);
+  buf.write('WAVE', 8);
+  buf.write('fmt ', 12);
+  buf.writeUInt32LE(16, 16);
+  buf.writeUInt16LE(1, 20); // PCM
+  buf.writeUInt16LE(1, 22); // mono
+  buf.writeUInt32LE(rate, 24);
+  buf.writeUInt32LE(rate * 2, 28);
+  buf.writeUInt16LE(2, 32);
+  buf.writeUInt16LE(16, 34);
+  buf.write('data', 36);
+  buf.writeUInt32LE(samples * 2, 40);
+  for (let i = 0; i < samples; i++) {
+    buf.writeInt16LE(Math.round(Math.sin((2 * Math.PI * 220 * i) / rate) * 2000), 44 + i * 2);
+  }
+  return buf;
+}
+
+/** Serves `file` with HTTP Range support, like the object store. */
+async function serveRange(route: Route, request: Request, file: Buffer, contentType: string) {
+  const range = /^bytes=(\d*)-(\d*)$/.exec((await request.allHeaders()).range ?? '');
+  if (!range) {
+    return route.fulfill({
+      status: 200,
+      headers: { 'content-type': contentType, 'accept-ranges': 'bytes' },
+      body: file,
+    });
+  }
+  const start = range[1] ? Number(range[1]) : 0;
+  const end = range[2] ? Math.min(Number(range[2]), file.length - 1) : file.length - 1;
+  return route.fulfill({
+    status: 206,
+    headers: {
+      'content-type': contentType,
+      'accept-ranges': 'bytes',
+      'content-range': `bytes ${start}-${end}/${file.length}`,
+    },
+    body: file.subarray(start, end + 1),
+  });
+}
+
 export async function prepare(context: BrowserContext, backend: FakeBackend) {
   // No real network: block everything external except the stubbed YouTube script.
   await context.route(/^https?:\/\/(?!localhost)/, (route) => route.abort());
+  const wav = wavFixture();
+  await context.route(AUDIO_URL, (route, request) => serveRange(route, request, wav, 'audio/wav'));
   await context.route('https://www.youtube.com/iframe_api', (route) =>
     route.fulfill({ status: 200, contentType: 'text/javascript', body: YT_STUB }),
   );

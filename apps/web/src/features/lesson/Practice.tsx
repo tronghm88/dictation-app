@@ -68,7 +68,12 @@ interface PracticeProps {
   /** "Câu n chính xác · x điểm" of the sentence just finished, shown until the learner acts. */
   arrivalNote: string | null;
   onSegmentUpdated(segment: Segment, vocab: VocabItem[]): void;
+  /** False on library lessons: no "Sửa đáp án", a read-only hint instead (spec 004 FR-030a). */
+  canCorrect?: boolean;
 }
+
+/** ui-text `library.readOnly`. */
+export const LIBRARY_READ_ONLY = 'Không sửa được câu trong bài thư viện. Hãy dùng "Báo đáp án sai".';
 
 type Notice = 'empty' | 'incorrect' | null;
 type Panel = 'correct' | 'report' | null;
@@ -111,6 +116,7 @@ function AnswerText({ segment }: { segment: Segment }) {
 /** One sentence: playback controls, time bar, counter, free-typing input and result (US2). */
 export function Practice(props: PracticeProps) {
   const { api, segment, index, total, player, rate, rate2, grading } = props;
+  const canCorrect = props.canCorrect ?? true;
   const answerId = useId();
   const answerRef = useRef<HTMLTextAreaElement>(null);
   const mainRef = useRef<HTMLButtonElement>(null);
@@ -555,20 +561,27 @@ export function Practice(props: PracticeProps) {
               <button type="button" className={styles.pill} onClick={redo}>
                 Làm lại câu này
               </button>
-              <button
-                type="button"
-                className={styles.pill}
-                aria-expanded={panel === 'correct'}
-                onClick={() => setPanel(panel === 'correct' ? null : 'correct')}
-              >
-                Sửa đáp án
-              </button>
+              {canCorrect && (
+                <button
+                  type="button"
+                  className={styles.pill}
+                  aria-expanded={panel === 'correct'}
+                  onClick={() => setPanel(panel === 'correct' ? null : 'correct')}
+                >
+                  Sửa đáp án
+                </button>
+              )}
             </div>
+            {!canCorrect && (
+              <p className="hint" data-testid="library-read-only">
+                {LIBRARY_READ_ONLY}
+              </p>
+            )}
           </div>
         )}
       </div>
 
-      {panel === 'correct' && done && (
+      {panel === 'correct' && done && canCorrect && (
         <CorrectAnswerForm
           api={api}
           segment={segment}

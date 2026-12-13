@@ -114,6 +114,37 @@
   pointer-events: none;
 }
 
+/* Audio lessons: the shared placeholder with the lesson title, in place of the video (spec 002 FR-021). */
+.audioPlaceholder {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 12px;
+  background: #1b2633;
+  pointer-events: none;
+}
+
+.audioPlaceholderImage {
+  width: 60%;
+  max-height: 70%;
+  object-fit: contain;
+}
+
+.audioPlaceholderTitle {
+  margin: 0;
+  max-width: 100%;
+  color: #e6edf3;
+  font-weight: 600;
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .videoHidden {
   position: absolute;
   inset: 0;

@@ -17,4 +17,9 @@ export type {
   Card,
   Meta,
   SignupRequest,
+  VideoAdded,
+  AudioUrl,
+  MyLimits,
+  JobStage,
+  LessonSource,
 } from './types';

@@ -1,5 +1,14 @@
 import { toApiError } from './errors';
-import type { AccessToken, HttpMethod, Operation, PathsWith, RequestOptions, SuccessBody } from './types';
+import type {
+  AccessToken,
+  AudioUrl,
+  HttpMethod,
+  MyLimits,
+  Operation,
+  PathsWith,
+  RequestOptions,
+  SuccessBody,
+} from './types';
 
 type FetchLike = (input: string, init: RequestInit) => Promise<Response>;
 
@@ -36,11 +45,24 @@ export interface ApiClient {
     path: P,
     ...args: Args<Operation<P, 'patch'>>
   ): Promise<SuccessBody<Operation<P, 'patch'>>>;
+  delete<P extends PathsWith<'delete'>>(
+    path: P,
+    ...args: Args<Operation<P, 'delete'>>
+  ): Promise<SuccessBody<Operation<P, 'delete'>>>;
   /** Like `post`, but also returns the HTTP status (for example 201 new vs 200 existing). */
   postWithStatus<P extends PathsWith<'post'>>(
     path: P,
     ...args: Args<Operation<P, 'post'>>
   ): Promise<{ status: number; body: SuccessBody<Operation<P, 'post'>> }>;
+  /**
+   * Short-lived link to the playback file of an audio lesson (spec 002 R5). The URL is a bearer
+   * credential until it expires: keep it in memory only and never log it.
+   */
+  getAudioUrl(videoId: string): Promise<AudioUrl>;
+  /** The learner's daily lesson quota and length limits (spec 004 FR-022). */
+  getLimits(): Promise<MyLimits>;
+  /** Cancels a waiting own lesson (spec 004 FR-028a); `409 already_started` once the worker has it. */
+  cancelVideo(videoId: string): Promise<void>;
   /** Current access token (memory only, never persisted). */
   getAccessToken(): string | null;
   setAccessToken(token: string | null): void;
@@ -174,7 +196,13 @@ export function createApiClient(config: ApiClientConfig = {}): ApiClient {
     post: call('post'),
     put: call('put'),
     patch: call('patch'),
+    delete: call('delete'),
     postWithStatus: (path: string, options?: RawOptions) => requestWithStatus('post', path, options),
+    getAudioUrl: (videoId: string) => request('get', '/videos/{id}/audio', { params: { id: videoId } }),
+    getLimits: () => request('get', '/me/limits'),
+    cancelVideo: async (videoId: string) => {
+      await request('delete', '/videos/{id}', { params: { id: videoId } });
+    },
     getAccessToken: () => accessToken,
     setAccessToken: (token: string | null) => {
       accessToken = token;

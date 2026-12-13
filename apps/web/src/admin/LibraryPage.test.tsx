@@ -1,0 +1,153 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { codedProblem, json, mockBackend, problem, renderApp } from '../test/renderApp';
+
+const SESSION = { email: 'admin@example.com', idleTimeoutMin: 30, maxSessionH: 8 };
+const ID_1 = 'aaaaaaaa-0000-4000-8000-000000000001';
+const ID_2 = 'aaaaaaaa-0000-4000-8000-000000000002';
+
+const item = (over: Record<string, unknown> = {}) => ({
+  id: ID_1,
+  title: 'Job interview basics',
+  source: 'youtube',
+  durationS: 612.4,
+  status: 'ready',
+  origin: 'admin_link',
+  movedFrom: null,
+  category: null,
+  cefrLevel: null,
+  tags: [],
+  levelEstimate: null,
+  learnersStarted: 3,
+  createdAt: '2026-12-12T08:00:00Z',
+  removedAt: null,
+  ...over,
+});
+
+const ITEMS = [
+  item(),
+  item({ id: ID_2, title: 'Unit 3', source: 'audio', durationS: 95, status: 'queued', learnersStarted: 0 }),
+];
+const page = (items: unknown[], extra: object = {}) =>
+  json(200, { items, page: 1, pageSize: 50, total: items.length, ...extra });
+
+function renderAdmin(path: string, routes: Parameters<typeof mockBackend>[0] = {}) {
+  const fetch = mockBackend({
+    'POST /auth/refresh': [problem(401, 'Unauthorized')],
+    'GET /admin/session': [json(200, SESSION)],
+    'GET /admin/library': [page(ITEMS)],
+    ...routes,
+  });
+  vi.stubGlobal('fetch', fetch);
+  return { fetch, ...renderApp(path, fetch) };
+}
+
+const calls = (fetch: ReturnType<typeof mockBackend>, method: string, path: string) =>
+  fetch.mock.calls.filter(
+    ([u, i]) => (i as RequestInit).method === method && String(u).split('?')[0] === path,
+  );
+
+const row = async (title: string) => (await screen.findByRole('link', { name: title })).closest('tr')!;
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe('LibraryPage (spec 004 US1, T023)', () => {
+  it('has a nav link in the admin layout', async () => {
+    renderAdmin('/admin/library');
+    const nav = await screen.findByRole('navigation', { name: 'Quản trị' });
+    expect(within(nav).getByRole('link', { name: 'Thư viện' })).toHaveAttribute('href', '/admin/library');
+    expect(within(nav).getByRole('link', { name: 'Người dùng' })).toHaveAttribute('href', '/admin/users');
+  });
+
+  it('lists title, type, length, status and learners started', async () => {
+    renderAdmin('/admin/library');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Thư viện bài học' })).toBeInTheDocument();
+    const first = await row('Job interview basics');
+    for (const h of ['Tiêu đề', 'Loại', 'Độ dài', 'Trạng thái', 'Người học đã bắt đầu']) {
+      expect(screen.getByRole('columnheader', { name: h })).toBeInTheDocument();
+    }
+    expect(within(first).getByText('YouTube')).toBeInTheDocument();
+    expect(within(first).getByText('10:12')).toBeInTheDocument();
+    expect(within(first).getByText('Sẵn sàng')).toBeInTheDocument();
+    expect(within(first).getByText('3')).toBeInTheDocument();
+    const second = await row('Unit 3');
+    expect(within(second).getByText('Audio')).toBeInTheDocument();
+    expect(within(second).getByText('1:35')).toBeInTheDocument();
+    expect(within(second).getByText('Đang chờ')).toBeInTheDocument();
+  });
+
+  it('adds a YouTube link and reloads the list', async () => {
+    const { fetch } = renderAdmin('/admin/library', {
+      'POST /admin/library/youtube': [json(201, item({ id: ID_2, status: 'queued', title: null }))],
+    });
+    const user = userEvent.setup();
+    await row('Job interview basics');
+    await user.type(screen.getByLabelText('Link YouTube'), '  https://youtu.be/dQw4w9WgXcQ ');
+    await user.click(screen.getByRole('button', { name: 'Thêm vào thư viện' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('Đã thêm vào thư viện.');
+    const post = calls(fetch, 'POST', '/api/admin/library/youtube')[0];
+    expect(JSON.parse(String(post?.[1].body))).toEqual({ url: 'https://youtu.be/dQw4w9WgXcQ' });
+    expect(screen.getByLabelText('Link YouTube')).toHaveValue('');
+    await waitFor(() => expect(calls(fetch, 'GET', '/api/admin/library').length).toBeGreaterThan(1));
+  });
+
+  it('shows the already_in_library message with a link to the existing lesson', async () => {
+    renderAdmin('/admin/library', {
+      'POST /admin/library/youtube': [codedProblem(409, 'already_in_library', { videoId: ID_1 })],
+    });
+    const user = userEvent.setup();
+    await row('Job interview basics');
+    await user.type(screen.getByLabelText('Link YouTube'), 'https://youtu.be/dQw4w9WgXcQ');
+    await user.click(screen.getByRole('button', { name: 'Thêm vào thư viện' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Video này đã có trong thư viện.');
+    expect(within(alert).getByRole('link', { name: 'Mở bài đã có' })).toHaveAttribute(
+      'href',
+      `/admin/library/${ID_1}`,
+    );
+  });
+
+  it('asks for a link before calling the api', async () => {
+    const { fetch } = renderAdmin('/admin/library');
+    const user = userEvent.setup();
+    await row('Job interview basics');
+    await user.click(screen.getByRole('button', { name: 'Thêm vào thư viện' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Hãy dán link video YouTube.');
+    expect(calls(fetch, 'POST', '/api/admin/library/youtube')).toHaveLength(0);
+  });
+});
+
+describe('LibraryLessonPage (spec 004 US1, T023)', () => {
+  it('opens from the list and shows the sentences in order with their translation', async () => {
+    renderAdmin('/admin/library', {
+      [`GET /admin/library/${ID_1}`]: [
+        json(200, {
+          ...item(),
+          sentences: [
+            { idx: 1, text: 'Tell me about yourself.', translationVi: 'Hãy kể về bản thân bạn.' },
+            { idx: 0, text: 'Good morning.', translationVi: null },
+          ],
+        }),
+      ],
+    });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('link', { name: 'Job interview basics' }));
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Job interview basics' }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Các câu (2)' })).toBeInTheDocument();
+    const items = within(screen.getByRole('list', { name: 'Các câu trong bài' })).getAllByRole('listitem');
+    expect(items[0]).toHaveTextContent('Good morning.');
+    expect(items[1]).toHaveTextContent('Tell me about yourself.');
+    expect(items[1]).toHaveTextContent('Hãy kể về bản thân bạn.');
+    expect(screen.getByRole('link', { name: '← Thư viện' })).toHaveAttribute('href', '/admin/library');
+  });
+
+  it('says when the lesson does not exist', async () => {
+    renderAdmin(`/admin/library/${ID_2}`, { [`GET /admin/library/${ID_2}`]: [problem(404, 'Not found')] });
+    expect(await screen.findByRole('alert')).toHaveTextContent('Không tìm thấy bài học này.');
+  });
+});
