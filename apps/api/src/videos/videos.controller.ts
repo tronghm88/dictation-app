@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Header, Param, Post, Query, Res, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Header, HttpCode, Param, Post, Query, Res, UseGuards } from '@nestjs/common';
 import type { Response } from 'express';
 import { CurrentUserId, JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { ProblemException } from '../common/http/problem';
@@ -27,7 +27,7 @@ const LIST_QUERY_SCHEMA = {
   properties: { origin: { enum: ['mine', 'library'] } },
 } as const;
 
-/** `POST /videos` and `GET /videos` (contracts/public-api.openapi.yaml). */
+/** `POST /videos`, `GET /videos` and `DELETE /videos/{id}` (contracts/public-api.openapi.yaml). */
 @Controller('videos')
 @UseGuards(JwtAuthGuard)
 export class VideosController {
@@ -50,13 +50,16 @@ export class VideosController {
     }
     const { video, created } = await this.videos.add(userId, youtubeId);
     res.status(created ? 201 : 200);
-    return toVideoDto(video, userId);
+    const states = await this.videos.lessonStates(userId, [video]);
+    return toVideoDto(video, userId, states.get(video.id));
   }
 
   @Get()
   async list(@CurrentUserId() userId: string, @Query() query: unknown): Promise<VideoDto[]> {
     const { origin } = validateBody<{ origin?: VideoOriginFilter }>(LIST_QUERY_SCHEMA, query, 422);
-    return (await this.videos.list(userId, origin)).map((v) => toVideoDto(v, userId));
+    const videos = await this.videos.list(userId, origin);
+    const states = await this.videos.lessonStates(userId, videos);
+    return videos.map((v) => toVideoDto(v, userId, states.get(v.id)));
   }
 
   /** Short-lived play link of an audio lesson (spec 002 FR-024b); never cached. */
@@ -64,5 +67,12 @@ export class VideosController {
   @Header('Cache-Control', 'no-store')
   audio(@CurrentUserId() userId: string, @Param('id') id: string): Promise<AudioUrlDto> {
     return this.videos.audioUrl(userId, id);
+  }
+
+  /** 204 deleted or cancelled; 404 not own; 409 already_started; 502 audio store down (spec 004 FR-028a, 002 FR-027). */
+  @Delete(':id')
+  @HttpCode(204)
+  async delete(@CurrentUserId() userId: string, @Param('id') id: string): Promise<void> {
+    await this.videos.delete(userId, id);
   }
 }

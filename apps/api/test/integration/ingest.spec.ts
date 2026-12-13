@@ -16,7 +16,7 @@ describe('ingest API (US1)', () => {
   const http = () => request(app.getHttpServer());
 
   beforeAll(async () => {
-    app = await createTestApp();
+    app = await createTestApp({ LESSON_DAILY_QUOTA_DEFAULT: '100' }); // spec 004 quota tested in quota.spec.ts
   });
   afterAll(async () => {
     await app.close();
@@ -81,8 +81,8 @@ describe('ingest API (US1)', () => {
         payload: {
           youtubeId: 'dQw4w9WgXcQ',
           config: { segmentation: SERVER_DEFAULTS.segmentation, asr: SERVER_DEFAULTS.asr },
-          // spec 004 research R9: YOUTUBE_MAX_DURATION_MIN default 30
-          limits: { maxDurationS: 1800 },
+          // spec 004 research R9: YOUTUBE_MAX_DURATION_MIN (default 30) for a learner job
+          limits: { maxDurationS: 30 * 60 },
         },
       });
 
@@ -439,7 +439,7 @@ describe('ingest API rate limit per device', () => {
   let app: INestApplication;
 
   beforeAll(async () => {
-    app = await createTestApp({ INGEST_RATE_LIMIT_MAX: '3', INGEST_RATE_LIMIT_WINDOW_S: '60' });
+    app = await createTestApp({ INGEST_RATE_LIMIT_MAX: '3', INGEST_RATE_LIMIT_WINDOW_S: '60', LESSON_DAILY_QUOTA_DEFAULT: '100' });
   });
   afterAll(async () => {
     await app.close();

@@ -1,6 +1,8 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import type { UserStatus } from '@prisma/client';
 import type { Request } from 'express';
+import type { QuotaSetting } from '../audit/audit.service';
+import { ProblemException } from '../common/http/problem';
 import { validateBody } from '../common/http/validate';
 import type { AdminIdentity } from './admin-auth.service';
 import { AdminSessionGuard, CurrentAdmin } from './admin-session.guard';
@@ -22,6 +24,27 @@ const PASSWORD_SCHEMA = {
   additionalProperties: false,
   properties: { password: { type: 'string', minLength: 8, maxLength: 256 } },
 } as const;
+
+const DAILY_QUOTA_SCHEMA = {
+  type: 'object',
+  required: ['mode'],
+  additionalProperties: false,
+  properties: { mode: { enum: ['default', 'custom', 'unlimited'] }, value: {} },
+} as const;
+
+/** `{ mode: custom, value: 0–1000 }`, `{ mode: default }` or `{ mode: unlimited }`; else `422 invalid_quota`. */
+function parseQuotaSetting(body: unknown): QuotaSetting {
+  const { mode, value } = validateBody<{ mode: QuotaSetting['mode']; value?: unknown }>(DAILY_QUOTA_SCHEMA, body, 422);
+  const invalid = (): never => {
+    throw new ProblemException(422, {
+      code: 'invalid_quota',
+      detail: 'The daily quota must be a whole number from 0 to 1000, "default" or "unlimited".',
+    });
+  };
+  if (mode !== 'custom') return value === undefined ? { mode } : invalid();
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value > 1000) return invalid();
+  return { mode, value };
+}
 
 /** User management api (contracts/admin-api.md). Admin session only. */
 @Controller('admin/users')
@@ -73,6 +96,17 @@ export class AdminUsersController {
     @Req() req: Request,
   ): Promise<AdminUserDto> {
     return this.users.enable(id, { adminId: admin.adminId, ip: req.ip });
+  }
+
+  /** spec 004 FR-021: 200 user item; 422 invalid_quota; 404 unknown id or the library account. */
+  @Put(':id/daily-quota')
+  setDailyQuota(
+    @Param('id') id: string,
+    @Body() body: unknown,
+    @CurrentAdmin() admin: AdminIdentity,
+    @Req() req: Request,
+  ): Promise<AdminUserDto> {
+    return this.users.setDailyQuota(id, parseQuotaSetting(body), { adminId: admin.adminId, ip: req.ip });
   }
 
   @Post(':id/password')

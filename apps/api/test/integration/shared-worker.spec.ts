@@ -52,7 +52,7 @@ describe('shared worker (spec 003 US5)', () => {
 
   describe('with SHARED_WORKER_ENABLED=true', () => {
     beforeAll(async () => {
-      app = await createTestApp({ SHARED_WORKER_ENABLED: 'true' });
+      app = await createTestApp({ SHARED_WORKER_ENABLED: 'true', LESSON_DAILY_QUOTA_DEFAULT: '100' });
     });
     afterAll(async () => {
       await app.close();
@@ -180,7 +180,7 @@ describe('shared worker (spec 003 US5)', () => {
 
   describe('with SHARED_WORKER_ENABLED=false (default)', () => {
     beforeAll(async () => {
-      app = await createTestApp();
+      app = await createTestApp({ LESSON_DAILY_QUOTA_DEFAULT: '100' });
     });
     afterAll(async () => {
       await app.close();

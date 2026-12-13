@@ -61,7 +61,7 @@ describe('admin user management (spec 003 US4, US6, US7)', () => {
   });
 
   describe('US4: list', () => {
-    it('lists newest first, 50 per page, with total and pendingCount, and only the five fields', async () => {
+    it('lists newest first, 50 per page, with total and pendingCount, and only the account fields', async () => {
       await seedUsers(100, 'pending');
       await seedUsers(0);
       await createUser('owner@example.com', 'owner password', 'active');
@@ -72,11 +72,14 @@ describe('admin user management (spec 003 US4, US6, US7)', () => {
       expect(first.body.items).toHaveLength(50);
       expect(first.body.items[0].email).toBe('owner@example.com');
       expect(first.body.items[1].email).toBe('user099@example.com');
+      // spec 004 FR-011, FR-021 add libraryAccess and dailyLessonQuota (contracts/admin-api-delta.md)
       expect(Object.keys(first.body.items[0]).sort()).toEqual([
         'createdAt',
+        'dailyLessonQuota',
         'email',
         'id',
         'lastSignInAt',
+        'libraryAccess',
         'status',
       ]);
 
@@ -288,6 +291,118 @@ describe('admin user management (spec 003 US4, US6, US7)', () => {
       expect(short.status).toBe(422);
       expect(short.body.code).toBe('validation_error');
       expect((await act(u.id, 'password', { password: 'x'.repeat(257) })).status).toBe(422);
+    });
+  });
+
+  describe('spec 004 US2: daily lesson quota (FR-021)', () => {
+    const setQuota = (id: string, body: unknown) =>
+      http()
+        .put(`/api/admin/users/${id}/daily-quota`)
+        .set('Origin', TEST_ORIGIN)
+        .set('Cookie', cookie)
+        .send(body as object);
+    const learnerAdd = async (email: string, password: string, youtubeId: string) => {
+      const token = (await login(email, password)).body.accessToken as string;
+      return http().post('/api/videos').set('Authorization', `Bearer ${token}`).send({ url: `https://youtu.be/${youtubeId}` });
+    };
+
+    it('lists libraryAccess and dailyLessonQuota (default shows the configured value); the library account is not listed', async () => {
+      const u = await createUser('a@example.com', 'some password 1');
+      await testPrisma().user.update({ where: { id: u.id }, data: { libraryAccess: true } });
+      const res = await list();
+      expect(res.status).toBe(200);
+      expectMatchesContract(res, 'GET', '/admin/users');
+      expect(res.body.items).toHaveLength(1);
+      expect(res.body.items[0]).toMatchObject({
+        id: u.id,
+        libraryAccess: true,
+        dailyLessonQuota: { mode: 'default', value: 1 },
+      });
+    });
+
+    it('sets custom, unlimited and default; each change is audited with old and new value', async () => {
+      const u = await createUser('a@example.com', 'some password 1');
+
+      const custom = await setQuota(u.id, { mode: 'custom', value: 3 });
+      expect(custom.status).toBe(200);
+      expectMatchesContract(custom, 'PUT', '/admin/users/{id}/daily-quota');
+      expect(custom.body).toMatchObject({ id: u.id, dailyLessonQuota: { mode: 'custom', value: 3 } });
+      expect(await testPrisma().user.findUniqueOrThrow({ where: { id: u.id } })).toMatchObject({
+        dailyLessonQuota: 3,
+        dailyLessonQuotaUnlimited: false,
+      });
+
+      const unlimited = await setQuota(u.id, { mode: 'unlimited' });
+      expect(unlimited.body.dailyLessonQuota).toEqual({ mode: 'unlimited', value: null });
+      expect(await testPrisma().user.findUniqueOrThrow({ where: { id: u.id } })).toMatchObject({
+        dailyLessonQuota: null,
+        dailyLessonQuotaUnlimited: true,
+      });
+
+      const zero = await setQuota(u.id, { mode: 'custom', value: 0 });
+      expect(zero.body.dailyLessonQuota).toEqual({ mode: 'custom', value: 0 });
+
+      const reset = await setQuota(u.id, { mode: 'default' });
+      expect(reset.body.dailyLessonQuota).toEqual({ mode: 'default', value: 1 });
+      expect(await testPrisma().user.findUniqueOrThrow({ where: { id: u.id } })).toMatchObject({
+        dailyLessonQuota: null,
+        dailyLessonQuotaUnlimited: false,
+      });
+
+      const audit = await testPrisma().auditEvent.findMany({ where: { kind: 'quota_set' }, orderBy: { at: 'asc' } });
+      expect(audit.map((a) => a.detail)).toEqual([
+        { before: { mode: 'default' }, after: { mode: 'custom', value: 3 } },
+        { before: { mode: 'custom', value: 3 }, after: { mode: 'unlimited' } },
+        { before: { mode: 'unlimited' }, after: { mode: 'custom', value: 0 } },
+        { before: { mode: 'custom', value: 0 }, after: { mode: 'default' } },
+      ]);
+      expect(audit[0]).toMatchObject({ outcome: 'ok', targetUserId: u.id });
+      expect(audit[0]!.targetEmailMasked).not.toBe('a@example.com');
+    });
+
+    it('takes effect on the learner\'s next add', async () => {
+      const u = await createUser('a@example.com', 'some password 1');
+      expect((await learnerAdd(u.email, u.password, 'aaaaaaaaaaa')).status).toBe(201);
+      expect((await learnerAdd(u.email, u.password, 'bbbbbbbbbbb')).body.code).toBe('quota_reached');
+      await setQuota(u.id, { mode: 'custom', value: 2 });
+      expect((await learnerAdd(u.email, u.password, 'bbbbbbbbbbb')).status).toBe(201);
+    });
+
+    it('422 invalid_quota outside 0–1000 or not a whole number; 422 for a malformed body; nothing changes', async () => {
+      const u = await createUser('a@example.com', 'some password 1');
+      for (const body of [
+        { mode: 'custom', value: 1001 },
+        { mode: 'custom', value: -1 },
+        { mode: 'custom', value: 1.5 },
+        { mode: 'custom', value: '3' },
+        { mode: 'custom' },
+        { mode: 'unlimited', value: 3 },
+      ]) {
+        const res = await setQuota(u.id, body);
+        expect(res.status).toBe(422);
+        expect(res.body.code).toBe('invalid_quota');
+      }
+      expect((await setQuota(u.id, { mode: 'weekly' })).status).toBe(422);
+      expect((await setQuota(u.id, { mode: 'default', extra: 1 })).status).toBe(422);
+      expect(await testPrisma().user.findUniqueOrThrow({ where: { id: u.id } })).toMatchObject({
+        dailyLessonQuota: null,
+        dailyLessonQuotaUnlimited: false,
+      });
+      expect(await testPrisma().auditEvent.count({ where: { kind: 'quota_set' } })).toBe(0);
+    });
+
+    it('404 for an unknown id and for the library account; needs an admin session and the Origin', async () => {
+      expect((await setQuota(uuidv7(), { mode: 'unlimited' })).status).toBe(404);
+      const library = await testPrisma().user.findFirstOrThrow({ where: { kind: 'library' } });
+      expect((await setQuota(library.id, { mode: 'unlimited' })).status).toBe(404);
+      const u = await createUser('a@example.com', 'some password 1');
+      expect(
+        (await http().put(`/api/admin/users/${u.id}/daily-quota`).set('Origin', TEST_ORIGIN).send({ mode: 'unlimited' }))
+          .status,
+      ).toBe(401);
+      expect(
+        (await http().put(`/api/admin/users/${u.id}/daily-quota`).set('Cookie', cookie).send({ mode: 'unlimited' })).status,
+      ).toBe(403);
     });
   });
 });

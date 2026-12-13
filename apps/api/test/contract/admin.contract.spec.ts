@@ -6,10 +6,13 @@ const user = {
   status: 'pending',
   createdAt: '2026-12-12T08:00:00Z',
   lastSignInAt: null,
+  // spec 004 FR-011, FR-021 (contracts/admin-api-delta.md)
+  libraryAccess: false,
+  dailyLessonQuota: { mode: 'default', value: 1 },
 };
 
-describe('admin api contract (spec 003 FR-032)', () => {
-  it('AdminUser has exactly id, email, status, createdAt, lastSignInAt', () => {
+describe('admin api contract (spec 003 FR-032, spec 004 FR-011/FR-021)', () => {
+  it('AdminUser has exactly id, email, status, createdAt, lastSignInAt, libraryAccess, dailyLessonQuota', () => {
     const page = { items: [user], page: 1, pageSize: 50, total: 1, pendingCount: 1 };
     expect(validateResponse('GET', '/admin/users', 200, page).valid).toBe(true);
     expect(
@@ -17,6 +20,26 @@ describe('admin api contract (spec 003 FR-032)', () => {
     ).toBe(false);
     const { lastSignInAt: _dropped, ...missing } = user;
     expect(validateResponse('GET', '/admin/users', 200, { ...page, items: [missing] }).valid).toBe(false);
+  });
+
+  it('dailyLessonQuota is { mode: default | custom | unlimited, value: 0–1000 | null } and nothing else', () => {
+    const page = (q: unknown) => ({ items: [{ ...user, dailyLessonQuota: q }], page: 1, pageSize: 50, total: 1, pendingCount: 0 });
+    for (const q of [
+      { mode: 'default', value: 1 },
+      { mode: 'custom', value: 0 },
+      { mode: 'custom', value: 1000 },
+      { mode: 'unlimited', value: null },
+    ]) {
+      expect(validateResponse('GET', '/admin/users', 200, page(q)).valid).toBe(true);
+    }
+    for (const q of [
+      { mode: 'weekly', value: 1 },
+      { mode: 'custom', value: 1001 },
+      { mode: 'custom' },
+      { mode: 'custom', value: 3, extra: true },
+    ]) {
+      expect(validateResponse('GET', '/admin/users', 200, page(q)).valid).toBe(false);
+    }
   });
 
   it('the page has exactly items, page, pageSize, total, pendingCount', () => {
@@ -38,6 +61,15 @@ describe('admin api contract (spec 003 FR-032)', () => {
     };
     expect(
       validateResponse('POST', '/admin/users/{id}/approve', 409, conflict, 'application/problem+json').valid,
+    ).toBe(true);
+  });
+
+  it('declares PUT daily-quota: 200 user item, 422 invalid_quota', () => {
+    const updated = { ...user, status: 'active', dailyLessonQuota: { mode: 'custom', value: 3 } };
+    expect(validateResponse('PUT', '/admin/users/{id}/daily-quota', 200, updated).valid).toBe(true);
+    const invalid = { type: 'urn:dictation:problem:invalid_quota', title: 't', status: 422, code: 'invalid_quota' };
+    expect(
+      validateResponse('PUT', '/admin/users/{id}/daily-quota', 422, invalid, 'application/problem+json').valid,
     ).toBe(true);
   });
 });

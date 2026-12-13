@@ -79,6 +79,18 @@ export function nextQuotaReset(now: Date, tz: string): Date {
   return new Date(target - offsetMs(first, tz));
 }
 
+/** `instant` as an RFC 3339 time with the offset of `tz`, e.g. `2026-12-14T00:00:00+07:00` (whole seconds). */
+export function formatInZone(instant: Date, tz: string): string {
+  const p = localParts(instant.getTime(), tz);
+  const offMin = Math.round(offsetMs(instant.getTime(), tz) / 60_000);
+  const sign = offMin < 0 ? '-' : '+';
+  const abs = Math.abs(offMin);
+  return (
+    `${pad(p.year, 4)}-${pad(p.month)}-${pad(p.day)}T${pad(p.hour)}:${pad(p.minute)}:${pad(p.second)}` +
+    `${sign}${pad(Math.floor(abs / 60))}:${pad(abs % 60)}`
+  );
+}
+
 /** SQL for the current quota day in `tz`: `(now() AT TIME ZONE tz)::date` (tz is a bound parameter). */
 export function quotaDaySql(tz: string): Prisma.Sql {
   return Prisma.sql`(now() AT TIME ZONE ${tz})::date`;
