@@ -70,7 +70,9 @@ class FakeApi:
         upload_url_errors: dict[str, Exception] | None = None,
         upload_errors: dict[str, Exception] | None = None,
         put_errors: dict[str, Exception] | None = None,
+        level_estimate: dict | None = None,
     ) -> None:
+        self.level_estimate = level_estimate
         self.imported = set(imported)
         self.max_duration_s = max_duration_s
         self.max_bytes = max_bytes
@@ -102,6 +104,7 @@ class FakeApi:
                     "audio": {"maxBytes": self.max_bytes},
                 },
                 "limits": {"maxDurationS": self.max_duration_s},
+                **({"levelEstimate": self.level_estimate} if self.level_estimate else {}),
             }
         )
 
@@ -687,3 +690,23 @@ def test_no_valid_level_still_imports_and_prints_no_level(tmp_path):
     assert outcomes(summary) == [("Episode 12.mp3", "imported", None)]
     assert r.lines[0] == "[1/1] Episode 12.mp3 … imported (3m12s, 2 sentences)"
     assert "levelEstimate" not in r.api.puts[0][1]["result"]
+
+
+def test_the_lookup_level_settings_turn_the_level_step_off(tmp_path):
+    api = FakeApi(level_estimate={"enabled": False, "runs": 1, "maxWords": 6000})
+    r = Run(tmp_path, api=api)
+    r.steps.llm.level_answer = LEVEL_ANSWER
+    r.add("Episode 12.mp3")
+    summary = r.run()
+    assert outcomes(summary) == [("Episode 12.mp3", "imported", None)]
+    assert r.steps.llm.level_prompts == []
+    assert "levelEstimate" not in r.api.puts[0][1]["result"]
+
+
+def test_the_lookup_level_settings_set_the_number_of_runs(tmp_path):
+    api = FakeApi(level_estimate={"enabled": True, "runs": 3, "maxWords": 6000})
+    r = Run(tmp_path, api=api)
+    r.steps.llm.level_answer = LEVEL_ANSWER
+    r.add("Episode 12.mp3")
+    r.run()
+    assert len(r.steps.llm.level_prompts) == 3

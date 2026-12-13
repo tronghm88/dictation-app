@@ -13,8 +13,9 @@ Per run:
    upload → `PUT` lesson. The work folder is deleted in `finally`. A failed file never stops
    the run, except: the device token is rejected (exit 1), or the api / audio store becomes
    unreachable (exit 4, the rest are "not processed").
-   The lookup answer has no level settings, so the level step uses the R15 defaults
-   (`level.DEFAULT_SETTINGS`: on, 1 run, 6,000 words); the file line shows the level when made.
+   The level settings come from the lookup answer (`levelEstimate`, the api's LEVEL_ESTIMATE_*);
+   an older api without them → the R15 defaults (`level.DEFAULT_SETTINGS`: on, 1 run, 6,000
+   words). The file line shows the level when one was made.
 
 The daily counter of `run-once` (`state.json`) is not touched (spec 002 FR-012). Upload URLs,
 tokens and transcripts are never printed or logged.
@@ -47,10 +48,10 @@ from worker.api_client import (
 )
 from worker.config import AsrSettings, SegmentationSettings, WorkerConfig, job_settings
 from worker.lesson import PipelineSteps, build_lesson
-from worker.models.ingest import AudioLessonIn, AudioLookupResponse
+from worker.models.ingest import AudioLessonIn, AudioLookupResponse, LevelEstimateSettings
 from worker.pipeline.convert import Converter
 from worker.pipeline.errors import PipelineError
-from worker.pipeline.level import DEFAULT_SETTINGS as LEVEL_SETTINGS
+from worker.pipeline.level import DEFAULT_SETTINGS as DEFAULT_LEVEL_SETTINGS
 from worker.pipeline.transcribe import check_english
 from worker.runner import hold_run_lock
 
@@ -234,6 +235,7 @@ class _RunContext:
     max_duration_s: float
     max_bytes: int
     dry_run: bool
+    level: LevelEstimateSettings = field(default_factory=lambda: DEFAULT_LEVEL_SETTINGS)
     seen: dict[str, FileOutcome] = field(default_factory=dict)
 
 
@@ -354,6 +356,7 @@ class Importer:
             max_duration_s=lookup.limits.maxDurationS,
             max_bytes=lookup.config.audio.maxBytes,
             dry_run=summary.dry_run,
+            level=lookup.levelEstimate or DEFAULT_LEVEL_SETTINGS,
         )
 
     def _one_file(self, path: Path, sha: str, ctx: _RunContext) -> FileOutcome:
@@ -437,7 +440,7 @@ class Importer:
         check_english(self.steps.transcriber, asr_wav, self.config.audioLanguageCheck)
         title = clean_text(path.stem, MAX_TITLE) or clean_text(path.name, MAX_TITLE) or "Audio"
         result = build_lesson(
-            asr_wav, duration, title, ctx.seg, ctx.asr, self.steps, self.config, prefix, level=LEVEL_SETTINGS
+            asr_wav, duration, title, ctx.seg, ctx.asr, self.steps, self.config, prefix, level=ctx.level
         )
 
         playback = converter.to_playback_m4a(path, work_dir)

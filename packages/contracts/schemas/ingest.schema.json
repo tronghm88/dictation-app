@@ -680,7 +680,7 @@
           "$ref": "#/$defs/JobLimits"
         },
         "levelEstimate": {
-          "description": "Level estimate settings for this import (LEVEL_ESTIMATE_*), as in the job payloads; optional for older servers",
+          "description": "Level estimate settings for this import (LEVEL_ESTIMATE_*)",
           "$ref": "#/$defs/LevelEstimateSettings"
         }
       }
