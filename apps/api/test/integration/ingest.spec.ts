@@ -83,6 +83,8 @@ describe('ingest API (US1)', () => {
           config: { segmentation: SERVER_DEFAULTS.segmentation, asr: SERVER_DEFAULTS.asr },
           // spec 004 research R9: YOUTUBE_MAX_DURATION_MIN (default 30) for a learner job
           limits: { maxDurationS: 30 * 60 },
+          // spec 004 research R12, R15: LEVEL_ESTIMATE_* defaults
+          levelEstimate: { enabled: true, runs: 1, maxWords: 6000 },
         },
       });
 

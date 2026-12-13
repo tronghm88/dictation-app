@@ -61,6 +61,7 @@ describe('notebook, cards and reviews (US4)', () => {
         sentenceText: "Let's take a break and grab a coffee.",
         createdAt: expect.any(String),
         card: { id: expect.any(String), box: 1, dueAt: expect.any(String) },
+        sourceRemoved: false,
       });
       const dueAt = Date.parse(res.body.card.dueAt as string);
       expect(dueAt).toBeGreaterThanOrEqual(before - 1000);

@@ -11,6 +11,7 @@ import { ProblemException } from '../common/http/problem';
 import { userScoped } from '../common/db/user-scoped';
 import { CLOCK, type Clock } from '../common/time/clock';
 import { quotaDayDate } from '../common/time/quota-day';
+import { type LevelEstimateSummary, levelEstimateSummary } from '../ingest/level-estimate-check';
 import { QuotaService, releaseQuotaUse } from './quota.service';
 
 /** `Video` of the public contract; a lesson built from a YouTube video or an audio file (spec 002). */
@@ -36,8 +37,10 @@ export interface VideoDto {
   cancellable: boolean;
   /** spec 004 FR-033, FR-038: library lessons only */
   category: { id: string; name: string } | null;
-  /** spec 004 FR-033: the admin-confirmed level of a library lesson; null for own lessons */
+  /** spec 004 FR-033, FR-042: the admin-confirmed level of a library lesson; null for own lessons */
   level: Cefr | null;
+  /** spec 004 FR-043: own lessons only (an AI estimate); never sent for library lessons */
+  levelEstimate: LevelEstimateSummary | null;
   /** spec 004 FR-034, FR-038: library lessons only, else [] */
   tags: string[];
   /** spec 004 FR-017: own lessons only; the latest library suggestion of this lesson */
@@ -110,6 +113,7 @@ export function toVideoDto(v: VideoRow, viewerId: string, state: LessonState = N
     level: mine ? null : v.cefrLevel,
     tags: mine ? [] : v.tags,
     suggestion: suggestion ? { status: suggestion.status } : null,
+    levelEstimate: mine ? levelEstimateSummary(v.levelEstimate) : null,
   };
 }
 
