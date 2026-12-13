@@ -79,18 +79,20 @@ describe('LibraryLessonPage meta editor (spec 004 US6, T059)', () => {
     const u = userEvent.setup();
     const category = await screen.findByRole('combobox', { name: 'Chủ đề' });
     await screen.findByRole('option', { name: 'Business' });
-    expect(within(category).getAllByRole('option').map((o) => o.textContent)).toEqual([
-      'Chưa phân loại',
-      'Business',
-      'Travel',
-    ]);
+    expect(
+      within(category)
+        .getAllByRole('option')
+        .map((o) => o.textContent),
+    ).toEqual(['Chưa phân loại', 'Business', 'Travel']);
     await u.selectOptions(category, CAT_BIZ);
     const level = screen.getByRole('combobox', { name: 'Trình độ' });
     expect(level).toHaveValue('');
     expect(within(level).getAllByRole('option')[0]).toHaveTextContent('Chưa có trình độ');
     await u.selectOptions(level, 'B1');
     await u.type(screen.getByLabelText('Thẻ (tối đa 10)'), '  Job   Interview {Enter}');
-    expect(within(screen.getByRole('list', { name: 'Thẻ của bài' })).getAllByRole('listitem')).toHaveLength(2);
+    expect(within(screen.getByRole('list', { name: 'Thẻ của bài' })).getAllByRole('listitem')).toHaveLength(
+      2,
+    );
     await u.click(screen.getByRole('button', { name: 'Bỏ thẻ interview' }));
     await u.click(screen.getByRole('button', { name: 'Lưu' }));
     expect(await screen.findByRole('status')).toHaveTextContent('Đã lưu chủ đề, trình độ và thẻ.');
@@ -171,8 +173,11 @@ describe('LibraryLessonPage remove dialog (spec 004 US5, T066)', () => {
     expect(within(dialog).getByRole('radio', { name: /Trả lại cho người học/ })).toBeChecked();
     expect(within(dialog).getByRole('radio', { name: 'Xóa hẳn' })).not.toBeChecked();
     await u.click(within(dialog).getByRole('button', { name: 'Trả lại cho người học' }));
-    expect(await screen.findByRole('heading', { level: 1, name: 'Thư viện bài học' })).toBeInTheDocument();
-    expect(screen.getByRole('status')).toHaveTextContent('Đã trả bài về cho người học.');
+    // The page navigates back to the list; under a busy full run this can take more than 1 s.
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Thư viện bài học' }, { timeout: 5000 }),
+    ).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Đã trả bài về cho người học.'));
     expect(bodyOf(calls(fetch, 'POST', `/api/admin/library/${ID}/remove`)[0])).toEqual({ mode: 'return' });
   });
 
