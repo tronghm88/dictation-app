@@ -78,3 +78,17 @@ describe('NotebookPage (T101, US4)', () => {
     expect(await screen.findByText('gave up')).toBeInTheDocument();
   });
 });
+
+describe('NotebookPage removed source (spec 004 US5, T066)', () => {
+  it('keeps the entry and shows lesson.removed instead of a source link', async () => {
+    const removed = { ...entry({ id: 'n-3', videoId: 'vid-3', videoTitle: 'Old library talk' }), sourceRemoved: true };
+    renderApp('/notebook', backend([json(200, [removed, entry()])]));
+    const items = within(await screen.findByRole('list', { name: 'Các mục trong sổ' })).getAllByRole('listitem');
+    expect(items[0]).toHaveTextContent('She gave up smoking last year.');
+    expect(within(items[0]!).getByTestId('source-removed')).toHaveTextContent(
+      'Old library talk · Bài học này đã bị gỡ.',
+    );
+    expect(within(items[0]!).queryByRole('link')).not.toBeInTheDocument();
+    expect(within(items[1]!).getByRole('link', { name: 'Small talk' })).toBeInTheDocument();
+  });
+});

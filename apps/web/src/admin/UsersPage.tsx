@@ -7,9 +7,12 @@ import type {
   AdminDailyQuota,
   AdminDailyQuotaRequest,
   AdminUser,
+  AdminUserLessons,
   AdminUserPage,
   UserStatus,
 } from './adminClient';
+import { libraryQueryKey } from './LibraryPage';
+import { SOURCE_LABEL, formatLength, libraryTitle } from './libraryFormat';
 import styles from './admin.module.css';
 
 const STATUS_LABEL: Record<UserStatus, string> = {
@@ -51,6 +54,15 @@ export function quotaLabel(quota: AdminDailyQuota | undefined): string {
 
 const QUOTA_MAX = 1000;
 
+/** Library access can be changed for active and pending learners only (admin-api-delta). */
+const canChangeAccess = (u: AdminUser) => u.status === 'active' || u.status === 'pending';
+
+/** Confirmation of the library access switch (spec 004 US3, FR-012). */
+export const accessConfirmText = (u: AdminUser, enable: boolean) =>
+  enable
+    ? `Cho ${u.email} xem thư viện? Các bài thư viện sẽ hiện trong danh sách của người này.`
+    : `Tắt quyền xem thư viện của ${u.email}? Các bài thư viện sẽ biến mất khỏi danh sách; tiến độ vẫn được giữ.`;
+
 const dateFmt = new Intl.DateTimeFormat('vi-VN', { dateStyle: 'short', timeStyle: 'short' });
 const formatDate = (iso: string | null) => (iso ? dateFmt.format(new Date(iso)) : 'Chưa từng');
 
@@ -82,6 +94,8 @@ export function UsersPage() {
   const [confirm, setConfirm] = useState<{ user: AdminUser; action: Action } | null>(null);
   const [passwordFor, setPasswordFor] = useState<AdminUser | null>(null);
   const [quotaFor, setQuotaFor] = useState<AdminUser | null>(null);
+  const [accessFor, setAccessFor] = useState<AdminUser | null>(null);
+  const [moveFor, setMoveFor] = useState<AdminUser | null>(null);
 
   const users = useQuery({
     queryKey: ['admin', 'users', q, status, page],
@@ -104,6 +118,21 @@ export function UsersPage() {
     },
     onSettled: () => {
       setConfirm(null);
+      void reload();
+    },
+  });
+
+  const access = useMutation({
+    mutationFn: ({ user, enabled }: { user: AdminUser; enabled: boolean }) =>
+      client.put<AdminUser>(`/users/${encodeURIComponent(user.id)}/library-access`, { enabled }),
+    onSuccess: (_res, { user, enabled }) =>
+      setMessage({
+        kind: 'success',
+        text: enabled ? `Đã cho ${user.email} xem thư viện.` : `Đã tắt quyền xem thư viện của ${user.email}.`,
+      }),
+    onError: () => setMessage({ kind: 'error', text: 'Không đổi được quyền xem thư viện. Hãy thử lại.' }),
+    onSettled: () => {
+      setAccessFor(null);
       void reload();
     },
   });
@@ -179,6 +208,7 @@ export function UsersPage() {
               <th scope="col">Trạng thái</th>
               <th scope="col">Ngày đăng ký</th>
               <th scope="col">Đăng nhập gần nhất</th>
+              <th scope="col">Thư viện</th>
               <th scope="col">Bài mới mỗi ngày</th>
               <th scope="col">Thao tác</th>
             </tr>
@@ -192,6 +222,7 @@ export function UsersPage() {
                 </td>
                 <td>{formatDate(u.createdAt)}</td>
                 <td>{formatDate(u.lastSignInAt)}</td>
+                <td>{u.libraryAccess ? 'Có' : 'Không'}</td>
                 <td>{quotaLabel(u.dailyLessonQuota)}</td>
                 <td>
                   <div className={styles.actions}>
@@ -222,6 +253,31 @@ export function UsersPage() {
                       onClick={() => setQuotaFor(u)}
                     >
                       Đặt số bài mỗi ngày
+                    </button>
+                    {canChangeAccess(u) && (
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        aria-label={`${u.libraryAccess ? 'Tắt thư viện' : 'Bật thư viện'} ${u.email}`}
+                        disabled={access.isPending}
+                        onClick={() => {
+                          setMessage(null);
+                          setAccessFor(u);
+                        }}
+                      >
+                        {u.libraryAccess ? 'Tắt thư viện' : 'Bật thư viện'}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      aria-label={`Chuyển bài vào thư viện ${u.email}`}
+                      onClick={() => {
+                        setMessage(null);
+                        setMoveFor(u);
+                      }}
+                    >
+                      Chuyển bài vào thư viện
                     </button>
                   </div>
                 </td>
@@ -273,6 +329,37 @@ export function UsersPage() {
         </div>
       )}
 
+      {accessFor && (
+        <div role="dialog" aria-modal="true" aria-labelledby="access-title" className={styles.dialog}>
+          <p id="access-title">{accessConfirmText(accessFor, !accessFor.libraryAccess)}</p>
+          <div className={styles.actions}>
+            <button
+              type="button"
+              className="btn"
+              disabled={access.isPending}
+              onClick={() => access.mutate({ user: accessFor, enabled: !accessFor.libraryAccess })}
+            >
+              {accessFor.libraryAccess ? 'Tắt thư viện' : 'Bật thư viện'}
+            </button>
+            <button type="button" className="btn btn-secondary" onClick={() => setAccessFor(null)}>
+              Hủy
+            </button>
+          </div>
+        </div>
+      )}
+
+      {moveFor && (
+        <MoveLessonsDialog
+          user={moveFor}
+          onClose={(moved) => {
+            setMoveFor(null);
+            if (moved !== null) {
+              setMessage({ kind: 'success', text: `Đã chuyển ${moved} bài của ${moveFor.email} vào thư viện.` });
+            }
+          }}
+        />
+      )}
+
       {quotaFor && (
         <SetQuotaDialog
           user={quotaFor}
@@ -296,6 +383,94 @@ export function UsersPage() {
         />
       )}
     </>
+  );
+}
+
+/**
+ * Move chosen ready lessons of a learner into the library (spec 004 US5, FR-009a). Only titles
+ * and metadata are listed; the move is all-or-nothing.
+ */
+function MoveLessonsDialog({ user, onClose }: { user: AdminUser; onClose: (moved: number | null) => void }) {
+  const { client } = useAdminAuth();
+  const queryClient = useQueryClient();
+  const [chosen, setChosen] = useState<string[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const lessons = useQuery({
+    queryKey: ['admin', 'users', user.id, 'lessons'],
+    queryFn: () => client.get<AdminUserLessons>(`/users/${encodeURIComponent(user.id)}/lessons`),
+  });
+
+  const move = useMutation({
+    mutationFn: (videoIds: string[]) =>
+      client.post<{ moved: number }>('/library/move', { userId: user.id, videoIds }),
+    onSuccess: (res, ids) => {
+      void queryClient.invalidateQueries({ queryKey: libraryQueryKey });
+      onClose(res?.moved ?? ids.length);
+    },
+    onError: (err) =>
+      setError(
+        problemCode(err) === 'already_in_library'
+          ? 'Có bài đã có trong thư viện. Không bài nào được chuyển.'
+          : 'Không chuyển được bài. Hãy thử lại.',
+      ),
+  });
+
+  const ready = (lessons.data?.items ?? []).filter((l) => l.status === 'ready');
+  const toggle = (id: string) =>
+    setChosen((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id]));
+
+  return (
+    <div role="dialog" aria-modal="true" aria-labelledby="move-title" className={styles.dialog}>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (chosen.length === 0) {
+            setError('Hãy chọn ít nhất một bài.');
+            return;
+          }
+          setError(null);
+          move.mutate(chosen);
+        }}
+        noValidate
+      >
+        <h2 id="move-title">Chuyển bài của {user.email} vào thư viện</h2>
+        {error && (
+          <p role="alert" className="alert-error">
+            {error}
+          </p>
+        )}
+        {lessons.isPending && (
+          <p role="status" className="page-status">
+            Đang tải…
+          </p>
+        )}
+        {lessons.isError && (
+          <p role="alert" className="alert-error">
+            Không tải được danh sách bài. Hãy thử lại.
+          </p>
+        )}
+        {lessons.data && ready.length === 0 && <p>Người này chưa có bài nào sẵn sàng.</p>}
+        {ready.length > 0 && (
+          <fieldset>
+            <legend className="field-label">Bài sẵn sàng</legend>
+            {ready.map((l) => (
+              <label key={l.id} className={styles.radio}>
+                <input type="checkbox" checked={chosen.includes(l.id)} onChange={() => toggle(l.id)} />{' '}
+                {libraryTitle(l)} · {SOURCE_LABEL[l.source]} · {formatLength(l.durationS)}
+              </label>
+            ))}
+          </fieldset>
+        )}
+        <div className={styles.actions}>
+          <button type="submit" className="btn" disabled={move.isPending || ready.length === 0}>
+            Chuyển {chosen.length} bài
+          </button>
+          <button type="button" className="btn btn-secondary" onClick={() => onClose(null)}>
+            Hủy
+          </button>
+        </div>
+      </form>
+    </div>
   );
 }
 

@@ -18,6 +18,18 @@ export function AdminLayout() {
           >
             Thư viện
           </NavLink>
+          <NavLink
+            to="/admin/suggestions"
+            className={({ isActive }) => (isActive ? styles.navActive : undefined)}
+          >
+            Đề xuất
+          </NavLink>
+          <NavLink
+            to="/admin/categories"
+            className={({ isActive }) => (isActive ? styles.navActive : undefined)}
+          >
+            Chủ đề
+          </NavLink>
         </nav>
         <div>
           {session && <span className={styles.who}>{session.email}</span>}

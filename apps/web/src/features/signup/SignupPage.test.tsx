@@ -30,6 +30,10 @@ describe('SignupPage (spec 003 US1)', () => {
     const user = userEvent.setup();
 
     expect(await screen.findByText(/được xử lý trên một máy do chủ ứng dụng vận hành/)).toBeInTheDocument();
+    // Spec 002 FR-028 (data note version 2026-12-2): uploaded audio files.
+    expect(
+      screen.getByText(/File audio bạn tải lên được lưu ở một nhà cung cấp lưu trữ bên thứ ba/),
+    ).toHaveTextContent('chúng không được gửi tới dịch vụ AI nào.');
     await fill(user, { email: '  New@Example.com ' });
 
     expect(await screen.findByRole('status')).toHaveTextContent('Tài khoản đang chờ quản trị viên duyệt');

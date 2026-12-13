@@ -8,6 +8,7 @@ import type {
   PathsWith,
   RequestOptions,
   SuccessBody,
+  Video,
 } from './types';
 
 type FetchLike = (input: string, init: RequestInit) => Promise<Response>;
@@ -63,6 +64,17 @@ export interface ApiClient {
   getLimits(): Promise<MyLimits>;
   /** Cancels a waiting own lesson (spec 004 FR-028a); `409 already_started` once the worker has it. */
   cancelVideo(videoId: string): Promise<void>;
+  /**
+   * Deletes an own ready or failed lesson (spec 002 FR-027): its stored audio too. `502
+   * audio_store_unavailable` when the audio could not be deleted (nothing changed).
+   */
+  deleteVideo(videoId: string): Promise<void>;
+  /**
+   * Uploads one audio file as a new own lesson (spec 002 US5, `POST /videos/audio`). Uses
+   * `XMLHttpRequest` so that the upload progress can be shown (`onProgress` gets 0..1). Errors
+   * are `ApiError`s like the other calls; `signal` aborts the upload (nothing is kept, FR-019).
+   */
+  uploadAudio(file: File, onProgress?: (fraction: number) => void, signal?: AbortSignal): Promise<Video>;
   /** Current access token (memory only, never persisted). */
   getAccessToken(): string | null;
   setAccessToken(token: string | null): void;
@@ -81,7 +93,7 @@ const NO_RETRY_PATHS = new Set<string>(['/auth/login', '/auth/refresh', '/auth/l
 interface RawOptions {
   body?: unknown;
   params?: Record<string, string | number>;
-  query?: Record<string, string | number | boolean | undefined | null>;
+  query?: Record<string, string | number | boolean | readonly string[] | undefined | null>;
   signal?: AbortSignal;
   keepalive?: boolean;
 }
@@ -94,7 +106,10 @@ function buildUrl(baseUrl: string, path: string, opts: RawOptions): string {
   });
   const search = new URLSearchParams();
   for (const [key, value] of Object.entries(opts.query ?? {})) {
-    if (value !== undefined && value !== null) search.set(key, String(value));
+    if (value === undefined || value === null) continue;
+    // A list is sent as a repeated parameter (`tag=a&tag=b`).
+    if (Array.isArray(value)) for (const v of value as readonly string[]) search.append(key, v);
+    else search.set(key, String(value));
   }
   const qs = search.toString();
   return `${baseUrl}${filled}${qs ? `?${qs}` : ''}`;
@@ -106,6 +121,60 @@ async function readBody(res: Response): Promise<unknown> {
   if (!text) return undefined;
   const contentType = res.headers.get('content-type') ?? '';
   return contentType.includes('json') ? (JSON.parse(text) as unknown) : text;
+}
+
+/**
+ * `POST` of one file as `multipart/form-data` with `XMLHttpRequest` (fetch has no upload
+ * progress). Resolves a `Response` built from the answer so the usual error handling applies;
+ * rejects like fetch on a network error (`TypeError`) or an abort (`AbortError`).
+ */
+function xhrUpload(
+  url: string,
+  file: File,
+  token: string | null,
+  onProgress: ((fraction: number) => void) | undefined,
+  signal: AbortSignal | undefined,
+): Promise<Response> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new DOMException('Upload aborted', 'AbortError'));
+      return;
+    }
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', url);
+    xhr.withCredentials = true;
+    xhr.setRequestHeader('Accept', 'application/json, application/problem+json');
+    if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable && e.total > 0) onProgress?.(Math.min(1, e.loaded / e.total));
+    };
+    const onAbort = () => xhr.abort();
+    signal?.addEventListener('abort', onAbort, { once: true });
+    const done = () => signal?.removeEventListener('abort', onAbort);
+    xhr.onload = () => {
+      done();
+      const contentType = xhr.getResponseHeader('content-type');
+      const body = xhr.status === 204 || xhr.status === 205 ? null : xhr.responseText;
+      resolve(
+        new Response(body, {
+          status: xhr.status,
+          statusText: xhr.statusText,
+          headers: contentType ? { 'content-type': contentType } : {},
+        }),
+      );
+    };
+    xhr.onerror = () => {
+      done();
+      reject(new TypeError('Network error during upload'));
+    };
+    xhr.onabort = () => {
+      done();
+      reject(new DOMException('Upload aborted', 'AbortError'));
+    };
+    const form = new FormData();
+    form.append('file', file, file.name);
+    xhr.send(form);
+  });
 }
 
 export function createApiClient(config: ApiClientConfig = {}): ApiClient {
@@ -202,6 +271,24 @@ export function createApiClient(config: ApiClientConfig = {}): ApiClient {
     getLimits: () => request('get', '/me/limits'),
     cancelVideo: async (videoId: string) => {
       await request('delete', '/videos/{id}', { params: { id: videoId } });
+    },
+    deleteVideo: async (videoId: string) => {
+      await request('delete', '/videos/{id}', { params: { id: videoId } });
+    },
+    uploadAudio: async (file: File, onProgress?: (fraction: number) => void, signal?: AbortSignal) => {
+      const url = `${baseUrl}/videos/audio`;
+      let res = await xhrUpload(url, file, accessToken, onProgress, signal);
+      if (res.status === 401) {
+        // The api answers 401 before it reads the body; try once more with a new token.
+        const token = await refresh();
+        if (token) res = await xhrUpload(url, file, token, onProgress, signal);
+        if (res.status === 401) {
+          accessToken = null;
+          notifySessionLost();
+        }
+      }
+      if (!res.ok) throw await toApiError(res);
+      return (await readBody(res)) as Video;
     },
     getAccessToken: () => accessToken,
     setAccessToken: (token: string | null) => {

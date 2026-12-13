@@ -271,3 +271,131 @@ describe('UsersPage set password (spec 003 US7)', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Đã đặt mật khẩu mới cho bob@example.com.');
   });
 });
+
+describe('UsersPage library access (spec 004 US3, T049)', () => {
+  const withAccess = (email: string, status: 'pending' | 'active' | 'disabled', libraryAccess: boolean) => ({
+    ...user(email, status),
+    libraryAccess,
+    dailyLessonQuota: { mode: 'default', value: 1 },
+  });
+  const ACCESS_USERS = [
+    withAccess('anna@example.com', 'active', false),
+    withAccess('bob@example.com', 'active', true),
+    withAccess('carl@example.com', 'disabled', false),
+  ];
+  const puts = (fetch: ReturnType<typeof mockBackend>) =>
+    fetch.mock.calls.filter(
+      ([u, i]) => (i as RequestInit).method === 'PUT' && String(u).endsWith('/library-access'),
+    );
+
+  it('shows the access column and turns access on after confirmation', async () => {
+    const { fetch } = renderUsers({
+      'GET /admin/users': [page(ACCESS_USERS)],
+      'PUT /admin/users/id-anna/library-access': [json(200, { ...ACCESS_USERS[0], libraryAccess: true })],
+    });
+    const u = userEvent.setup();
+    const anna = await row('anna@example.com');
+    expect(screen.getByRole('columnheader', { name: 'Thư viện' })).toBeInTheDocument();
+    expect(within(anna).getByText('Không')).toBeInTheDocument();
+    expect(within(await row('bob@example.com')).getByText('Có')).toBeInTheDocument();
+
+    await u.click(within(anna).getByRole('button', { name: 'Bật thư viện anna@example.com' }));
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toHaveTextContent('Cho anna@example.com xem thư viện?');
+    await u.click(within(dialog).getByRole('button', { name: 'Hủy' }));
+    expect(puts(fetch)).toHaveLength(0);
+
+    await u.click(within(anna).getByRole('button', { name: 'Bật thư viện anna@example.com' }));
+    await u.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Bật thư viện' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('Đã cho anna@example.com xem thư viện.');
+    expect(puts(fetch)).toHaveLength(1);
+    expect(JSON.parse(String((puts(fetch)[0]![1] as RequestInit).body))).toEqual({ enabled: true });
+  });
+
+  it('turns access off with its own warning, and offers no switch on disabled accounts', async () => {
+    const { fetch } = renderUsers({
+      'GET /admin/users': [page(ACCESS_USERS)],
+      'PUT /admin/users/id-bob/library-access': [json(200, { ...ACCESS_USERS[1], libraryAccess: false })],
+    });
+    const u = userEvent.setup();
+    const bob = await row('bob@example.com');
+    expect(
+      within(await row('carl@example.com')).queryByRole('button', { name: /^(Bật|Tắt) thư viện carl/ }),
+    ).not.toBeInTheDocument();
+    await u.click(within(bob).getByRole('button', { name: 'Tắt thư viện bob@example.com' }));
+    expect(screen.getByRole('dialog')).toHaveTextContent('tiến độ vẫn được giữ');
+    await u.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Tắt thư viện' }));
+    await waitFor(() => expect(puts(fetch)).toHaveLength(1));
+    expect(JSON.parse(String((puts(fetch)[0]![1] as RequestInit).body))).toEqual({ enabled: false });
+  });
+});
+
+describe('UsersPage move lessons to library (spec 004 US5, T066)', () => {
+  const LESSONS = {
+    items: [
+      {
+        id: 'l-1',
+        title: 'Talk one',
+        source: 'youtube',
+        durationS: 120,
+        status: 'ready',
+        createdAt: '2026-12-12T08:00:00Z',
+      },
+      { id: 'l-2', title: null, source: 'audio', durationS: 60, status: 'ready', createdAt: '2026-12-11T08:00:00Z' },
+      {
+        id: 'l-3',
+        title: 'Still waiting',
+        source: 'youtube',
+        durationS: null,
+        status: 'queued',
+        createdAt: '2026-12-10T08:00:00Z',
+      },
+    ],
+  };
+  const moves = (fetch: ReturnType<typeof mockBackend>) => calls(fetch, '/api/admin/library/move');
+  const openMove = async (u: ReturnType<typeof userEvent.setup>) => {
+    await u.click(
+      within(await row('bob@example.com')).getByRole('button', {
+        name: 'Chuyển bài vào thư viện bob@example.com',
+      }),
+    );
+    return screen.getByRole('dialog');
+  };
+
+  it('lists only ready lessons and moves the chosen ones', async () => {
+    const { fetch } = renderUsers({
+      'GET /admin/users/id-bob/lessons': [json(200, LESSONS)],
+      'POST /admin/library/move': [json(200, { moved: 2 })],
+    });
+    const u = userEvent.setup();
+    const dialog = await openMove(u);
+    const one = await within(dialog).findByRole('checkbox', { name: /Talk one/ });
+    expect(within(dialog).getAllByRole('checkbox')).toHaveLength(2);
+    expect(within(dialog).queryByText(/Still waiting/)).not.toBeInTheDocument();
+    await u.click(one);
+    await u.click(within(dialog).getByRole('checkbox', { name: /Bài học · Audio/ }));
+    await u.click(within(dialog).getByRole('button', { name: 'Chuyển 2 bài' }));
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Đã chuyển 2 bài của bob@example.com vào thư viện.',
+    );
+    expect(JSON.parse(String((moves(fetch)[0]![1] as RequestInit).body))).toEqual({
+      userId: 'id-bob',
+      videoIds: ['l-1', 'l-2'],
+    });
+  });
+
+  it('says nothing was moved on 409 already_in_library', async () => {
+    renderUsers({
+      'GET /admin/users/id-bob/lessons': [json(200, LESSONS)],
+      'POST /admin/library/move': [codedProblem(409, 'already_in_library')],
+    });
+    const u = userEvent.setup();
+    const dialog = await openMove(u);
+    await u.click(await within(dialog).findByRole('checkbox', { name: /Talk one/ }));
+    await u.click(within(dialog).getByRole('button', { name: 'Chuyển 1 bài' }));
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'Có bài đã có trong thư viện. Không bài nào được chuyển.',
+    );
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+});

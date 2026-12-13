@@ -167,3 +167,61 @@
   display: block;
   margin-bottom: 6px;
 }
+
+/* Spec 004 US6: category, level and tags editor. */
+.metaFields {
+  margin-bottom: 12px;
+}
+
+.tagList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  list-style: none;
+  padding: 0;
+  margin: 6px 0;
+}
+
+.tagChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 10px;
+  border: 1px solid var(--color-line);
+  border-radius: 999px;
+  background: var(--color-panel);
+  color: var(--color-text);
+  font: inherit;
+  font-size: 0.875rem;
+}
+
+button.tagChip {
+  cursor: pointer;
+}
+
+.tagRemove {
+  border: 0;
+  background: none;
+  color: var(--color-muted);
+  font: inherit;
+  cursor: pointer;
+  padding: 0 2px;
+}
+
+/* Spec 004 US7: suggested level for the admin. */
+.levelBox {
+  border: 1px solid var(--color-line);
+  border-radius: 12px;
+  padding: 12px 16px;
+  margin-bottom: 12px;
+  background: var(--color-panel);
+}
+
+.levelBox h2 {
+  margin-top: 0;
+}
+
+.radio {
+  display: block;
+  margin-bottom: 6px;
+}

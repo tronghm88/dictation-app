@@ -99,3 +99,10 @@
   color: var(--color-muted);
   white-space: nowrap;
 }
+
+/* Spec 004 US5: the source lesson was removed; no link. */
+.removed {
+  color: var(--color-muted);
+  overflow-wrap: anywhere;
+  min-width: 0;
+}

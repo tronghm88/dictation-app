@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { installFakeXhr } from '../test/fakeXhr';
 import { createApiClient } from './client';
 import { ApiError } from './errors';
 
@@ -177,5 +178,71 @@ describe('createApiClient', () => {
     expect(await a).toBe('tok-3');
     expect(await b).toBe('tok-3');
     expect(fetch).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('createApiClient spec 002/004 additions', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('sends a list query parameter as repeated keys (tag filters)', async () => {
+    const fetch = vi.fn().mockResolvedValue(json(200, []));
+    const api = createApiClient({ fetch });
+    await api.get('/videos', { query: { origin: 'library', tag: ['job interview', 'travel'] } });
+    expect(fetch.mock.calls[0]?.[0]).toBe('/api/videos?origin=library&tag=job+interview&tag=travel');
+  });
+
+  it('deleteVideo sends DELETE /videos/{id}', async () => {
+    const fetch = vi.fn().mockResolvedValue(empty(204));
+    const api = createApiClient({ fetch });
+    await api.deleteVideo('v 1');
+    const [url, init] = fetch.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('/api/videos/v%201');
+    expect(init.method).toBe('DELETE');
+  });
+
+  it('uploadAudio posts the file with progress, and refreshes once on 401', async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(json(401, { title: 'Unauthorized', status: 401 }))
+      .mockResolvedValueOnce(json(200, { accessToken: 'tok-2' }))
+      .mockResolvedValueOnce(json(201, { id: 'v1', source: 'audio', status: 'queued' }));
+    const xhr = installFakeXhr((input, init) => fetch(input, init) as Promise<Response>);
+    const api = createApiClient({ fetch });
+    api.setAccessToken('tok-1');
+    const progress: number[] = [];
+
+    const video = await api.uploadAudio(new File(['abc'], 'a.mp3', { type: 'audio/mpeg' }), (f) =>
+      progress.push(f),
+    );
+
+    expect(video).toEqual({ id: 'v1', source: 'audio', status: 'queued' });
+    expect(xhr.sent.map((s) => s.headers.Authorization)).toEqual(['Bearer tok-1', 'Bearer tok-2']);
+    expect(progress).toContain(0.5);
+    expect(progress.at(-1)).toBe(1);
+  });
+
+  it('uploadAudio turns an error answer into an ApiError with the problem code', async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValue(
+        json(409, { type: 'urn:dictation:problem:duplicate_audio', title: 'dup', status: 409 }, 'application/problem+json'),
+      );
+    installFakeXhr((input, init) => fetch(input, init) as Promise<Response>);
+    const api = createApiClient({ fetch });
+    await expect(api.uploadAudio(new File(['abc'], 'a.mp3'))).rejects.toMatchObject({
+      status: 409,
+      type: 'urn:dictation:problem:duplicate_audio',
+    });
+  });
+
+  it('uploadAudio rejects with AbortError when aborted', async () => {
+    installFakeXhr(vi.fn(), { hold: true });
+    const api = createApiClient({ fetch: vi.fn() });
+    const controller = new AbortController();
+    const pending = api.uploadAudio(new File(['abc'], 'a.mp3'), undefined, controller.signal);
+    controller.abort();
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
   });
 });

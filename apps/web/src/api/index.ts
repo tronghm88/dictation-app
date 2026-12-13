@@ -22,4 +22,9 @@ export type {
   MyLimits,
   JobStage,
   LessonSource,
+  LibraryFilters,
+  Cefr,
+  Category,
+  SuggestionStatus,
+  LevelEstimateSummary,
 } from './types';

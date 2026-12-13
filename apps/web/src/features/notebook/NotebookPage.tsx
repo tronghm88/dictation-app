@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import type { NotebookEntry } from '../../api';
 import { useApi } from '../../app/auth/AuthContext';
+import { LESSON_REMOVED } from '../videos/videosQuery';
 import { formatDay, notebookQueryKey } from './notebookQuery';
 import styles from './notebook.module.css';
 
@@ -12,7 +13,13 @@ function nextReview(dueAt: string, now: number): string {
   return due <= now ? 'Đến hạn ôn' : `Ôn lại ${formatDay(dueAt) ?? ''}`;
 }
 
-function EntryItem({ entry, now }: { entry: NotebookEntry; now: number }) {
+/**
+ * `sourceRemoved` (spec 004 contracts, T068): the lesson of the entry was removed or cannot be
+ * read any more. Not yet in the generated contract type, so it is read as optional here.
+ */
+type Entry = NotebookEntry & { sourceRemoved?: boolean };
+
+function EntryItem({ entry, now }: { entry: Entry; now: number }) {
   return (
     <li className={styles.item}>
       <div className={styles.head}>
@@ -32,9 +39,16 @@ function EntryItem({ entry, now }: { entry: NotebookEntry; now: number }) {
         {entry.sentenceText}
       </blockquote>
       <div className={styles.footer}>
-        <Link to={`/videos/${entry.videoId}`} className={styles.video}>
-          {entry.videoTitle || 'Video'}
-        </Link>
+        {entry.sourceRemoved ? (
+          <span className={styles.removed} data-testid="source-removed">
+            {entry.videoTitle ? `${entry.videoTitle} · ` : ''}
+            {LESSON_REMOVED}
+          </span>
+        ) : (
+          <Link to={`/videos/${entry.videoId}`} className={styles.video}>
+            {entry.videoTitle || 'Video'}
+          </Link>
+        )}
         <span className={styles.card} data-testid="card-state">
           Hộp {entry.card.box}/5 · {nextReview(entry.card.dueAt, now)}
         </span>

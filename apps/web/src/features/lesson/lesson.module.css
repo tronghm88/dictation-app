@@ -932,3 +932,32 @@
   font-size: 0.8125rem;
   color: var(--color-green);
 }
+
+/* Spec 004 US4: "Suggest to library" and the suggestion state in the header. */
+.suggest {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.suggestState {
+  font-size: 0.875rem;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+}
+
+/* Spec 004 US7: AI-estimated level of an own lesson. */
+.levelTitle {
+  font-size: 0.9375rem;
+  margin: 0 0 6px;
+}
+
+.reasons {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 0.875rem;
+  color: var(--color-muted);
+}

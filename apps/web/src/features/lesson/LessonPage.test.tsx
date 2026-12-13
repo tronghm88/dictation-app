@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Lesson } from '../../api';
 import { installMatchMedia } from '../../test/matchMedia';
-import { json, mockBackend, noContent, problem, renderApp } from '../../test/renderApp';
+import { codedProblem, json, mockBackend, noContent, problem, renderApp } from '../../test/renderApp';
 
 /** Fake YouTube player shared with the mocked module below. */
 const fakePlayer = vi.hoisted(() => ({
@@ -719,5 +719,176 @@ describe('LessonPage library lesson (spec 004 US1, T022)', () => {
     await user.click(screen.getByRole('button', { name: 'Bỏ qua' }));
     expect(await screen.findByRole('button', { name: 'Sửa đáp án' })).toBeInTheDocument();
     expect(screen.queryByTestId('library-read-only')).not.toBeInTheDocument();
+  });
+});
+
+describe('LessonPage suggest to library (spec 004 US4, T053)', () => {
+  const limitsBody = (access: boolean) => ({
+    dailyLessonQuota: 1,
+    usedToday: 0,
+    resetsAt: '2026-12-14T00:00:00+07:00',
+    libraryAccess: access,
+    libraryEnabled: true,
+    maxYoutubeMin: 30,
+    maxAudioMb: 50,
+    maxAudioMin: 30,
+  });
+  const own = (over: Record<string, unknown> = {}) =>
+    lesson({
+      video: {
+        id: VIDEO,
+        youtubeId: 'abcdefghijk',
+        title: 'Small talk',
+        status: 'ready',
+        origin: 'mine',
+        canCorrect: true,
+        suggestion: null,
+        ...over,
+      },
+    });
+  const ACTION = 'Đề xuất vào thư viện';
+
+  it('suggests an own ready lesson and then shows "Đã đề xuất"', async () => {
+    const user = userEvent.setup();
+    const { fetch } = await openLesson(
+      backend({
+        [`GET /videos/${VIDEO}/lesson`]: [json(200, own())],
+        'GET /me/limits': [json(200, limitsBody(true))],
+        [`POST /videos/${VIDEO}/suggest`]: [json(201, { status: 'pending' })],
+      }),
+    );
+    await user.click(await screen.findByRole('button', { name: ACTION }));
+    expect(await screen.findByTestId('suggestion-status')).toHaveTextContent('Đã đề xuất');
+    expect(screen.queryByRole('button', { name: ACTION })).not.toBeInTheDocument();
+    expect(calls(fetch, 'POST', `/videos/${VIDEO}/suggest`)).toHaveLength(1);
+  });
+
+  it('is hidden without library access', async () => {
+    const { fetch } = await openLesson(
+      backend({
+        [`GET /videos/${VIDEO}/lesson`]: [json(200, own())],
+        'GET /me/limits': [json(200, limitsBody(false))],
+      }),
+    );
+    await waitFor(() => expect(calls(fetch, 'GET', '/me/limits')).toHaveLength(1));
+    expect(screen.queryByRole('button', { name: ACTION })).not.toBeInTheDocument();
+  });
+
+  it('is hidden on library lessons and on lessons that are not ready', async () => {
+    const lib = lesson({
+      video: { id: VIDEO, youtubeId: 'abcdefghijk', title: 'Small talk', status: 'ready', origin: 'library' },
+    });
+    await openLesson(
+      backend({
+        [`GET /videos/${VIDEO}/lesson`]: [json(200, lib)],
+        'GET /me/limits': [json(200, limitsBody(true))],
+      }),
+    );
+    expect(screen.queryByRole('button', { name: ACTION })).not.toBeInTheDocument();
+  });
+
+  it('has no action on a lesson that is not ready (409)', async () => {
+    renderApp(
+      `/videos/${VIDEO}`,
+      backend({
+        [`GET /videos/${VIDEO}/lesson`]: [problem(409, 'Not ready')],
+        'GET /me/limits': [json(200, limitsBody(true))],
+      }),
+    );
+    expect(await screen.findByRole('alert')).toHaveTextContent('Video này chưa sẵn sàng để luyện.');
+    expect(screen.queryByRole('button', { name: ACTION })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['approved', 'Đã được thêm vào thư viện'],
+    ['rejected', 'Không được thêm vào thư viện'],
+    ['pending', 'Đã đề xuất'],
+  ])('shows the %s state instead of the action', async (status, text) => {
+    await openLesson(
+      backend({
+        [`GET /videos/${VIDEO}/lesson`]: [json(200, own({ suggestion: { status } }))],
+        'GET /me/limits': [json(200, limitsBody(true))],
+      }),
+    );
+    expect(screen.getByTestId('suggestion-status')).toHaveTextContent(text);
+    expect(screen.queryByRole('button', { name: ACTION })).not.toBeInTheDocument();
+  });
+
+  it('shows suggest.duplicate when the video is already in the library', async () => {
+    const user = userEvent.setup();
+    await openLesson(
+      backend({
+        [`GET /videos/${VIDEO}/lesson`]: [json(200, own())],
+        'GET /me/limits': [json(200, limitsBody(true))],
+        [`POST /videos/${VIDEO}/suggest`]: [codedProblem(409, 'already_in_library')],
+      }),
+    );
+    await user.click(await screen.findByRole('button', { name: ACTION }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Video này đã có trong thư viện.');
+  });
+});
+
+describe('LessonPage estimated level (spec 004 US7, T080)', () => {
+  const estimate = { level: 'B1', confidence: 'medium', reasons: ['Nói chậm, rõ'], hardWords: ['shells'] };
+
+  it('shows "Trình độ ước lượng" with the reasons on an own lesson', async () => {
+    await openLesson(
+      backend({
+        [`GET /videos/${VIDEO}/lesson`]: [
+          json(
+            200,
+            lesson({
+              video: { id: VIDEO, youtubeId: 'abcdefghijk', title: 'Small talk', status: 'ready', origin: 'mine', levelEstimate: estimate } as Lesson['video'],
+            }),
+          ),
+        ],
+      }),
+    );
+    const panel = screen.getByRole('complementary', { name: 'Trình độ ước lượng' });
+    expect(panel).toHaveTextContent('Trình độ ước lượng: B1 (AI ước lượng)');
+    expect(panel).toHaveTextContent('Nói chậm, rõ');
+  });
+
+  it('shows no estimate on a library lesson or without an estimate', async () => {
+    await openLesson(
+      backend({
+        [`GET /videos/${VIDEO}/lesson`]: [
+          json(
+            200,
+            lesson({
+              video: { id: VIDEO, youtubeId: 'abcdefghijk', title: 'Small talk', status: 'ready', origin: 'library', levelEstimate: estimate } as Lesson['video'],
+            }),
+          ),
+        ],
+      }),
+    );
+    expect(screen.queryByTestId('level-estimate')).not.toBeInTheDocument();
+  });
+});
+
+describe('LessonPage removed while open (spec 004 US5, T066)', () => {
+  it('goes back to the list with lesson.removed when the next sentence gets 404', async () => {
+    const user = userEvent.setup();
+    const fetch = backend({
+      [`PUT /progress/${VIDEO}`]: [problem(404, 'Not found')],
+      'GET /videos': [json(200, [])],
+      'GET /me/limits': [problem(404, 'Not found')],
+    });
+    await openLesson(fetch);
+    await user.click(screen.getByRole('button', { name: 'Câu sau' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Video' })).toBeInTheDocument();
+    expect(screen.getByText('Bài học này đã bị gỡ.')).toBeInTheDocument();
+  });
+
+  it('goes back to the list when starting practice gets 404', async () => {
+    const user = userEvent.setup();
+    const fetch = backend({
+      'POST /sessions': [problem(404, 'Not found')],
+      'GET /videos': [json(200, [])],
+      'GET /me/limits': [problem(404, 'Not found')],
+    });
+    await openLesson(fetch);
+    await user.click(screen.getByRole('button', { name: 'Nghe lại câu' }));
+    expect(await screen.findByText('Bài học này đã bị gỡ.')).toBeInTheDocument();
   });
 });

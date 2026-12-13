@@ -12,6 +12,16 @@ export type AdminLibraryPage = components['schemas']['AdminLibraryPage'];
 export type AdminLibraryDetail = components['schemas']['AdminLibraryDetail'];
 export type VideoStatus = components['schemas']['VideoStatus'];
 export type LibraryOrigin = components['schemas']['LibraryOrigin'];
+export type Cefr = components['schemas']['Cefr'];
+export type Category = components['schemas']['Category'];
+export type AdminCategory = components['schemas']['AdminCategory'];
+export type LibraryMetaRequest = components['schemas']['LibraryMetaRequest'];
+export type LevelEstimate = components['schemas']['LevelEstimate'];
+export type AdminUserLessons = components['schemas']['AdminUserLessons'];
+export type AdminSuggestion = components['schemas']['AdminSuggestion'];
+export type AdminSuggestionDetail = components['schemas']['AdminSuggestionDetail'];
+export type AdminSuggestionPage = components['schemas']['AdminSuggestionPage'];
+export type SuggestionStatus = components['schemas']['SuggestionStatus'];
 
 type FetchLike = (input: string, init: RequestInit) => Promise<Response>;
 
@@ -19,6 +29,8 @@ export interface AdminClient {
   get<T>(path: string, query?: Record<string, string | number | undefined>): Promise<T>;
   post<T = void>(path: string, body?: unknown): Promise<T>;
   put<T = void>(path: string, body?: unknown): Promise<T>;
+  patch<T = void>(path: string, body?: unknown): Promise<T>;
+  delete<T = void>(path: string): Promise<T>;
   /** Called on every 401 except from /login (session ended or expired). Returns an unsubscribe. */
   onUnauthorized(listener: () => void): () => void;
 }
@@ -32,7 +44,7 @@ export function createAdminClient(fetchImpl?: FetchLike): AdminClient {
   const listeners = new Set<() => void>();
 
   async function send<T>(
-    method: 'GET' | 'POST' | 'PUT',
+    method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
     path: string,
     body?: unknown,
     query?: Record<string, string | number | undefined>,
@@ -62,6 +74,8 @@ export function createAdminClient(fetchImpl?: FetchLike): AdminClient {
     get: (path, query) => send('GET', path, undefined, query),
     post: (path, body) => send('POST', path, body),
     put: (path, body) => send('PUT', path, body),
+    patch: (path, body) => send('PATCH', path, body),
+    delete: (path) => send('DELETE', path),
     onUnauthorized(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);
