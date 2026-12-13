@@ -100,6 +100,10 @@ function notAudio(): UploadRefused {
  * buffers: the store reads as fast as it can upload, and busboy and the socket wait (back-
  * pressure). The first bytes decide the format before the upload starts.
  *
+ * The whole request body is counted too (chunked bodies have no `Content-Length`): more than
+ * `maxRequestBytes` fails at once with `file_too_large`, and so does a second file or a file
+ * under another name, so extra parts are never read to the end (security review L5).
+ *
  * On any failure the returned promise rejects only after the store upload has settled, so the
  * caller can delete `key` without racing it. Rejections: `UploadRefused` (413 file_too_large,
  * 422 not_audio / one_file_only / validation_error, 400 malformed_body), `UploadAborted`, or the
@@ -110,6 +114,7 @@ export async function receiveAudioUpload(
   store: AudioStore,
   key: string,
   maxFileBytes: number,
+  maxRequestBytes: number,
 ): Promise<ReceivedUpload> {
   let parser: busboy.Busboy;
   try {
@@ -127,24 +132,31 @@ export async function receiveAudioUpload(
   let upload: Promise<{ bytes: number }> | undefined;
   let piped: Promise<void> | undefined;
   let fileName = '';
-  let extraFile = false;
   let tooLarge = false;
   let sawFile = false;
+  let requestBytes = 0;
 
   await new Promise<void>((resolve) => {
+    const countBytes = (chunk: Buffer): void => {
+      requestBytes += chunk.length;
+      if (requestBytes > maxRequestBytes) {
+        tooLarge = true;
+        fail(new UploadRefused(413, 'file_too_large', 'The upload is larger than the upload limit.'));
+      }
+    };
     const fail = (err: Error): void => {
       failure ??= err;
       inspector?.destroy(err);
+      req.off('data', countBytes);
       req.unpipe(parser);
       resolve();
     };
 
     parser.on('file', (field, stream, info) => {
       if (sawFile || field !== FILE_FIELD) {
-        // a second file part (or a file under another name): refused after parsing
-        extraFile = extraFile || sawFile;
-        if (!sawFile && field !== FILE_FIELD) failure ??= wrongField();
+        // a second file part, or a file under another name: refused at once, not read
         stream.resume();
+        fail(sawFile ? oneFileOnly() : wrongField());
         return;
       }
       sawFile = true;
@@ -163,14 +175,13 @@ export async function receiveAudioUpload(
       });
       piped = pipeline(stream, current).catch((err: Error) => fail(err));
     });
-    parser.on('filesLimit', () => {
-      extraFile = true;
-    });
+    parser.on('filesLimit', () => fail(oneFileOnly()));
     parser.on('error', () => fail(new UploadRefused(400, 'malformed_body', 'The upload is not a valid multipart body.')));
     parser.on('close', () => resolve());
     req.on('close', () => {
       if (!req.complete) fail(new UploadAborted());
     });
+    req.on('data', countBytes);
     req.pipe(parser);
   });
 
@@ -181,10 +192,13 @@ export async function receiveAudioUpload(
 
   if (failure) throw failure;
   if (tooLarge) throw new UploadRefused(413, 'file_too_large', 'The file is larger than the upload limit.');
-  if (extraFile) throw new UploadRefused(422, 'one_file_only', 'Upload one file at a time.');
   if (!sawFile || !inspector) throw wrongField();
   if (!inspector.format || !stored) throw notAudio();
   return { sha256: inspector.hash.digest('hex'), bytes: inspector.bytes, format: inspector.format, fileName };
+}
+
+function oneFileOnly(): UploadRefused {
+  return new UploadRefused(422, 'one_file_only', 'Upload one file at a time.');
 }
 
 function wrongField(): UploadRefused {

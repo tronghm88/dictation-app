@@ -1,6 +1,6 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { JobType, Prisma } from '@prisma/client';
-import { AUDIO_STORE, type AudioStore, newAudioKey, PLAYBACK_CONTENT_TYPE } from '../audio/audio-store';
+import { AUDIO_STORE, type AudioStore, jobAudioKey, PLAYBACK_CONTENT_TYPE } from '../audio/audio-store';
 import { storeCall } from '../audio/store-call';
 import type { AppConfig } from '../common/config/config';
 import { APP_CONFIG } from '../common/config/config.module';
@@ -206,21 +206,23 @@ export class IngestService {
   }
 
   /**
-   * Presigned PUT for the playback M4A of a `transcribe_audio` job under a new opaque key
-   * `audio/{uuid}.m4a` (spec 004 contracts/ingest-api-delta.md). Only the device that holds the
-   * processing job gets one (`409 job_not_held`, `409 job_not_processing`); other job types →
-   * `409 not_audio_job`.
+   * Presigned PUT for the playback M4A of a `transcribe_audio` job under the key
+   * `audio/{jobId}.m4a` (spec 004 contracts/ingest-api-delta.md). The key depends only on the job
+   * (security review M2): a repeated call gives the same key, so a device can store at most one
+   * object per job. Only the device that holds the processing job gets one (`409 job_not_held`,
+   * `409 job_not_processing`); other job types → `409 not_audio_job`.
    */
   async audioUploadUrl(device: ClaimingDevice, jobId: string): Promise<JobAudioUploadUrl> {
-    await this.prisma.$transaction(async (tx) => {
-      const job = await this.lockJob(tx, device, jobId);
-      if (job.status !== 'processing') throw notProcessing();
-      if (job.type !== 'transcribe_audio') {
+    const job = await this.prisma.$transaction(async (tx) => {
+      const held = await this.lockJob(tx, device, jobId);
+      if (held.status !== 'processing') throw notProcessing();
+      if (held.type !== 'transcribe_audio') {
         throw new ProblemException(409, { code: 'not_audio_job', detail: 'This job has no audio file to upload' });
       }
+      return held;
     });
     const { maxBytes, uploadUrlTtlS } = this.config.defaults.audio;
-    const key = newAudioKey();
+    const key = jobAudioKey(job.id);
     const put = await storeCall(() => this.store.presignPut(key, PLAYBACK_CONTENT_TYPE, maxBytes, uploadUrlTtlS));
     return { url: put.url, key, expiresIn: uploadUrlTtlS };
   }
@@ -258,7 +260,7 @@ export class IngestService {
     }
     // transcribe_audio (spec 002 US5): the playback file must be in the store before the lesson is stored
     let playback: PlaybackFile | undefined;
-    const audioVideoId = invalid ? null : await this.audioJobVideoId(jobId);
+    const audioVideoId = invalid ? null : await this.audioJobVideoId(device, jobId);
     if (audioVideoId) {
       const checked = await this.checkPlayback(data!, audioVideoId);
       if (checked instanceof ProblemException) invalid = checked;
@@ -355,11 +357,19 @@ export class IngestService {
     if (ended && ended.type === 'transcribe_audio' && ended.status === 'failed') await this.deleteOriginal(ended);
   }
 
-  /** The lesson id of a `transcribe_audio` job, else null (the device check follows in `lockJob`). */
-  private async audioJobVideoId(jobId: string): Promise<string | null> {
+  /**
+   * The lesson id of a `transcribe_audio` job that `device` holds and that is processing, else
+   * null. Checked before any store call (security review L3): a device that does not hold the
+   * job causes no store call; `lockJob` then answers 404 / 409, and a repeated result of a done
+   * job is a no-op there.
+   */
+  private async audioJobVideoId(device: ClaimingDevice, jobId: string): Promise<string | null> {
     if (!UUID.test(jobId)) return null;
-    const job = await this.prisma.job.findUnique({ where: { id: jobId }, select: { type: true, refId: true } });
-    return job?.type === 'transcribe_audio' ? job.refId : null;
+    const job = await this.prisma.job.findFirst({
+      where: { id: jobId, deviceId: device.id, status: 'processing', type: 'transcribe_audio' },
+      select: { refId: true },
+    });
+    return job?.refId ?? null;
   }
 
   /**

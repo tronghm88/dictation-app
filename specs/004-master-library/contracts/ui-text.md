@@ -33,6 +33,8 @@ daily quota, "Move lessons to library").
 | audio.notAudio | This is not a supported audio file. | Đây không phải file audio được hỗ trợ. |
 | audio.duplicate | You already have this audio as a lesson. | Bạn đã có bài học từ audio này. |
 | audio.unavailable | Uploads are not possible right now. Try again later. | Hiện chưa thể tải lên. Vui lòng thử lại sau. |
+| audio.inProgress | You are uploading another file. Wait until it has finished. | Bạn đang tải lên một file khác. Hãy chờ file đó xong. |
+| audio.busy | The server is busy. Try again in a few minutes. | Máy chủ đang bận. Hãy thử lại sau ít phút. |
 | queue.waiting | Waiting: {n} lesson(s) before yours. | Đang chờ: còn {n} bài trước bài của bạn. |
 | queue.cap | Waiting: today's preparation limit is reached. Your lesson will start tomorrow. | Đang chờ: hôm nay đã đạt giới hạn xử lý. Bài của bạn sẽ bắt đầu vào ngày mai. |
 | stage.* | Preparing: transcribing / translating / … | Đang xử lý: chép lời / dịch / … |

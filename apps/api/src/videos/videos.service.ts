@@ -156,7 +156,7 @@ const LESSON_JOB_TYPES: JobType[] = ['transcribe', 'transcribe_audio'];
 export interface AudioUploadIn {
   /** lower-case hex SHA-256 of the original file */
   sha256: string;
-  /** `uploads/{userId}/{uuid}` */
+  /** `uploads/{uuid}` (older uploads: `uploads/{userId}/{uuid}`) */
   uploadKey: string;
   title: string;
   sourceName: string | null;

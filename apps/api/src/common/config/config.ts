@@ -79,6 +79,11 @@ export interface AppConfig {
   quota: { dailyDefault: number; timeZone: string };
   /** Jobs all workers may claim per quota day (spec 004 research R7). */
   worker: { dailyJobCap: number };
+  /**
+   * `POST /videos/audio` uploads in progress at the same time, all learners together
+   * (`LEARNER_UPLOAD_MAX_CONCURRENT`, security review M1); one learner always has at most one.
+   */
+  uploads: { maxConcurrent: number };
   /** Lesson length and size limits (spec 004 research R9, R15); sent to the worker in payloads. */
   limits: {
     youtubeMaxDurationMin: number;
@@ -194,6 +199,7 @@ export function loadConfig(env: Env = process.env): AppConfig {
     library: { enabled: bool('LIBRARY_ENABLED', false) },
     quota: { dailyDefault: int('LESSON_DAILY_QUOTA_DEFAULT', 1, 0), timeZone: quotaTimeZone },
     worker: { dailyJobCap: int('WORKER_DAILY_JOB_CAP', 50) },
+    uploads: { maxConcurrent: int('LEARNER_UPLOAD_MAX_CONCURRENT', 4) },
     limits: {
       youtubeMaxDurationMin: int('YOUTUBE_MAX_DURATION_MIN', 30),
       learnerAudioMaxMb: int('LEARNER_AUDIO_MAX_MB', 50),

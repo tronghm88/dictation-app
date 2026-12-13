@@ -9,7 +9,6 @@
  */
 import { randomUUID } from 'node:crypto';
 import type { Readable } from 'node:stream';
-import { requireUserId } from '../common/db/user-scoped';
 
 /** Injection token of the `AudioStore` (AudioModule). */
 export const AUDIO_STORE = Symbol('AUDIO_STORE');
@@ -71,7 +70,23 @@ export function newAudioKey(): string {
   return `audio/${randomUUID()}.m4a`;
 }
 
-/** Key of a learner's original upload while the lesson is prepared: `uploads/{userId}/{uuid}`. */
-export function uploadKey(userId: string): string {
-  return `uploads/${requireUserId(userId)}/${randomUUID()}`;
+/**
+ * Key of the playback file of a `transcribe_audio` job: `audio/{jobId}.m4a` (security review M2).
+ * Job ids are UUIDs (v7), so the key has the same `audio/{uuid}.m4a` form. Only the job's
+ * `audio-upload-url` makes keys from job ids; every other key is a random `newAudioKey()`.
+ */
+export function jobAudioKey(jobId: string): string {
+  const id = jobId.toLowerCase();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id)) throw new Error('Invalid job id');
+  return `audio/${id}.m4a`;
+}
+
+/**
+ * Key of a learner's original upload while the lesson is prepared: `uploads/{uuid}`. No account
+ * data: the key reaches the worker inside the presigned URL of the job payload (Principles I and
+ * III; security review L1). The owner is in the `videos` row. Older `uploads/{userId}/{uuid}`
+ * keys still in flight keep working: the key is only stored and passed on, never parsed.
+ */
+export function uploadKey(): string {
+  return `uploads/${randomUUID()}`;
 }

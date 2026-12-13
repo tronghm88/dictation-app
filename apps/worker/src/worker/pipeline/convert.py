@@ -13,7 +13,10 @@ which the caller deletes in a `finally` block. ffmpeg and ffprobe are external t
 from __future__ import annotations
 
 import json
+import logging
 import math
+import os
+import re
 import subprocess
 from collections.abc import Sequence
 from pathlib import Path
@@ -25,6 +28,13 @@ from worker.pipeline.errors import FailCode, PipelineError
 ASR_WAV = "asr.wav"
 PLAYBACK_M4A = "playback.m4a"
 MAX_REASON = 200
+# Shown instead of a local path in error text that leaves the worker (security review L2).
+PATH_PLACEHOLDER = "<file>"
+# Any absolute path left after the known ones are replaced (it may hold the macOS user name).
+_ABSOLUTE_PATH = re.compile(r"(?<![\w.<>/])/[^\s'\":,;()\[\]]+")
+MAX_LOGGED_STDERR = 4000
+
+log = logging.getLogger(__name__)
 
 
 class Converter(Protocol):
@@ -139,19 +149,36 @@ class FfmpegConverter:
         try:
             result = self._run(args, self.timeout_s)
         except FileNotFoundError as exc:
-            raise PipelineError(f"{step}: program not found ({args[0]})", retryable=True) from exc
+            program = Path(args[0]).name
+            raise PipelineError(f"{step}: program not found ({program})", retryable=True) from exc
         except subprocess.TimeoutExpired as exc:
             raise PipelineError(f"{step}: timed out after {self.timeout_s:.0f} s", retryable=True) from exc
         if result.returncode != 0:
+            # The full text stays in the local log; the error (sent to the api and shown to the
+            # learner as `lastError`) has no local paths.
+            log.debug("%s stderr: %s", step, (result.stderr or "")[-MAX_LOGGED_STDERR:])
             # A file ffmpeg/ffprobe cannot decode will not decode on a retry either.
             raise PipelineError(
-                f"{step} failed: {_short_reason(result.stderr)}",
+                f"{step} failed: {_short_reason(result.stderr, args)}",
                 retryable=False,
                 code=code,
             )
         return result
 
 
-def _short_reason(stderr: str | None) -> str:
+def _short_reason(stderr: str | None, args: Sequence[str] = ()) -> str:
     lines = [line.strip() for line in (stderr or "").splitlines() if line.strip()]
-    return (lines[-1] if lines else "no error message")[:MAX_REASON]
+    return scrub_paths(lines[-1] if lines else "no error message", args)[:MAX_REASON]
+
+
+def scrub_paths(text: str, args: Sequence[str] = ()) -> str:
+    """Replaces local paths in `text` with `<file>`: first the absolute paths in `args` (input and
+    output file) and their folders (the work folder), longest first, then any other absolute
+    path. Known paths go first because they may contain spaces."""
+    known: set[str] = set()
+    for arg in args[1:]:
+        if os.path.isabs(arg):
+            known.update({arg, os.path.dirname(arg)})
+    for path in sorted((p for p in known if p not in ("", "/")), key=len, reverse=True):
+        text = text.replace(path, PATH_PLACEHOLDER)
+    return _ABSOLUTE_PATH.sub(PATH_PLACEHOLDER, text)

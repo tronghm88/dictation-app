@@ -24,6 +24,8 @@ export const AUDIO_TEXT = {
   notAudio: 'Đây không phải file audio được hỗ trợ.',
   duplicate: 'Bạn đã có bài học từ audio này.',
   unavailable: 'Hiện chưa thể tải lên. Vui lòng thử lại sau.',
+  inProgress: 'Bạn đang tải lên một file khác. Hãy chờ file đó xong.',
+  busy: 'Máy chủ đang bận. Hãy thử lại sau ít phút.',
 } as const;
 
 /** Formats of spec 002 FR-003 (MP3, M4A, WAV, AAC, OGG, FLAC); the api checks the bytes. */
@@ -64,6 +66,8 @@ function uploadErrorMessage(err: unknown, limits: MyLimits | undefined): string 
   if (code === 'not_audio') return AUDIO_TEXT.notAudio;
   if (code === 'one_file_only') return 'Mỗi lần chỉ tải lên được một file.';
   if (code === 'duplicate_audio') return AUDIO_TEXT.duplicate;
+  if (code === 'upload_in_progress') return AUDIO_TEXT.inProgress;
+  if (code === 'upload_busy') return AUDIO_TEXT.busy;
   if (isApiError(err) && err.status === 503) return AUDIO_TEXT.unavailable;
   return 'Không tải lên được file. Hãy thử lại.';
 }

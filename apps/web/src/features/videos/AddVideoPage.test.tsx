@@ -202,6 +202,8 @@ describe('add form "Audio file" tab (spec 002 US5, T065)', () => {
     [codedProblem(503, 'audio_store_not_configured'), 'Hiện chưa thể tải lên. Vui lòng thử lại sau.'],
     [codedProblem(413, 'file_too_large'), 'File này lớn hơn 50 MB.'],
     [codedProblem(422, 'not_audio'), 'Đây không phải file audio được hỗ trợ.'],
+    [codedProblem(409, 'upload_in_progress'), 'Bạn đang tải lên một file khác. Hãy chờ file đó xong.'],
+    [codedProblem(503, 'upload_busy'), 'Máy chủ đang bận. Hãy thử lại sau ít phút.'],
   ])('shows the ui-text message of an api refusal (%#)', async (response, text) => {
     setup({ 'POST /videos/audio': [response] });
     const user = userEvent.setup();

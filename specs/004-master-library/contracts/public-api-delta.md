@@ -51,6 +51,9 @@ A video that is also a library lesson is accepted as the learner's own lesson; t
 ## `POST /api/videos/audio` (new: learner upload, spec 002 US5)
 
 `multipart/form-data` with exactly one part `file`. Checks in this order:
+0. `409 upload_in_progress` — the learner already has an upload in progress; `503 upload_busy`
+   with `Retry-After` — `LEARNER_UPLOAD_MAX_CONCURRENT` (default 4) uploads are in progress
+   (both before the body is read; security review M1).
 1. `409 quota_reached` (before the body is read).
 2. `413 file_too_large` — `Content-Length` > `LEARNER_AUDIO_MAX_MB` (before the body is read).
 3. `422 not_audio` — first bytes are not a supported format.

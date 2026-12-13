@@ -99,7 +99,7 @@ describe('transcribe_audio jobs (spec 002 US5)', () => {
     expect(JSON.stringify(payload)).not.toMatch(/email|userId|deviceId/i);
   });
 
-  it('audio-upload-url: a presigned PUT for audio/{uuid}.m4a, only for the holding device', async () => {
+  it('audio-upload-url: a presigned PUT for audio/{jobId}.m4a, only for the holding device', async () => {
     await uploadLesson();
     const { jobId } = (await next(device.token)).body as { jobId: string };
 
@@ -107,11 +107,13 @@ describe('transcribe_audio jobs (spec 002 US5)', () => {
     expect(res.status).toBe(200);
     expect(schemaOf('JobAudioUploadUrlResponse')(res.body)).toBe(true);
     expect(res.body.key).toMatch(new RegExp(`^audio/${UUID}\\.m4a$`));
+    expect(res.body.key).toBe(`audio/${jobId}.m4a`);
     expect(res.body.expiresIn).toBe(900);
     expect(store.calls).toContainEqual({ method: 'presignPut', key: res.body.key, ttlS: 900 });
-    // a new key each time
+    // the same key each time (security review M2): at most one stored object per job
     const again = await ingest(device.token, `/jobs/${jobId}/audio-upload-url`);
-    expect(again.body.key).not.toBe(res.body.key);
+    expect(again.status).toBe(200);
+    expect(again.body.key).toBe(res.body.key);
 
     const otherOwnDevice = await createDeviceToken(learner.userId, 'Laptop');
     const notHeld = await ingest(otherOwnDevice.token, `/jobs/${jobId}/audio-upload-url`);
@@ -163,6 +165,26 @@ describe('transcribe_audio jobs (spec 002 US5)', () => {
 
     // a repeated call is a no-op
     expect((await ingest(device.token, `/jobs/${jobId}/result`, sampleResult({ audioKey: playbackKey }))).status).toBe(204);
+  });
+
+  it('result from a device that does not hold the job → 409 / 404 and no store call (security review L3)', async () => {
+    const { videoId, jobId, playbackKey } = await claimedWithPlayback();
+    store.calls.length = 0;
+
+    const otherOwnDevice = await createDeviceToken(learner.userId, 'Laptop');
+    const notHeld = await ingest(otherOwnDevice.token, `/jobs/${jobId}/result`, sampleResult({ audioKey: playbackKey }));
+    expect(notHeld.status).toBe(409);
+    expect(notHeld.body.code).toBe('job_not_held');
+
+    const stranger = await loginAs(app, 'stranger@example.com');
+    const strangerDevice = await createDeviceToken(stranger.userId);
+    const unknown = await ingest(strangerDevice.token, `/jobs/${jobId}/result`, sampleResult({ audioKey: playbackKey }));
+    expect(unknown.status).toBe(404);
+
+    expect(store.calls).toEqual([]);
+    expect((await prisma.job.findUniqueOrThrow({ where: { id: jobId } })).status).toBe('processing');
+    expect((await prisma.video.findUniqueOrThrow({ where: { id: videoId } })).status).not.toBe('ready');
+    expect(store.objects.has(playbackKey)).toBe(true);
   });
 
   it('result with a levelEstimate: the estimate is stored like a YouTube result; an invalid one is dropped', async () => {

@@ -195,7 +195,7 @@ changed here directly where 004 needs it (R14).
 
 - **Decision**: `POST /api/videos/audio` (`multipart/form-data`, one file). The api: checks the
   quota (R6) and `Content-Length`; streams the body to the object store with
-  `@aws-sdk/lib-storage` `Upload` under key `uploads/{user_id}/{uuid}` while hashing it
+  `@aws-sdk/lib-storage` `Upload` under key `uploads/{uuid}` (no account data, security review L1) while hashing it
   (SHA-256) and checking the first bytes; refuses a duplicate of the learner's own audio
   (`UNIQUE (user_id, audio_sha256)`, `409 duplicate_audio`, object deleted); creates the video
   (`source = audio`, `status = queued`) and a `transcribe_audio` job. The worker gets a
@@ -204,7 +204,8 @@ changed here directly where 004 needs it (R14).
   `POST /ingest/jobs/{id}/audio-upload-url`, and posts the result; the api `HeadObject`-checks
   the playback file and deletes the original upload. Playback key:
   `audio/{uuid}.m4a` (opaque; the owner is in the database, not the key, so a move needs no
-  object rename). nginx `client_max_body_size` = `LEARNER_AUDIO_MAX_MB` + 1 MB.
+  object rename); for a `transcribe_audio` job the uuid is the job id, so repeated
+  `audio-upload-url` calls give one key per job (security review M2). nginx `client_max_body_size` = `LEARNER_AUDIO_MAX_MB` + 1 MB.
 - **Rationale**: one place for all checks (quota, size, magic bytes, duplicate) before anything
   is stored; no CORS rules on the bucket; the browser never sees store credentials or upload
   URLs. 50 MB uploads for a small group are fine on the VPS.

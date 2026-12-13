@@ -48,25 +48,34 @@ describe('POST /api/videos/audio (spec 002 US5)', () => {
    * a large file with back-pressure. `response` settles when the api answers (or the socket is
    * closed without an answer).
    */
-  function rawUpload(contentLength: number) {
+  function rawUpload(contentLength: number | null, token = me.accessToken, toPort = port) {
     const req = http.request({
       host: '127.0.0.1',
-      port,
+      port: toPort,
       method: 'POST',
       path: '/api/videos/audio',
       headers: {
-        Authorization: auth(),
+        Authorization: `Bearer ${token}`,
         'Content-Type': `multipart/form-data; boundary=${BOUNDARY}`,
-        'Content-Length': String(contentLength),
+        // null: a chunked body, without Content-Length
+        ...(contentLength === null ? {} : { 'Content-Length': String(contentLength) }),
       },
     });
-    const response = new Promise<{ status: number; body: Record<string, unknown> } | null>((resolve) => {
+    const response = new Promise<{
+      status: number;
+      body: Record<string, unknown>;
+      headers: http.IncomingHttpHeaders;
+    } | null>((resolve) => {
       req.on('response', (res) => {
         const chunks: Buffer[] = [];
         res.on('data', (c: Buffer) => chunks.push(c));
         res.on('end', () => {
           const text = Buffer.concat(chunks).toString('utf8');
-          resolve({ status: res.statusCode ?? 0, body: text ? (JSON.parse(text) as Record<string, unknown>) : {} });
+          resolve({
+            status: res.statusCode ?? 0,
+            body: text ? (JSON.parse(text) as Record<string, unknown>) : {},
+            headers: res.headers,
+          });
         });
       });
       req.on('error', () => resolve(null));
@@ -90,7 +99,8 @@ describe('POST /api/videos/audio (spec 002 US5)', () => {
   }
 
   beforeAll(async () => {
-    app = await createTestApp({}, { audioStore: store });
+    // two uploads at a time in total (security review M1); the default is 4
+    app = await createTestApp({ LEARNER_UPLOAD_MAX_CONCURRENT: '2' }, { audioStore: store });
     await app.listen(0, '127.0.0.1');
     port = (app.getHttpServer().address() as AddressInfo).port;
     appNoStore = await createTestApp();
@@ -131,7 +141,7 @@ describe('POST /api/videos/audio (spec 002 US5)', () => {
       sourceName: 'talk.mp3',
       origin: 'learner',
     });
-    expect(video.uploadKey).toMatch(new RegExp(`^uploads/${me.userId}/${UUID}$`));
+    expect(video.uploadKey).toMatch(new RegExp(`^uploads/${UUID}$`)); // no account data (security review L1)
     const stored = store.objects.get(video.uploadKey!);
     expect(stored?.body.equals(file)).toBe(true);
     expect(stored?.contentType).toBe('audio/mpeg');
@@ -214,6 +224,66 @@ describe('POST /api/videos/audio (spec 002 US5)', () => {
     await nothingLeft();
   });
 
+  describe('extra parts and chunked bodies (security review L5)', () => {
+    let small: INestApplication;
+    let smallPort: number;
+    beforeAll(async () => {
+      // 1 MB files: the whole request may be 1 MB + 1 MB of multipart allowance
+      small = await createTestApp({ LEARNER_AUDIO_MAX_MB: '1' }, { audioStore: store });
+      await small.listen(0, '127.0.0.1');
+      smallPort = (small.getHttpServer().address() as AddressInfo).port;
+    });
+    afterAll(async () => {
+      await small.close();
+    });
+
+    /** A body that is not ended: the answer must come before the client stops sending. */
+    async function openBody(...parts: Buffer[]) {
+      const { req, response } = rawUpload(null, me.accessToken, smallPort);
+      for (const part of parts) req.write(part);
+      const res = await response;
+      req.destroy();
+      return res;
+    }
+
+    it('a chunked body over the file limit + 1 MB → 413 file_too_large, even when the rest is a field part', async () => {
+      const field = Buffer.from(`\r\n--${BOUNDARY}\r\nContent-Disposition: form-data; name="note"\r\n\r\n`);
+      const { req, response } = rawUpload(null, me.accessToken, smallPort);
+      req.write(partHead());
+      req.write(mp3(100 * 1024));
+      req.write(field);
+      // a field part is cut at its size limit and was drained without limit before; the body
+      // is not ended, so only the byte count can answer
+      req.write(randomBytes(2 * MIB));
+      const res = await response;
+      req.destroy();
+      expect(res).toMatchObject({ status: 413, body: { code: 'file_too_large' } });
+      await until(() => store.calls.some((c) => c.method === 'delete'));
+      await nothingLeft();
+    });
+
+    it('a second file part → 422 one_file_only at once, before the body ends', async () => {
+      const second = Buffer.from(
+        `\r\n--${BOUNDARY}\r\nContent-Disposition: form-data; name="file"; filename="b.mp3"\r\n` +
+          'Content-Type: audio/mpeg\r\n\r\n',
+      );
+      const res = await openBody(partHead(), mp3(), second, mp3());
+      expect(res).toMatchObject({ status: 422, body: { code: 'one_file_only' } });
+      await until(() => store.calls.some((c) => c.method === 'delete'));
+      await nothingLeft();
+    });
+
+    it('a file under another name → 422 validation_error at once', async () => {
+      const head = Buffer.from(
+        `--${BOUNDARY}\r\nContent-Disposition: form-data; name="audio"; filename="a.mp3"\r\n` +
+          'Content-Type: audio/mpeg\r\n\r\n',
+      );
+      const res = await openBody(head, mp3());
+      expect(res).toMatchObject({ status: 422, body: { code: 'validation_error' } });
+      await nothingLeft();
+    });
+  });
+
   it('same content as an own lesson → 409 duplicate_audio with videoId; the new object is deleted; no quota use', async () => {
     await prisma.user.update({ where: { id: me.userId }, data: { dailyLessonQuota: 5 } });
     const file = mp3();
@@ -241,6 +311,55 @@ describe('POST /api/videos/audio (spec 002 US5)', () => {
     // the learner can upload again
     const again = await upload().attach('file', mp3(), { filename: 'again.mp3', contentType: 'audio/mpeg' });
     expect(again.status).toBe(201);
+  });
+
+  it('one upload per learner (409 upload_in_progress) and LEARNER_UPLOAD_MAX_CONCURRENT in total (503 upload_busy), before the body is read; slots are given back', async () => {
+    const other = await loginAs(app, 'other@example.com');
+    const third = await loginAs(app, 'third@example.com');
+    const uploads = () => store.calls.filter((c) => c.method === 'uploadStream').length;
+
+    /** An upload whose body stops after the first bytes, so it stays in progress. */
+    async function hold(token: string) {
+      const before = uploads();
+      const held = rawUpload(5 * MIB, token);
+      held.req.write(partHead());
+      held.req.write(mp3(64 * 1024));
+      await until(() => uploads() > before);
+      return held;
+    }
+    /** Sends only the start of a body: the answer must come without the rest. */
+    async function refused(token: string) {
+      const { req, response } = rawUpload(5 * MIB, token);
+      req.write(partHead());
+      const res = await response;
+      req.destroy();
+      return res;
+    }
+
+    const mine = await hold(me.accessToken);
+    const again = await refused(me.accessToken);
+    expect(again).toMatchObject({ status: 409, body: { code: 'upload_in_progress' } });
+
+    const others = await hold(other.accessToken);
+    const busy = await refused(third.accessToken);
+    expect(busy).toMatchObject({ status: 503, body: { code: 'upload_busy' } });
+    expect(busy!.headers['retry-after']).toBe('60');
+    expect(uploads()).toBe(2); // the refused uploads never reached the store
+
+    // an aborted upload gives its slot back
+    mine.req.destroy();
+    others.req.destroy();
+    await until(() => store.calls.filter((c) => c.method === 'delete').length >= 2);
+    const ok = await upload().attach('file', mp3(), { filename: 'next.mp3', contentType: 'audio/mpeg' });
+    expect(ok.status).toBe(201);
+    // so do a finished and a refused upload: two more uploads in a row still get a slot
+    await prisma.user.update({ where: { id: me.userId }, data: { dailyLessonQuotaUnlimited: true } });
+    const pdf = await upload().attach('file', Buffer.from('%PDF-1.7 not audio'), { filename: 'x.mp3' });
+    expect(pdf.body.code).toBe('not_audio');
+    const thirdOk = await upload(app)
+      .set('Authorization', `Bearer ${third.accessToken}`)
+      .attach('file', mp3(), { filename: 'third.mp3', contentType: 'audio/mpeg' });
+    expect(thirdOk.status).toBe(201);
   });
 
   it('store full → 503 upload_unavailable; no row, no quota use', async () => {
