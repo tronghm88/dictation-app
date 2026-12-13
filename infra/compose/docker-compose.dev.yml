@@ -1,4 +1,15 @@
 # Local development: Postgres 16 only. Bound to localhost; never use these values in production.
+#
+# Audio lessons (spec 002) need an S3-compatible audio store. It is NOT part of this file: use a
+# private bucket (for example Supabase Storage) and set these api variables in apps/api/.env
+# (placeholders only; never commit real values). See apps/api/README.md "Audio store".
+#   AUDIO_STORE_ENDPOINT=https://<project-ref>.supabase.co/storage/v1/s3
+#   AUDIO_STORE_REGION=<region>
+#   AUDIO_STORE_BUCKET=<bucket-name>
+#   AUDIO_STORE_ACCESS_KEY_ID=<access-key-id>
+#   AUDIO_STORE_SECRET_ACCESS_KEY=<secret-access-key>
+#   AUDIO_STORE_FORCE_PATH_STYLE=true
+# Without them the api still starts; audio endpoints answer 503 audio_store_not_configured.
 services:
   postgres:
     image: postgres:16-alpine
