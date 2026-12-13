@@ -7,6 +7,9 @@
 video id, i want the system also support audio, for now i have a folder of many audio files, i
 want i can use command to transcribe all of file in the folder to build exercise data. For audio
 dication exercise, we only need a thumbnail placeholder instead of playing youtube video."
+**Updated 2026-12-13** with spec 004 (master library): the folder import now fills the shared
+library (run by the admin), and learners can upload one audio file at a time from the web page
+(User Story 5). Quotas, size and length limits for learners come from spec 004.
 **Builds on**: `specs/001-youtube-dictation-system/spec.md` (Phase A). Everything that spec says
 about a lesson (sentences, word timings, hint ladder, grading, vocabulary, notebook,
 statistics, streak, reports) applies to audio lessons unless this spec says otherwise.
@@ -22,28 +25,38 @@ statistics, streak, reports) applies to audio lessons unless this spec says othe
   on the worker and is deleted; YouTube lessons play only through the YouTube player), and a new
   rule covers the owner's own audio files.
 
+### Session 2026-12-13
+
+- Q: Whose account do folder imports go to? → A: The folder import command stays, but it adds
+  lessons to the master library (spec 004), run by the admin; it uses no learner quota.
+- Q: Can learners add audio lessons? → A: Yes, one audio file at a time from the web page, with
+  the daily quota and audio limits of spec 004 (default 1 new lesson per day, 50 MB, 30 minutes).
+- Q: Who can play the stored audio? → A: Library audio: learners with library access. A
+  learner's own uploaded audio: only that learner.
+
 ## User Scenarios & Testing *(mandatory)*
 
-### User Story 1 - Import a folder of audio files with one command (Priority: P1)
+### User Story 1 - Import a folder of audio files into the library with one command (Priority: P1)
 
-The owner has a folder with many audio files (for example podcast episodes or listening-test
+The admin (today: the owner) has a folder with many audio files (for example podcast episodes
+or listening-test
 tracks). On the worker machine, they run one command and point it at the folder. The command
 finds every supported audio file, prepares each one the same way a YouTube video is prepared
 (transcript, word timings, sentence split, translation, vocabulary), and adds each file as a
-lesson to the owner's account. At the end it prints a summary: how many files were imported,
+lesson to the master library (spec 004). At the end it prints a summary: how many files were imported,
 skipped and failed, and why each failure happened.
 
 **Why this priority**: without imported lessons there is nothing to practise. This is the entry
 point of the feature.
 
 **Independent Test**: put three short English audio files and one non-audio file in a folder,
-run the command, and check that three lessons appear in the learner's lesson list as "ready",
+run the command, and check that three lessons appear in the admin's library list as "ready",
 the non-audio file is reported as skipped, and the summary counts are correct.
 
 **Acceptance Scenarios**:
 
 1. **Given** a folder with 3 supported audio files, **When** the owner runs the import command on
-   it, **Then** 3 lessons are added to the owner's account and the summary shows 3 imported,
+   it, **Then** 3 lessons are added to the library and the summary shows 3 imported,
    0 skipped, 0 failed.
 2. **Given** a file was already imported, **When** the owner runs the command on the same folder
    again, **Then** that file is skipped as "already imported", no duplicate lesson is created,
@@ -150,6 +163,51 @@ statistics include the lesson.
 
 ---
 
+### User Story 5 - Learner uploads one audio file (Priority: P2)
+
+A learner has an English audio file of their own (for example a recording from class). On the
+web page where they add a YouTube link, they choose one audio file and upload it. The system
+checks the file type, size and the learner's daily quota at once, uploads the file with a
+progress bar, and queues it. The file is prepared like an imported file and becomes the
+learner's own lesson ("Mine"), visible only to them.
+
+**Why this priority**: it lets every learner practise on their own material, not only YouTube
+and the library. The library import (Story 1) and practice (Story 2) come first.
+
+**Independent Test**: as a learner with the default quota, upload one 5-minute MP3; check the
+progress, the queue position, and that it becomes a ready lesson only this learner sees; then
+try a second upload the same day and check the quota message.
+
+**Acceptance Scenarios**:
+
+1. **Given** a learner who added no lesson today, **When** they choose a 5-minute MP3 and
+   upload it, **Then** they see upload progress, then "Waiting: N lessons before yours", and
+   later the lesson is ready in their list with the label "Mine" and the audio marker.
+2. **Given** the learner already added a lesson today (YouTube or audio), **When** they try to
+   upload a file, **Then** it is refused before the upload starts, with the quota message of
+   spec 004.
+3. **Given** a file larger than the size limit (default 50 MB), **When** the learner chooses
+   it, **Then** it is refused before the upload starts with "This file is larger than 50 MB."
+4. **Given** a file longer than the length limit (default 30 minutes), **When** it is checked,
+   **Then** it is refused with "This audio is longer than 30 minutes." and the quota is not
+   used. (The length is checked from the audio itself, also after upload.)
+5. **Given** a file that is not a supported audio file (for example a renamed `.exe` or `.pdf`
+   called `.mp3`), **When** the learner uploads it, **Then** it is refused with "This is not a
+   supported audio file." and the quota is not used.
+6. **Given** the learner chose one file, **When** they try to choose several files at once,
+   **Then** only one file can be chosen.
+7. **Given** the upload breaks (for example the network drops), **When** the learner tries
+   again, **Then** they can upload again and the quota is not used by the broken upload.
+8. **Given** the learner already has a lesson from the same audio content, **When** they upload
+   it again, **Then** it is refused with "You already have this audio as a lesson." and the
+   quota is not used.
+9. **Given** another learner, **When** they open the address of this lesson or its audio,
+   **Then** they get "not found".
+10. **Given** the learner deletes this lesson, **When** the deletion is done, **Then** its stored
+    audio and lesson data are removed.
+
+---
+
 ### Edge Cases
 
 - Two files in the folder have the same content but different names: only one lesson is created;
@@ -158,8 +216,16 @@ statistics include the lesson.
   the lesson keeps its first title.
 - A file name has non-ASCII characters (for example Vietnamese letters) or spaces: it is
   imported and the title keeps these characters.
-- A very long file (longer than the maximum lesson length): it is skipped with the reason "too
-  long", and the maximum is shown in the message.
+- A very long file in the folder import (longer than the library maximum length): it is skipped
+  with the reason "too long", and the maximum is shown in the message. Learner uploads use the
+  shorter learner limit of spec 004.
+- A file in the folder import that is already in the library: skipped as "already imported".
+  A learner uploading audio that is also in the library: allowed, as their own lesson (it uses
+  their quota); library and own lessons are separate.
+- A learner closes the page during upload: the upload stops, nothing is queued, the quota is
+  not used.
+- The storage is full when a learner uploads: the upload is refused with "Uploads are not
+  possible right now. Try again later." and the quota is not used.
 - A very short file or a file with no speech: it fails with the reason "no speech found".
 - A file in a language other than English: it is imported only if speech is recognised as
   English; otherwise it fails with the reason "not English".
@@ -168,7 +234,8 @@ statistics include the lesson.
   are not lost; the command reports the error, and a later run continues where it stopped.
 - The audio storage is full: the remaining files fail with the reason "storage full"; lessons
   already imported keep working.
-- The owner deletes an audio lesson: its audio and lesson data are removed, and importing the
+- The admin removes an audio lesson from the library (spec 004 Story 5), or a learner deletes
+  their own audio lesson: its audio and lesson data are removed, and importing or uploading the
   same file again creates a new lesson.
 
 ## Requirements *(mandatory)*
@@ -179,8 +246,9 @@ statistics include the lesson.
 
 - **FR-001**: The system MUST provide a command, run on the worker machine, that takes a folder
   path and imports every supported audio file in that folder as a lesson.
-- **FR-002**: The command MUST add the lessons to the account that the worker machine is
-  registered to.
+- **FR-002**: The command MUST add the lessons to the master library (spec 004), not to a
+  learner's account. Only the admin (operator of the worker machine) may run it; the command
+  MUST refuse to import when it cannot prove admin authority.
 - **FR-003**: The command MUST support at least these audio formats: MP3, M4A, WAV, AAC, OGG and
   FLAC. Other files MUST be skipped with a reason.
 - **FR-004**: The command MUST prepare each audio file with the same steps and the same quality
@@ -198,9 +266,30 @@ statistics include the lesson.
   without re-importing files that were completed.
 - **FR-010**: The command MUST refuse to start, with a clear message, when the folder does not
   exist, cannot be read, or has no supported audio file.
-- **FR-011**: Files longer than a configurable maximum length MUST be skipped with the reason
-  "too long".
-- **FR-012**: Imports by command MUST NOT count toward the daily limit for added YouTube videos.
+- **FR-011**: Files longer than the configurable library maximum length (default 90 minutes)
+  MUST be skipped with the reason "too long".
+- **FR-012**: Imports by command MUST NOT count toward any learner's daily quota (spec 004
+  FR-007). They use the same worker queue and daily worker cap as other jobs.
+
+**Learner upload**
+
+- **FR-013**: A learner MUST be able to upload one audio file at a time from the web page where
+  they add a lesson; choosing several files at once MUST NOT be possible.
+- **FR-014**: Before the upload starts, the system MUST check the learner's daily quota (spec
+  004 FR-020..FR-024), the file size against the learner size limit (spec 004, default 50 MB)
+  and the file type; a refused file MUST NOT be uploaded and MUST NOT use the quota.
+- **FR-015**: After the upload, the system MUST check the real content: that it is a supported
+  audio format (not only by file name) and that its length is within the learner length limit
+  (spec 004, default 30 minutes). A file that fails MUST be removed from storage, refused with
+  a clear message, and MUST NOT use the quota.
+- **FR-016**: An uploaded file MUST be prepared like an imported file (FR-004, FR-005) and MUST
+  become a lesson of that learner only.
+- **FR-017**: A learner MUST NOT get two own lessons from the same audio content; a second
+  upload of the same content MUST be refused without using the quota.
+- **FR-018**: The learner MUST see upload progress and, after the upload, the queue position of
+  their lesson (spec 004 FR-028).
+- **FR-019**: A broken or cancelled upload MUST leave no lesson, no queued job and no stored
+  file behind, and MUST NOT use the quota.
 
 **Audio lesson**
 
@@ -214,9 +303,10 @@ statistics include the lesson.
   the original, see Assumptions), one sentence at a time,
   with the same padding, speeds, time-range replay, keyboard shortcuts, replay counting and
   auto-play of the next sentence as a video lesson (spec 001 FR-020..FR-025a, FR-045a).
-- **FR-024**: The worker MUST upload the audio of each imported file to private online file
-  storage outside the VPS. The audio of a lesson MUST be playable only by the account that owns
-  the lesson. The storage MUST NOT be public, and a link to the audio MUST stop working after a
+- **FR-024**: The audio of each imported or uploaded file MUST be kept in private online file
+  storage outside the VPS. The audio of a learner's own lesson MUST be playable only by that
+  learner; the audio of a library lesson MUST be playable only by learners who can see the
+  library (spec 004 FR-004). The storage MUST NOT be public, and a link to the audio MUST stop working after a
   short time, so a copied link cannot be used later by someone else. (clarification 2026-12-12)
 - **FR-024a**: A lesson MUST become "ready" only after both its lesson data and its audio are
   stored. If the audio upload fails, the file MUST be reported as failed, and the next run MUST
@@ -230,6 +320,9 @@ statistics include the lesson.
 - **FR-026**: Audio lessons MUST be shown in the same lesson list as video lessons, with the
   placeholder thumbnail, title, duration, status and an "audio" marker.
 - **FR-027**: Deleting an audio lesson MUST delete its stored audio and lesson data.
+- **FR-028**: The sign-up data note (spec 003) MUST say that audio a learner uploads is stored
+  with a third-party storage provider, and is prepared on the owner's machine without any
+  external AI service.
 
 **Learning features**
 
@@ -243,9 +336,13 @@ statistics include the lesson.
 - **Lesson Source**: what a lesson is built from. A lesson is either a YouTube video (existing) or
   an audio file (new). Practice, notebook, statistics and reports refer to the lesson, whatever
   its source.
-- **Audio Lesson**: a lesson built from one audio file; belongs to one learner; has a title (from
-  the file name), duration, content fingerprint (used to detect duplicates), status, preparation
-  version and its playable audio.
+- **Audio Lesson**: a lesson built from one audio file; belongs either to the library (folder
+  import) or to one learner (upload); has a title (from the file name), duration, content
+  fingerprint (used to detect duplicates within the library and within each learner's lessons),
+  status, preparation version and its playable audio.
+- **Audio Upload**: one learner's upload of one file: learner, file size, state (uploading,
+  checking, queued, refused, done) and refusal reason. A refused or broken upload leaves no
+  stored file.
 - **Import Run**: one run of the import command on a folder; has the folder, start and end time,
   and per-file results (imported, skipped, failed, with reason). It may exist only on the worker
   machine.
@@ -269,19 +366,26 @@ statistics include the lesson.
   successful attempts in testing).
 - **SC-007**: Sentence timing quality on audio lessons is the same as on video lessons: in a
   check of 50 sentences, at least 95% play without cutting off the first or last word.
+- **SC-008**: A learner can upload a 5-minute audio file and see it queued in under 1 minute on
+  a normal home connection, with no step other than choosing the file.
+- **SC-009**: 100% of refused uploads (quota, size, length, type, duplicate) leave no stored file
+  and do not use the learner's quota.
 
 ## Assumptions
 
-- The owner runs the import on the same machine as the worker, which already has the
-  transcription tools and is registered to the owner's account.
+- The admin (today: the owner) runs the import on the same machine as the worker, which already
+  has the transcription tools. How the command proves admin authority is decided in the plan.
 - All audio is in English, like the YouTube lessons. Lessons in other languages are out of scope.
 - Only the top level of the chosen folder is scanned; sub-folders are not scanned. The owner can
   run the command once per folder.
-- The audio files are the owner's own material for personal study; the system does not check
-  rights to the content.
-- The maximum lesson length is a new setting for audio lessons only, 90 minutes by default and
-  configurable (YouTube lessons have no maximum; found during planning, plan research R7).
-- Audio lessons are not added from the web or phone in this feature; there is no upload form.
+- Library audio is shared only with a small private group (spec 004); legal advice is required
+  before the library is opened to everyone. Learner uploads are the learner's own material for
+  personal study; the system does not check rights to the content.
+- Two length limits exist: the library maximum for the folder import (90 minutes by default,
+  plan research R7) and the learner limit for uploads (30 minutes, spec 004). Both are
+  configurable.
+- Learners upload one file at a time from the web page (Story 5). Bulk upload from the web is
+  out of scope; bulk import is only the admin's folder command.
 - Existing transcripts that come with some audio files (for example a `.txt` beside the `.mp3`)
   are not used in this feature; every file is transcribed.
 - Speeds offered for audio lessons are the same configured primary and secondary speeds as for
@@ -291,8 +395,9 @@ statistics include the lesson.
   small, so the plan must check them against the size of the owner's folder. To fit these limits
   and to stop exactly at sentence ends, the stored audio is a smaller playback copy of the file
   (plan research R4); the original file stays unchanged in the owner's folder (FR-024c).
-- The audio is the owner's own study material. Keeping it with a third-party storage provider
-  is accepted by the owner (clarification 2026-12-12). The provider is a storage service only; it
+- Keeping the owner's and library audio with a third-party storage provider is accepted by the
+  owner (clarification 2026-12-12). For learner uploads, the learner is told in the data note
+  (FR-028). The provider is a storage service only; it
   does not process the audio with AI.
 - Credentials for the storage service come from configuration and are never committed or logged
   (constitution, Principle I).

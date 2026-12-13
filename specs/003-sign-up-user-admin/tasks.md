@@ -280,7 +280,7 @@ for `/admin` links.
 - [X] T076 [P] Add an integration test that runs sign-up, admin login, set-password and seeds while capturing api log output, and asserts no password text appears in logs or `audit_events` (SC-011), in `apps/api/test/integration/no-secrets.spec.ts`
 - [X] T077 Write the Playwright test `apps/web/tests/e2e/signup-admin.spec.ts`: sign up → pending message → admin approves → learner signs in to an empty list → admin disables → learner sign-in shows the disabled message (uses `apps/web/tests/e2e/support.ts`; e2e env has `SIGNUP_ENABLED=true`)
 - [X] T078 Run the full regression: `npm run lint`, `npm run typecheck`, `npm run test:all -w apps/api`, `npm run test -w apps/web`, `npm run e2e -w apps/web`; all spec 001/002 tests stay green (SC-012)
-- [ ] T079 Walk through `specs/003-sign-up-user-admin/quickstart.md` §1–§5 on a local stack and fix any step that does not match; record the result in the PR description
+- [X] T079 Walk through `specs/003-sign-up-user-admin/quickstart.md` §1–§5 on a local stack and fix any step that does not match; record the result in the PR description
 
 ---
 

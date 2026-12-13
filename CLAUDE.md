@@ -1,7 +1,8 @@
 <!-- SPECKIT START -->
 For additional context about technologies to be used, project structure,
 shell commands, and other important information, read the current plan:
-specs/003-sign-up-user-admin/plan.md
-(it is a delta on specs/002-audio-file-dictation/plan.md and the base plan:
+specs/004-master-library/plan.md
+(it is a delta on specs/003-sign-up-user-admin/plan.md, specs/002-audio-file-dictation/plan.md
+— changed by specs/004-master-library/research.md R14 — and the base plan:
 specs/001-youtube-dictation-system/plan.md)
 <!-- SPECKIT END -->
