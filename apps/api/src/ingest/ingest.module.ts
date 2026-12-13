@@ -1,13 +1,16 @@
 import { Module } from '@nestjs/common';
+import { AudioModule } from '../audio/audio.module';
 import { DevicesModule } from '../devices/devices.module';
 import { JobsModule } from '../jobs/jobs.module';
+import { AudioIngestController } from './audio-ingest.controller';
+import { AudioIngestService } from './audio-ingest.service';
 import { IngestRateLimitGuard } from './ingest-rate-limit.guard';
 import { IngestController } from './ingest.controller';
 import { IngestService } from './ingest.service';
 
 @Module({
-  imports: [DevicesModule, JobsModule],
-  controllers: [IngestController],
-  providers: [IngestService, IngestRateLimitGuard],
+  imports: [DevicesModule, JobsModule, AudioModule],
+  controllers: [IngestController, AudioIngestController],
+  providers: [IngestService, IngestRateLimitGuard, AudioIngestService],
 })
 export class IngestModule {}

@@ -106,7 +106,7 @@ export class LessonsService {
     const vocabBySegment = new Map<string, VocabRow[]>();
     for (const v of vocab) vocabBySegment.set(v.segmentId, [...(vocabBySegment.get(v.segmentId) ?? []), v]);
     return {
-      video: toVideoDto(video),
+      video: toVideoDto(video, userId),
       segments: segments.map((s) => toLessonSegment(s, vocabBySegment.get(s.id) ?? [])),
       progress: { currentSegmentIdx, openAttempt: open ? toAttemptProgress(open) : null },
       segmentStatus: segments.map((s) => ({ segmentId: s.id, status: perSegment.get(s.id)?.status ?? 'none' })),
@@ -129,13 +129,20 @@ export class LessonsService {
     return segment;
   }
 
-  /** The learner's own segment (correct), or 404 (also for another learner's or a library segment). */
+  /**
+   * The learner's own segment (correct). A segment of a library lesson the learner may read →
+   * `403 library_read_only` (spec 004 research R5, FR-030a); any other segment → 404.
+   */
   private async ownSegment(userId: string, segmentId: string): Promise<Segment> {
     const segment = UUID.test(segmentId)
       ? await this.prisma.segment.findFirst({ where: { id: segmentId, video: { userId: requireUserId(userId) } } })
       : null;
-    if (!segment) throw segmentNotFound();
-    return segment;
+    if (segment) return segment;
+    await this.readableSegment(userId, segmentId); // 404 when the learner cannot read it either
+    throw new ProblemException(403, {
+      code: 'library_read_only',
+      detail: 'Library lessons cannot be corrected. Report the sentence instead.',
+    });
   }
 
   /**

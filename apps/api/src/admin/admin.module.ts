@@ -3,6 +3,8 @@ import { AuditModule } from '../audit/audit.module';
 import { AuthModule } from '../auth/auth.module';
 import { AdminAuthController } from './admin-auth.controller';
 import { AdminAuthService } from './admin-auth.service';
+import { AdminLibraryController } from './admin-library.controller';
+import { AdminLibraryService } from './admin-library.service';
 import { AdminSessionGuard } from './admin-session.guard';
 import { AdminSessionsReaper } from './admin-sessions-reaper';
 import { AdminUsersController } from './admin-users.controller';
@@ -14,7 +16,7 @@ import { AdminUsersService } from './admin-users.service';
  */
 @Module({
   imports: [AuditModule, AuthModule],
-  controllers: [AdminAuthController, AdminUsersController],
-  providers: [AdminAuthService, AdminSessionGuard, AdminUsersService, AdminSessionsReaper],
+  controllers: [AdminAuthController, AdminUsersController, AdminLibraryController],
+  providers: [AdminAuthService, AdminSessionGuard, AdminUsersService, AdminSessionsReaper, AdminLibraryService],
 })
 export class AdminModule {}

@@ -1,6 +1,8 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { Prisma, type Video } from '@prisma/client';
 import { uuidv7 } from 'uuidv7';
+import { AUDIO_STORE, type AudioStore } from '../audio/audio-store';
+import { storeCall } from '../audio/store-call';
 import type { AppConfig } from '../common/config/config';
 import { APP_CONFIG } from '../common/config/config.module';
 import { loadViewer, readableVideoWhere } from '../common/db/lesson-access';
@@ -19,9 +21,15 @@ export interface VideoDto {
   status: Video['status'];
   lastError: string | null;
   createdAt: string;
+  /** spec 004 FR-005: `library` for every lesson not owned by the viewer (also one moved from them) */
+  origin: 'mine' | 'library';
+  /** spec 004 FR-030a: only own lessons can be corrected */
+  canCorrect: boolean;
 }
 
-export function toVideoDto(v: Video): VideoDto {
+/** The public `Video` as seen by `viewerId` (origin and correct rights depend on the viewer). */
+export function toVideoDto(v: Video, viewerId: string): VideoDto {
+  const mine = v.userId === viewerId;
   return {
     id: v.id,
     source: v.source,
@@ -31,8 +39,21 @@ export function toVideoDto(v: Video): VideoDto {
     status: v.status,
     lastError: v.lastError,
     createdAt: v.createdAt.toISOString(),
+    origin: mine ? 'mine' : 'library',
+    canCorrect: mine,
   };
 }
+
+/** `AudioUrl` of the public contract: a short-lived play link (a bearer credential; never logged). */
+export interface AudioUrlDto {
+  url: string;
+  expiresAt: string;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** `GET /videos?origin=`: own lessons only, or readable library lessons only. */
+export type VideoOriginFilter = 'mine' | 'library';
 
 /**
  * The learner's videos (F-01..F-03). Writes are scoped by the learner's id; reads go through
@@ -43,6 +64,7 @@ export class VideosService {
   constructor(
     private readonly prisma: PrismaService,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
+    @Inject(AUDIO_STORE) private readonly store: AudioStore,
   ) {}
 
   /**
@@ -82,12 +104,42 @@ export class VideosService {
     }
   }
 
-  /** Own lessons and the library lessons the learner may read (spec 004 research R2), newest first. */
-  async list(userId: string): Promise<Video[]> {
+  /**
+   * Own lessons and the library lessons the learner may read (spec 004 research R2), newest
+   * first; `origin` keeps only one of the two groups.
+   */
+  async list(userId: string, origin?: VideoOriginFilter): Promise<Video[]> {
     const viewer = await loadViewer(this.prisma, userId);
+    const only: Prisma.VideoWhereInput[] =
+      origin === 'mine' ? [{ userId: viewer.userId }] : origin === 'library' ? [{ userId: { not: viewer.userId } }] : [];
     return this.prisma.video.findMany({
-      where: readableVideoWhere(viewer, this.config),
+      where: { AND: [readableVideoWhere(viewer, this.config), ...only] },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     });
+  }
+
+  /**
+   * Play link of an audio lesson the learner may read (spec 002 FR-024b; spec 004 research R2:
+   * own, readable library, moved from the learner). 404 when not readable, 409 `not_audio` for a
+   * YouTube lesson, 502/503 from the store.
+   */
+  async audioUrl(userId: string, videoId: string): Promise<AudioUrlDto> {
+    const viewer = await loadViewer(this.prisma, userId);
+    const video = UUID.test(videoId)
+      ? await this.prisma.video.findFirst({
+          where: { AND: [{ id: videoId }, readableVideoWhere(viewer, this.config)] },
+          select: { source: true, audioKey: true },
+        })
+      : null;
+    if (!video) throw new ProblemException(404, { code: 'video_not_found', detail: 'Video not found' });
+    if (video.source !== 'audio') {
+      throw new ProblemException(409, { code: 'not_audio', detail: 'This lesson is a YouTube video, not an audio file' });
+    }
+    if (!video.audioKey) {
+      throw new ProblemException(409, { code: 'video_not_ready', detail: 'The audio of this lesson is not ready yet' });
+    }
+    const key = video.audioKey;
+    const link = await storeCall(() => this.store.presignGet(key, this.config.defaults.audio.urlTtlS));
+    return { url: link.url, expiresAt: link.expiresAt.toISOString() };
   }
 }

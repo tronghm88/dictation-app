@@ -58,6 +58,8 @@ enum AuditKind {
   suggestion_approve
   suggestion_reject
   level_estimate_request
+  /// spec 004 contracts/setup-cli.md: `device:library` on/off (operator CLI, no admin id)
+  device_library
 
   @@map("audit_kind")
 }

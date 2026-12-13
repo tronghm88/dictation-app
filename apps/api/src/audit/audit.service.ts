@@ -71,6 +71,8 @@ export const auditDetail = {
   suggestionReject: (suggestionId: string, videoId: string): AuditDetail => ({ suggestionId, videoId }),
   /** `level_estimate_request` */
   levelEstimateRequest: (videoId: string, jobId: string): AuditDetail => ({ videoId, jobId }),
+  /** `device_library`: set by the operator CLI `device:library` (no admin id) */
+  deviceLibrary: (deviceId: string, enabled: boolean): AuditDetail => ({ actor: 'cli', deviceId, enabled }),
 };
 
 /**
