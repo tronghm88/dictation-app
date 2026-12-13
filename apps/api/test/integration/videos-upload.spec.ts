@@ -48,16 +48,17 @@ describe('POST /api/videos/audio (spec 002 US5)', () => {
    * a large file with back-pressure. `response` settles when the api answers (or the socket is
    * closed without an answer).
    */
-  function rawUpload(contentLength: number, token = me.accessToken) {
+  function rawUpload(contentLength: number | null, token = me.accessToken, toPort = port) {
     const req = http.request({
       host: '127.0.0.1',
-      port,
+      port: toPort,
       method: 'POST',
       path: '/api/videos/audio',
       headers: {
         Authorization: `Bearer ${token}`,
         'Content-Type': `multipart/form-data; boundary=${BOUNDARY}`,
-        'Content-Length': String(contentLength),
+        // null: a chunked body, without Content-Length
+        ...(contentLength === null ? {} : { 'Content-Length': String(contentLength) }),
       },
     });
     const response = new Promise<{
@@ -221,6 +222,66 @@ describe('POST /api/videos/audio (spec 002 US5)', () => {
     const json = await upload().send({ file: 'x' });
     expect(json.status).toBe(422);
     await nothingLeft();
+  });
+
+  describe('extra parts and chunked bodies (security review L5)', () => {
+    let small: INestApplication;
+    let smallPort: number;
+    beforeAll(async () => {
+      // 1 MB files: the whole request may be 1 MB + 1 MB of multipart allowance
+      small = await createTestApp({ LEARNER_AUDIO_MAX_MB: '1' }, { audioStore: store });
+      await small.listen(0, '127.0.0.1');
+      smallPort = (small.getHttpServer().address() as AddressInfo).port;
+    });
+    afterAll(async () => {
+      await small.close();
+    });
+
+    /** A body that is not ended: the answer must come before the client stops sending. */
+    async function openBody(...parts: Buffer[]) {
+      const { req, response } = rawUpload(null, me.accessToken, smallPort);
+      for (const part of parts) req.write(part);
+      const res = await response;
+      req.destroy();
+      return res;
+    }
+
+    it('a chunked body over the file limit + 1 MB → 413 file_too_large, even when the rest is a field part', async () => {
+      const field = Buffer.from(`\r\n--${BOUNDARY}\r\nContent-Disposition: form-data; name="note"\r\n\r\n`);
+      const { req, response } = rawUpload(null, me.accessToken, smallPort);
+      req.write(partHead());
+      req.write(mp3(100 * 1024));
+      req.write(field);
+      // a field part is cut at its size limit and was drained without limit before; the body
+      // is not ended, so only the byte count can answer
+      req.write(randomBytes(2 * MIB));
+      const res = await response;
+      req.destroy();
+      expect(res).toMatchObject({ status: 413, body: { code: 'file_too_large' } });
+      await until(() => store.calls.some((c) => c.method === 'delete'));
+      await nothingLeft();
+    });
+
+    it('a second file part → 422 one_file_only at once, before the body ends', async () => {
+      const second = Buffer.from(
+        `\r\n--${BOUNDARY}\r\nContent-Disposition: form-data; name="file"; filename="b.mp3"\r\n` +
+          'Content-Type: audio/mpeg\r\n\r\n',
+      );
+      const res = await openBody(partHead(), mp3(), second, mp3());
+      expect(res).toMatchObject({ status: 422, body: { code: 'one_file_only' } });
+      await until(() => store.calls.some((c) => c.method === 'delete'));
+      await nothingLeft();
+    });
+
+    it('a file under another name → 422 validation_error at once', async () => {
+      const head = Buffer.from(
+        `--${BOUNDARY}\r\nContent-Disposition: form-data; name="audio"; filename="a.mp3"\r\n` +
+          'Content-Type: audio/mpeg\r\n\r\n',
+      );
+      const res = await openBody(head, mp3());
+      expect(res).toMatchObject({ status: 422, body: { code: 'validation_error' } });
+      await nothingLeft();
+    });
   });
 
   it('same content as an own lesson → 409 duplicate_audio with videoId; the new object is deleted; no quota use', async () => {

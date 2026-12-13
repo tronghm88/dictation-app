@@ -99,7 +99,7 @@ export class AudioUploadController {
     const key = uploadKey();
     let received;
     try {
-      received = await receiveAudioUpload(req, this.store, key, maxFileBytes);
+      received = await receiveAudioUpload(req, this.store, key, maxFileBytes, maxFileBytes + MULTIPART_ALLOWANCE_BYTES);
     } catch (err) {
       await this.discard(key);
       throw this.toProblem(err);
