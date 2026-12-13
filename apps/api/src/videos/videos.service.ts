@@ -1,7 +1,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { Prisma, type JobType, type Video } from '@prisma/client';
 import { uuidv7 } from 'uuidv7';
-import { AUDIO_STORE, type AudioStore } from '../audio/audio-store';
+import { AUDIO_STORE, type AudioStore, AudioStoreUnavailable } from '../audio/audio-store';
 import type { AppConfig } from '../common/config/config';
 import { APP_CONFIG } from '../common/config/config.module';
 import { loadViewer, readableVideoWhere } from '../common/db/lesson-access';
@@ -238,9 +238,24 @@ export class VideosService {
     }
   }
 
-  /** Deletes the stored audio of a ready/failed lesson before its row (spec 002 FR-027; filled by 002 T054). */
-  private async deleteAudioObject(_video: Video): Promise<void> {
-    // no-op until spec 002 T054
+  /**
+   * Deletes the stored audio of a ready/failed audio lesson before its row (spec 002 FR-027,
+   * Principle I): the playback file and a leftover original upload. If the store cannot be
+   * reached → `502 audio_store_unavailable` and the row is kept, so the learner can try again.
+   * YouTube lessons have nothing stored.
+   */
+  private async deleteAudioObject(video: Video): Promise<void> {
+    if (video.source !== 'audio') return;
+    const keys = [video.audioKey, video.uploadKey].filter((k): k is string => k !== null);
+    try {
+      for (const key of keys) await this.store.delete(key);
+    } catch (err) {
+      if (!(err instanceof AudioStoreUnavailable)) throw err;
+      throw new ProblemException(502, {
+        code: 'audio_store_unavailable',
+        detail: 'The audio could not be deleted right now. Nothing was changed; try again later.',
+      });
+    }
   }
 }
 
