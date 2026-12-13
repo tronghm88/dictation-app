@@ -1,6 +1,7 @@
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { uuidv7 } from 'uuidv7';
+import { FIXTURE_SEGMENTS, seedFixtureLesson } from '../../prisma/seed-fixture-lesson';
 import { LoginRateLimiter } from '../../src/auth/login-rate-limiter';
 import { verifyPassword } from '../../src/auth/password';
 import { SignupRateLimiter } from '../../src/auth/signup-rate-limiter';
@@ -46,7 +47,7 @@ describe('admin user management (spec 003 US4, US6, US7)', () => {
   }
 
   beforeAll(async () => {
-    app = await createTestApp({ SIGNUP_ENABLED: 'true' });
+    app = await createTestApp({ SIGNUP_ENABLED: 'true', LIBRARY_ENABLED: 'true' });
   });
   afterAll(async () => {
     await app.close();
@@ -403,6 +404,139 @@ describe('admin user management (spec 003 US4, US6, US7)', () => {
       expect(
         (await http().put(`/api/admin/users/${u.id}/daily-quota`).set('Cookie', cookie).send({ mode: 'unlimited' })).status,
       ).toBe(403);
+    });
+  });
+
+  describe('spec 004 US3: library access (FR-011)', () => {
+    const setAccess = (id: string, body: unknown) =>
+      http()
+        .put(`/api/admin/users/${id}/library-access`)
+        .set('Origin', TEST_ORIGIN)
+        .set('Cookie', cookie)
+        .send(body as object);
+    const bearer = (token: string) => `Bearer ${token}`;
+    const tokenOf = async (email: string, password: string) => (await login(email, password)).body.accessToken as string;
+    const libraryIds = async (token: string) =>
+      (await http().get('/api/videos').query({ origin: 'library' }).set('Authorization', bearer(token))).body.map(
+        (v: { id: string }) => v.id,
+      );
+
+    async function seedLibraryLesson() {
+      const library = await testPrisma().user.findFirstOrThrow({ where: { kind: 'library' } });
+      const lesson = await seedFixtureLesson(testPrisma(), library.id);
+      await testPrisma().video.update({ where: { id: lesson.videoId }, data: { origin: 'admin_link' } });
+      return lesson;
+    }
+
+    it('turns access on and off with one audit row each; takes effect on the learner\'s next request', async () => {
+      const u = await createUser('a@example.com', 'some password 1');
+      const lesson = await seedLibraryLesson();
+      const token = await tokenOf(u.email, u.password);
+      expect(await libraryIds(token)).toEqual([]);
+
+      const on = await setAccess(u.id, { enabled: true });
+      expect(on.status).toBe(200);
+      expectMatchesContract(on, 'PUT', '/admin/users/{id}/library-access');
+      expect(on.body).toMatchObject({ id: u.id, libraryAccess: true });
+      // the same access token: the flag is read on every request
+      expect(await libraryIds(token)).toEqual([lesson.videoId]);
+
+      const off = await setAccess(u.id, { enabled: false });
+      expect(off.status).toBe(200);
+      expect(off.body.libraryAccess).toBe(false);
+      expect(await libraryIds(token)).toEqual([]);
+      const lessonRes = await http().get(`/api/videos/${lesson.videoId}/lesson`).set('Authorization', bearer(token));
+      expect(lessonRes.status).toBe(404);
+
+      const audit = await testPrisma().auditEvent.findMany({
+        where: { kind: { in: ['library_access_on', 'library_access_off'] } },
+        orderBy: { at: 'asc' },
+      });
+      expect(audit.map((a) => [a.kind, a.outcome, a.targetUserId, a.detail])).toEqual([
+        ['library_access_on', 'ok', u.id, { enabled: true }],
+        ['library_access_off', 'ok', u.id, { enabled: false }],
+      ]);
+      expect(audit[0]!.targetEmailMasked).toBe('a***@example.com');
+    });
+
+    it('off keeps lesson progress and attempts; on shows them again', async () => {
+      const u = await createUser('a@example.com', 'some password 1');
+      const lesson = await seedLibraryLesson();
+      const segmentId = lesson.segmentIds[0]!;
+      const token = await tokenOf(u.email, u.password);
+      await setAccess(u.id, { enabled: true });
+
+      const session = await http().post('/api/sessions').set('Authorization', bearer(token)).send({ videoId: lesson.videoId });
+      expect(session.status).toBe(201);
+      const attempt = await http()
+        .post('/api/attempts')
+        .set('Authorization', bearer(token))
+        .send({ sessionId: session.body.id, segmentId });
+      expect(attempt.status).toBe(201);
+      const finish = await http()
+        .post(`/api/attempts/${attempt.body.id}/finish`)
+        .set('Authorization', bearer(token))
+        .send({ outcome: 'completed', firstSubmitText: FIXTURE_SEGMENTS[0]!.text });
+      expect(finish.status).toBe(200);
+      const moved = await http()
+        .put(`/api/progress/${lesson.videoId}`)
+        .set('Authorization', bearer(token))
+        .send({ currentSegmentIdx: 1 });
+      expect([200, 204]).toContain(moved.status);
+
+      await setAccess(u.id, { enabled: false });
+      expect(await testPrisma().lessonProgress.count({ where: { userId: u.id, videoId: lesson.videoId } })).toBe(1);
+      expect(await testPrisma().segmentAttempt.count({ where: { segmentId, session: { userId: u.id } } })).toBe(1);
+
+      await setAccess(u.id, { enabled: true });
+      const again = await http().get(`/api/videos/${lesson.videoId}/lesson`).set('Authorization', bearer(token));
+      expect(again.status).toBe(200);
+      expect(again.body.progress.currentSegmentIdx).toBe(1);
+      expect(again.body.segmentStatus[0]).toEqual({ segmentId, status: 'completed' });
+    });
+
+    it('allows pending learners; 409 status_changed for a disabled learner, and nothing changes', async () => {
+      const pending = await createUser('p@example.com', 'some password 1', 'pending');
+      expect((await setAccess(pending.id, { enabled: true })).body.libraryAccess).toBe(true);
+
+      const disabled = await createUser('d@example.com', 'some password 1', 'disabled');
+      const res = await setAccess(disabled.id, { enabled: true });
+      expect(res.status).toBe(409);
+      expectMatchesContract(res, 'PUT', '/admin/users/{id}/library-access');
+      expect(res.body).toMatchObject({ code: 'status_changed', currentStatus: 'disabled' });
+      expect((await testPrisma().user.findUniqueOrThrow({ where: { id: disabled.id } })).libraryAccess).toBe(false);
+    });
+
+    it('404 for an unknown id and for the library account; 422 for a bad body; needs an admin session and the Origin', async () => {
+      expect((await setAccess(uuidv7(), { enabled: true })).status).toBe(404);
+      expect((await setAccess('not-a-uuid', { enabled: true })).status).toBe(404);
+      const library = await testPrisma().user.findFirstOrThrow({ where: { kind: 'library' } });
+      expect((await setAccess(library.id, { enabled: true })).status).toBe(404);
+      expect((await testPrisma().user.findUniqueOrThrow({ where: { id: library.id } })).libraryAccess).toBe(false);
+
+      const u = await createUser('a@example.com', 'some password 1');
+      for (const body of [{}, { enabled: 'yes' }, { enabled: true, extra: 1 }]) {
+        expect((await setAccess(u.id, body)).status).toBe(422);
+      }
+      expect(
+        (await http().put(`/api/admin/users/${u.id}/library-access`).set('Origin', TEST_ORIGIN).send({ enabled: true })).status,
+      ).toBe(401);
+      expect(
+        (await http().put(`/api/admin/users/${u.id}/library-access`).set('Cookie', cookie).send({ enabled: true })).status,
+      ).toBe(403);
+      expect((await testPrisma().user.findUniqueOrThrow({ where: { id: u.id } })).libraryAccess).toBe(false);
+      expect(await testPrisma().auditEvent.count({ where: { kind: 'library_access_on' } })).toBe(0);
+    });
+
+    it('a new sign-up has no library access', async () => {
+      const res = await http()
+        .post('/api/auth/signup')
+        .send({ email: 'new@example.com', password: 'learner password', acceptDataNote: true });
+      expect(res.status).toBe(202);
+      const row = await testPrisma().user.findUniqueOrThrow({ where: { email: 'new@example.com' } });
+      expect(row.libraryAccess).toBe(false);
+      const item = (await list()).body.items.find((i: { id: string }) => i.id === row.id);
+      expect(item).toMatchObject({ libraryAccess: false });
     });
   });
 });
