@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from worker.api_client import ApiUnavailable, Conflict, ValidationRejected
+from worker.api_client import ApiUnavailable, Conflict, DailyCapReached, ValidationRejected
 from worker.config import WorkerConfig
 from worker.models.ingest import JobEnvelope, TranscribeResult
 from worker.pipeline.align import AlignedSegment, RawWord
@@ -27,18 +27,33 @@ TODAY = date(2026, 12, 8)
 
 
 class FakeClient:
-    def __init__(self, jobs: list[dict] | None = None, result_error: Exception | None = None) -> None:
+    def __init__(
+        self,
+        jobs: list[dict] | None = None,
+        result_error: Exception | None = None,
+        *,
+        cap_after: int | None = None,
+        stage_error: Exception | None = None,
+    ) -> None:
         self.jobs = list(jobs or [])
         self.result_error = result_error
+        self.cap_after = cap_after  # raise DailyCapReached after this many jobs were handed out
+        self.stage_error = stage_error
         self.next_calls = 0
+        self.handed_out = 0
         self.results: list[tuple[str, TranscribeResult]] = []
         self.fails: list[tuple[str, str, bool]] = []
+        self.fail_codes: list[str | None] = []
+        self.stages: list[tuple[str, str]] = []
 
     def next_job(self, types):
-        assert list(types) == ["transcribe"]
+        assert list(types) == ["transcribe", "transcribe_audio"]
         self.next_calls += 1
+        if self.cap_after is not None and self.handed_out >= self.cap_after:
+            raise DailyCapReached("cap", 204)
         if not self.jobs:
             return None
+        self.handed_out += 1
         return JobEnvelope.model_validate(self.jobs.pop(0))
 
     def post_result(self, job_id, result):
@@ -46,8 +61,14 @@ class FakeClient:
             raise self.result_error
         self.results.append((job_id, result))
 
-    def post_fail(self, job_id, error, retryable):
+    def post_fail(self, job_id, error, retryable, code=None):
         self.fails.append((job_id, error, retryable))
+        self.fail_codes.append(code)
+
+    def post_stage(self, job_id, stage):
+        self.stages.append((job_id, stage))
+        if self.stage_error:
+            raise self.stage_error
 
 
 class Tracker:
@@ -63,8 +84,15 @@ class FakeDownloader:
     def __init__(self, tracker: Tracker, error: Exception | None = None) -> None:
         self.tracker = tracker
         self.error = error
+        self.max_durations: list[float | None] = []
 
-    def download(self, youtube_id: str, dest_dir: Path) -> DownloadedAudio:
+    def download(
+        self, youtube_id: str, dest_dir: Path, *, max_duration_s=None, on_stage=None
+    ) -> DownloadedAudio:
+        self.max_durations.append(max_duration_s)
+        if on_stage:
+            on_stage("checking")
+            on_stage("downloading")
         self.tracker.active += 1
         self.tracker.max_active = max(self.tracker.max_active, self.tracker.active)
         path = dest_dir / "audio.wav"

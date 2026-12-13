@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import logging
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -18,6 +19,7 @@ from worker import __version__
 from worker.config import AsrSettings, SegmentationSettings, WorkerConfig
 from worker.models.ingest import Segment, TranscribeResult
 from worker.pipeline.align import Aligner, finalize_words, low_confidence_indexes
+from worker.pipeline.convert import Converter
 from worker.pipeline.download import Downloader
 from worker.pipeline.errors import PipelineError
 from worker.pipeline.phrases import PhraseAnalyzer
@@ -44,6 +46,11 @@ class PipelineSteps:
     zipf: Zipf = wordfreq_zipf
     # None: long sentences are cut without the parser (#20261211-165505)
     phrases: PhraseAnalyzer | None = None
+    # ffprobe / ffmpeg for audio files (spec 002); None when only YouTube jobs run
+    converter: Converter | None = None
+
+
+StageHook = Callable[[str], None]
 
 
 def build_lesson(
@@ -55,16 +62,25 @@ def build_lesson(
     steps: PipelineSteps,
     config: WorkerConfig,
     log_prefix: str,
+    on_stage: StageHook | None = None,
 ) -> TranscribeResult:
     """Lesson data for the audio at `audio_path`. `steps.downloader` is not used.
 
-    Raises `PipelineError` (not retryable) when no speech is recognised. `log_prefix` starts
-    every log line, for example `job <id>`.
+    Raises `PipelineError` (not retryable, code `no_speech`) when no speech is recognised.
+    `log_prefix` starts every log line, for example `job <id>`. `on_stage` is called with the
+    job stage names of spec 004 data-model §3 (`transcribing` … `vocabulary`) as each step starts.
     """
+
+    def stage(name: str) -> None:
+        if on_stage is not None:
+            on_stage(name)
+
     started = time.monotonic()
     log.info("%s: transcribe (%.0f s audio)", log_prefix, duration_s or 0.0)
+    stage("transcribing")
     asr = steps.transcriber.transcribe(audio_path)
     log.info("%s: align", log_prefix)
+    stage("aligning")
     aligned = steps.aligner.align(asr, audio_path)
     seg_config = seg_settings.to_config()
     all_words = finalize_words(aligned)
@@ -80,8 +96,9 @@ def build_lesson(
             dropped,
         )
     if not words:
-        raise PipelineError("no speech was recognised in the audio", retryable=False)
+        raise PipelineError("no speech was recognised in the audio", retryable=False, code="no_speech")
 
+    stage("splitting")
     phrases = steps.phrases.analyze([w.w for w in words]) if steps.phrases else None
     spans = split_sentences(words, seg_config, phrases)
     tight = tight_boundaries(spans, seg_settings.tightGapS)
@@ -98,9 +115,11 @@ def build_lesson(
         )
     texts = [s.text for s in spans]
     log.info("%s: proper nouns and translation (%d sentences)", log_prefix, len(texts))
+    stage("translating")
     proper_nouns = extract_all(steps.ner, texts)
     translations = translate_sentences(texts, steps.llm, config.translationBatchSize)
     log.info("%s: vocabulary", log_prefix)
+    stage("vocabulary")
     vocab = extract_vocab(
         texts,
         steps.analyzer,

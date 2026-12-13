@@ -9,11 +9,12 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from worker.pipeline.segment import SegmentationConfig
 
@@ -108,10 +109,16 @@ class AsrSettings(BaseModel):
     tailMinMeanScore: float = Field(default=0.3, ge=0, le=1)
 
 
+DEFAULT_AUDIO_EXTENSIONS = [".mp3", ".m4a", ".wav", ".aac", ".ogg", ".flac"]
+_EXTENSION = re.compile(r"^\.[a-z0-9]{1,10}$")
+
+
 class WorkerConfig(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
-    dailyVideoLimit: int = Field(default=1, ge=0)
+    # Machine safety limit for claimed jobs per local day (spec 004 R7). The api has its own
+    # global cap (`WORKER_DAILY_JOB_CAP`, default 50); the lower of the two applies.
+    dailyVideoLimit: int = Field(default=50, ge=0)
     randomDelayMaxS: float = Field(default=600.0, ge=0)
     asrModel: str | None = None
     alignModel: str | None = None
@@ -124,12 +131,33 @@ class WorkerConfig(BaseModel):
     vocabMaxPerSentence: int = Field(default=6, ge=1, le=20)
     spacyModel: str = "en_core_web_sm"
     ytDlpPath: str = "yt-dlp"
-    ffmpegPath: str = "ffmpeg"
+    ffmpegPath: str = Field(default="ffmpeg", min_length=1)
+    ffprobePath: str = Field(default="ffprobe", min_length=1)
     downloadTimeoutS: float = Field(default=1800.0, gt=0)
+    # Audio files (spec 002 data-model §4): which files `import-audio` takes, and the playback
+    # copy format (AAC in M4A, research R4). `audioLanguageCheck`: refuse non-English audio (R11).
+    audioExtensions: list[str] = Field(default_factory=lambda: list(DEFAULT_AUDIO_EXTENSIONS), min_length=1)
+    audioBitrateKbps: int = Field(default=64, ge=16, le=320)
+    audioChannels: int = Field(default=1, ge=1, le=2)
+    audioLanguageCheck: bool = True
     audioDir: str | None = None  # None = system temp folder
     logDir: str | None = None  # None = ~/Library/Logs/dictation-worker
     segmentation: SegmentationSettings = Field(default_factory=SegmentationSettings)
     asr: AsrSettings = Field(default_factory=AsrSettings)
+
+    @field_validator("audioExtensions")
+    @classmethod
+    def _check_extensions(cls, value: list[str]) -> list[str]:
+        normalized: list[str] = []
+        for item in value:
+            ext = item.strip().lower()
+            if not ext.startswith("."):
+                ext = "." + ext
+            if not _EXTENSION.fullmatch(ext):
+                raise ValueError(f"invalid audio extension {item!r} (expected for example '.mp3')")
+            if ext not in normalized:
+                normalized.append(ext)
+        return normalized
 
     def missing_required(self) -> list[str]:
         return [key for key in ("asrModel", "llmModel") if not getattr(self, key)]
