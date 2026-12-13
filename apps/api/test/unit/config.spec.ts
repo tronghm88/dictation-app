@@ -17,8 +17,87 @@ describe('loadConfig', () => {
     expect(c.ai).toMatchObject({ enabled: false, timeoutMs: 60000, maxOutputTokens: 4000 });
     expect(c.defaults.jobs).toEqual({ stuckAfterH: 2, maxAttempts: 3, reaperIntervalMin: 10 });
     expect(c.ingestRateLimit).toEqual({ max: 60, windowS: 60 });
-    expect(c.defaults.worker.dailyVideoLimit).toBe(1);
     expect(c.defaults).toEqual(SERVER_DEFAULTS);
+    // spec 004 research R15: the worker's own daily limit is not an api setting any more
+    expect(c.defaults).not.toHaveProperty('worker');
+  });
+
+  it('has the audio server defaults (spec 002 data-model §4, 004 research R10)', () => {
+    expect(loadConfig(base).defaults.audio).toEqual({ maxBytes: 52_428_800, urlTtlS: 1800, uploadUrlTtlS: 900 });
+    expect(loadConfig(base).defaults.audio).not.toHaveProperty('maxDurationS');
+  });
+
+  describe('master library and limits (spec 004 research R15, T004)', () => {
+    it('applies every default, with the library switched off', () => {
+      const c = loadConfig(base);
+      expect(c.library).toEqual({ enabled: false });
+      expect(c.quota).toEqual({ dailyDefault: 1, timeZone: 'Asia/Ho_Chi_Minh' });
+      expect(c.worker).toEqual({ dailyJobCap: 50 });
+      expect(c.limits).toEqual({
+        youtubeMaxDurationMin: 30,
+        learnerAudioMaxMb: 50,
+        learnerAudioMaxDurationMin: 30,
+        libraryMaxDurationMin: 90,
+      });
+      expect(c.levelEstimate).toEqual({ enabled: true, runs: 1, maxWords: 6000 });
+    });
+
+    it('reads every variable from the environment', () => {
+      const c = loadConfig({
+        ...base,
+        LIBRARY_ENABLED: 'true',
+        LESSON_DAILY_QUOTA_DEFAULT: '3',
+        WORKER_DAILY_JOB_CAP: '20',
+        YOUTUBE_MAX_DURATION_MIN: '45',
+        LEARNER_AUDIO_MAX_MB: '40',
+        LEARNER_AUDIO_MAX_DURATION_MIN: '20',
+        LIBRARY_MAX_DURATION_MIN: '120',
+        QUOTA_TIME_ZONE: 'Europe/Berlin',
+        LEVEL_ESTIMATE_ENABLED: 'false',
+        LEVEL_ESTIMATE_RUNS: '5',
+        LEVEL_ESTIMATE_MAX_WORDS: '500',
+      });
+      expect(c.library).toEqual({ enabled: true });
+      expect(c.quota).toEqual({ dailyDefault: 3, timeZone: 'Europe/Berlin' });
+      expect(c.worker).toEqual({ dailyJobCap: 20 });
+      expect(c.limits).toEqual({
+        youtubeMaxDurationMin: 45,
+        learnerAudioMaxMb: 40,
+        learnerAudioMaxDurationMin: 20,
+        libraryMaxDurationMin: 120,
+      });
+      expect(c.levelEstimate).toEqual({ enabled: false, runs: 5, maxWords: 500 });
+      expect(loadConfig({ ...base, LIBRARY_ENABLED: 'false' }).library.enabled).toBe(false);
+    });
+
+    it('allows a default quota of 0 (no learner may add lessons)', () => {
+      expect(loadConfig({ ...base, LESSON_DAILY_QUOTA_DEFAULT: '0' }).quota.dailyDefault).toBe(0);
+    });
+
+    it.each([
+      ['WORKER_DAILY_JOB_CAP', '0'],
+      ['WORKER_DAILY_JOB_CAP', '-1'],
+      ['LEVEL_ESTIMATE_RUNS', '6'],
+      ['LEVEL_ESTIMATE_RUNS', '0'],
+      ['LEVEL_ESTIMATE_MAX_WORDS', '499'],
+      ['LESSON_DAILY_QUOTA_DEFAULT', '-1'],
+      ['YOUTUBE_MAX_DURATION_MIN', '0'],
+      ['LEARNER_AUDIO_MAX_MB', '1.5'],
+      ['LIBRARY_ENABLED', 'yes'],
+      ['QUOTA_TIME_ZONE', 'Mars/Base'],
+    ])('stops start-up for %s=%s, naming the variable and not the value', (name, value) => {
+      let error: unknown;
+      try {
+        loadConfig({ ...base, [name]: value });
+      } catch (e) {
+        error = e;
+      }
+      expect(error).toBeInstanceOf(ConfigError);
+      const message = (error as Error).message;
+      expect(message).toContain(name);
+      expect(message).not.toContain(`=${value}`);
+      if (value.length > 2) expect(message).not.toContain(value);
+    });
   });
 
   it('has the sign-up, shared-worker and admin settings, with both switches off (spec 003 R1)', () => {

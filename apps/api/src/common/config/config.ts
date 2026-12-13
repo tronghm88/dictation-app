@@ -12,7 +12,6 @@ export type AiProvider = (typeof AI_PROVIDERS)[number];
 /** Server-side defaults from data-model.md §7. */
 export interface ServerDefaults {
   jobs: { stuckAfterH: number; maxAttempts: number; reaperIntervalMin: number };
-  worker: { dailyVideoLimit: number };
   segmentation: { pauseS: number; maxWords: number; maxSeconds: number };
   asr: { lowConfidenceScore: number };
   reports: { topErrorPairs: number; practiceSentences: number };
@@ -35,7 +34,6 @@ export interface ServerDefaults {
 export const SERVER_DEFAULTS: Readonly<ServerDefaults> = Object.freeze({
   // reaper runs every 10 minutes (research R6)
   jobs: { stuckAfterH: 2, maxAttempts: 3, reaperIntervalMin: 10 },
-  worker: { dailyVideoLimit: 1 },
   // about 30 words or 15 s so most spoken sentences stay whole (#20261211-165505; was 15 / 8)
   segmentation: { pauseS: 0.6, maxWords: 30, maxSeconds: 15 },
   asr: { lowConfidenceScore: 0.3 },
@@ -75,6 +73,21 @@ export interface AppConfig {
    * VPS → `loopback`). `false` = no proxy; the client address is the socket address.
    */
   trustProxy: false | number | string;
+  /** Master library switch (spec 004 FR-010). Off by default until opened to a private group. */
+  library: { enabled: boolean };
+  /** Daily lesson quota per learner (spec 004 research R6); the day starts at 00:00 in `timeZone`. */
+  quota: { dailyDefault: number; timeZone: string };
+  /** Jobs all workers may claim per quota day (spec 004 research R7). */
+  worker: { dailyJobCap: number };
+  /** Lesson length and size limits (spec 004 research R9, R15); sent to the worker in payloads. */
+  limits: {
+    youtubeMaxDurationMin: number;
+    learnerAudioMaxMb: number;
+    learnerAudioMaxDurationMin: number;
+    libraryMaxDurationMin: number;
+  };
+  /** CEFR level estimate on the worker (spec 004 research R12). */
+  levelEstimate: { enabled: boolean; runs: number; maxWords: number };
   ai: {
     enabled: boolean;
     provider?: AiProvider;
@@ -114,12 +127,12 @@ export function loadConfig(env: Env = process.env): AppConfig {
     if (v === undefined) missing.push(name);
     return v ?? '';
   };
-  const int = (name: string, def: number, min = 1): number => {
+  const int = (name: string, def: number, min = 1, max = Number.MAX_SAFE_INTEGER): number => {
     const v = str(name);
     if (v === undefined) return def;
     const n = Number(v);
-    if (!Number.isInteger(n) || n < min) {
-      invalid.push(`${name} (integer >= ${min})`);
+    if (!Number.isInteger(n) || n < min || n > max) {
+      invalid.push(max === Number.MAX_SAFE_INTEGER ? `${name} (integer >= ${min})` : `${name} (integer ${min}-${max})`);
       return def;
     }
     return n;
@@ -142,6 +155,9 @@ export function loadConfig(env: Env = process.env): AppConfig {
 
   const trustProxy = parseTrustProxy(str('TRUST_PROXY'));
   if (trustProxy === null) invalid.push('TRUST_PROXY (loopback|linklocal|uniquelocal, IPs/CIDRs, or a hop count >= 1)');
+
+  const quotaTimeZone = str('QUOTA_TIME_ZONE') ?? 'Asia/Ho_Chi_Minh';
+  if (!isTimeZone(quotaTimeZone)) invalid.push('QUOTA_TIME_ZONE (IANA time zone name)');
 
   const aiEnabled = bool('AI_REPORTS_ENABLED', false);
   let provider: AiProvider | undefined;
@@ -175,6 +191,20 @@ export function loadConfig(env: Env = process.env): AppConfig {
     sharedWorker: { enabled: bool('SHARED_WORKER_ENABLED', false) },
     admin: { idleTimeoutMin: int('ADMIN_IDLE_TIMEOUT_MIN', 30), maxSessionH: int('ADMIN_MAX_SESSION_H', 8) },
     trustProxy: trustProxy ?? false,
+    library: { enabled: bool('LIBRARY_ENABLED', false) },
+    quota: { dailyDefault: int('LESSON_DAILY_QUOTA_DEFAULT', 1, 0), timeZone: quotaTimeZone },
+    worker: { dailyJobCap: int('WORKER_DAILY_JOB_CAP', 50) },
+    limits: {
+      youtubeMaxDurationMin: int('YOUTUBE_MAX_DURATION_MIN', 30),
+      learnerAudioMaxMb: int('LEARNER_AUDIO_MAX_MB', 50),
+      learnerAudioMaxDurationMin: int('LEARNER_AUDIO_MAX_DURATION_MIN', 30),
+      libraryMaxDurationMin: int('LIBRARY_MAX_DURATION_MIN', 90),
+    },
+    levelEstimate: {
+      enabled: bool('LEVEL_ESTIMATE_ENABLED', true),
+      runs: int('LEVEL_ESTIMATE_RUNS', 1, 1, 5),
+      maxWords: int('LEVEL_ESTIMATE_MAX_WORDS', 6000, 500),
+    },
     ai: {
       enabled: aiEnabled,
       provider,
@@ -188,6 +218,16 @@ export function loadConfig(env: Env = process.env): AppConfig {
 
   if (missing.length || invalid.length) throw new ConfigError(missing, invalid);
   return config;
+}
+
+/** True for a time zone name the runtime knows (IANA, e.g. `Asia/Ho_Chi_Minh`). */
+export function isTimeZone(name: string): boolean {
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: name });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 const NAMED_RANGES = new Set(['loopback', 'linklocal', 'uniquelocal']);

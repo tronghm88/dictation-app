@@ -38,6 +38,18 @@ export function setTestEnv(overrides: Record<string, string> = {}): void {
     'SHARED_WORKER_ENABLED',
     'ADMIN_IDLE_TIMEOUT_MIN',
     'ADMIN_MAX_SESSION_H',
+    // spec 004 (research R15)
+    'LIBRARY_ENABLED',
+    'LESSON_DAILY_QUOTA_DEFAULT',
+    'WORKER_DAILY_JOB_CAP',
+    'YOUTUBE_MAX_DURATION_MIN',
+    'LEARNER_AUDIO_MAX_MB',
+    'LEARNER_AUDIO_MAX_DURATION_MIN',
+    'LIBRARY_MAX_DURATION_MIN',
+    'QUOTA_TIME_ZONE',
+    'LEVEL_ESTIMATE_ENABLED',
+    'LEVEL_ESTIMATE_RUNS',
+    'LEVEL_ESTIMATE_MAX_WORDS',
     // spec 002: tests never reach a real audio store; they pass a FakeAudioStore instead
     ...AUDIO_STORE_ENV,
     'AUDIO_STORE_FORCE_PATH_STYLE',
