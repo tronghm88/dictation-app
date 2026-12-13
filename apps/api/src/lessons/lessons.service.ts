@@ -10,7 +10,7 @@ import { PrismaService } from '../common/db/prisma.service';
 import { requireUserId, userScoped } from '../common/db/user-scoped';
 import { ProblemException } from '../common/http/problem';
 import { type AttemptProgressDto, toAttemptProgress } from '../practice/attempt-progress';
-import { toVideoDto, type VideoDto } from '../videos/videos.service';
+import { toVideoDto, type VideoDto, videoRowInclude } from '../videos/videos.service';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -72,7 +72,10 @@ export class LessonsService {
 
   async getLesson(userId: string, videoId: string): Promise<LessonDto> {
     const video = UUID.test(videoId)
-      ? await this.prisma.video.findFirst({ where: { AND: [{ id: videoId }, await this.readable(userId)] } })
+      ? await this.prisma.video.findFirst({
+          where: { AND: [{ id: videoId }, await this.readable(userId)] },
+          include: videoRowInclude(requireUserId(userId)),
+        })
       : null;
     if (!video) throw new ProblemException(404, { code: 'video_not_found', detail: 'Video not found' });
     if (video.status !== 'ready') {

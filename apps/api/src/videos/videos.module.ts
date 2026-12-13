@@ -10,6 +10,6 @@ import { VideosService } from './videos.service';
   imports: [AuthModule, AudioModule],
   controllers: [AudioUploadController, VideosController],
   providers: [VideosService, QuotaService],
-  exports: [QuotaService],
+  exports: [QuotaService, VideosService],
 })
 export class VideosModule {}

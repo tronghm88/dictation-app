@@ -20,6 +20,7 @@
     "seed:admin": "ts-node --transpile-only src/admin/seed-admin.ts",
     "device:share": "ts-node --transpile-only src/devices/device-share.ts",
     "device:library": "ts-node --transpile-only src/devices/device-library.ts",
+    "level:eval": "ts-node --transpile-only src/scripts/level-eval.ts",
     "seed:fixture": "ts-node --transpile-only prisma/seed-fixture-lesson.ts"
   },
   "dependencies": {

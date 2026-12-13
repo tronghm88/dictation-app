@@ -3,8 +3,10 @@ import type { Response } from 'express';
 import { CurrentUserId, JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { ProblemException } from '../common/http/problem';
 import { validateBody } from '../common/http/validate';
+import { normaliseTags } from '../library/tags';
 import {
   type AudioUrlDto,
+  type LibraryListFilter,
   toVideoDto,
   type VideoDto,
   type VideoOriginFilter,
@@ -19,13 +21,30 @@ const ADD_SCHEMA = {
 } as const;
 
 /**
- * `GET /videos` query. Only `origin` is used here; the library filters (`categoryId`, `level`,
- * `tag`) of the contract are accepted and not applied yet (spec 004 US6).
+ * `GET /videos` query: `origin` and the library filters `categoryId`, `level`, `tag` (repeatable;
+ * a single `tag` arrives as a string) of spec 004 US6.
  */
 const LIST_QUERY_SCHEMA = {
   type: 'object',
-  properties: { origin: { enum: ['mine', 'library'] } },
+  properties: {
+    origin: { enum: ['mine', 'library'] },
+    categoryId: { type: 'string', format: 'uuid' },
+    level: { enum: ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'] },
+    tag: {
+      oneOf: [
+        { type: 'string', minLength: 1, maxLength: 40 },
+        { type: 'array', maxItems: 10, items: { type: 'string', minLength: 1, maxLength: 40 } },
+      ],
+    },
+  },
 } as const;
+
+interface ListQuery {
+  origin?: VideoOriginFilter;
+  categoryId?: string;
+  level?: LibraryListFilter['level'];
+  tag?: string | string[];
+}
 
 /** `POST /videos`, `GET /videos` and `DELETE /videos/{id}` (contracts/public-api.openapi.yaml). */
 @Controller('videos')
@@ -56,8 +75,9 @@ export class VideosController {
 
   @Get()
   async list(@CurrentUserId() userId: string, @Query() query: unknown): Promise<VideoDto[]> {
-    const { origin } = validateBody<{ origin?: VideoOriginFilter }>(LIST_QUERY_SCHEMA, query, 422);
-    const videos = await this.videos.list(userId, origin);
+    const q = validateBody<ListQuery>(LIST_QUERY_SCHEMA, query, 422);
+    const tags = q.tag === undefined ? [] : normaliseTags(typeof q.tag === 'string' ? [q.tag] : q.tag);
+    const videos = await this.videos.list(userId, q.origin, { categoryId: q.categoryId, level: q.level, tags });
     const states = await this.videos.lessonStates(userId, videos);
     return videos.map((v) => toVideoDto(v, userId, states.get(v.id)));
   }
@@ -67,6 +87,12 @@ export class VideosController {
   @Header('Cache-Control', 'no-store')
   audio(@CurrentUserId() userId: string, @Param('id') id: string): Promise<AudioUrlDto> {
     return this.videos.audioUrl(userId, id);
+  }
+
+  /** 201 `{ status: pending }`; 404 not own or no library; 409 not_ready / already_suggested / already_in_library (spec 004 FR-014). */
+  @Post(':id/suggest')
+  suggest(@CurrentUserId() userId: string, @Param('id') id: string): Promise<{ status: 'pending' }> {
+    return this.videos.suggest(userId, id);
   }
 
   /** 204 deleted or cancelled; 404 not own; 409 already_started; 502 audio store down (spec 004 FR-028a, 002 FR-027). */

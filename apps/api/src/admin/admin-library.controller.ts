@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import type { Cefr, VideoStatus } from '@prisma/client';
 import type { Request } from 'express';
 import { ProblemException } from '../common/http/problem';
@@ -9,6 +9,7 @@ import {
   type AdminLibraryItemDto,
   type AdminLibraryPageDto,
   AdminLibraryService,
+  type LibraryMetaInput,
 } from './admin-library.service';
 import type { AdminIdentity } from './admin-auth.service';
 import { AdminSessionGuard, CurrentAdmin } from './admin-session.guard';
@@ -32,6 +33,25 @@ const ADD_YOUTUBE_SCHEMA = {
   required: ['url'],
   additionalProperties: false,
   properties: { url: { type: 'string', maxLength: 2048 } },
+} as const;
+
+/** spec 004 FR-009a: 1–100 lesson ids of one learner. */
+const MOVE_SCHEMA = {
+  type: 'object',
+  required: ['userId', 'videoIds'],
+  additionalProperties: false,
+  properties: {
+    userId: { type: 'string', format: 'uuid' },
+    videoIds: { type: 'array', minItems: 1, maxItems: 100, uniqueItems: true, items: { type: 'string', format: 'uuid' } },
+  },
+} as const;
+
+/** spec 004 FR-009, FR-009b */
+const REMOVE_SCHEMA = {
+  type: 'object',
+  required: ['mode'],
+  additionalProperties: false,
+  properties: { mode: { enum: ['return', 'delete'] } },
 } as const;
 
 interface ListQuery {
@@ -85,5 +105,89 @@ export class AdminLibraryController {
   @Get(':id')
   get(@Param('id') id: string): Promise<AdminLibraryDetailDto> {
     return this.library.get(id);
+  }
+
+  // ---- spec 004 US5: move / remove / return ----
+
+  /** 200 `{ moved }`; all or nothing: 404, 409 not_ready, 409 already_in_library. */
+  @Post('move')
+  @HttpCode(200)
+  move(@Body() body: unknown, @CurrentAdmin() admin: AdminIdentity, @Req() req: Request): Promise<{ moved: number }> {
+    const { userId, videoIds } = validateBody<{ userId: string; videoIds: string[] }>(MOVE_SCHEMA, body, 422);
+    return this.library.move(userId, videoIds, { adminId: admin.adminId, ip: req.ip });
+  }
+
+  /** 200 `{ mode }`; 409 cannot_return; 502 audio_store_unavailable (nothing changed). */
+  @Post(':id/remove')
+  @HttpCode(200)
+  remove(
+    @Param('id') id: string,
+    @Body() body: unknown,
+    @CurrentAdmin() admin: AdminIdentity,
+    @Req() req: Request,
+  ): Promise<{ mode: 'return' | 'delete' }> {
+    const { mode } = validateBody<{ mode: 'return' | 'delete' }>(REMOVE_SCHEMA, body, 422);
+    return this.library.remove(id, mode, { adminId: admin.adminId, ip: req.ip });
+  }
+
+  // ---- spec 004 US7: level estimate on request ----
+
+  /** 202 `{ jobId }` of an `estimate_level` job; 409 not_ready. */
+  @Post(':id/estimate-level')
+  @HttpCode(202)
+  estimateLevel(
+    @Param('id') id: string,
+    @CurrentAdmin() admin: AdminIdentity,
+    @Req() req: Request,
+  ): Promise<{ jobId: string }> {
+    return this.library.estimateLevel(id, { adminId: admin.adminId, ip: req.ip });
+  }
+
+  // --- spec 004 US6 (T061) ---
+
+  /** 200 item; 404 not a library lesson or `category_not_found`; 422 `invalid_tags`. */
+  @Put(':id/meta')
+  setMeta(
+    @Param('id') id: string,
+    @Body() body: unknown,
+    @CurrentAdmin() admin: AdminIdentity,
+    @Req() req: Request,
+  ): Promise<AdminLibraryItemDto> {
+    const meta = validateBody<LibraryMetaInput>(LIBRARY_META_SCHEMA, body, 422);
+    return this.library.setMeta(id, meta, { adminId: admin.adminId, ip: req.ip });
+  }
+}
+
+/**
+ * `LibraryMetaRequest` (also the body of a suggestion approval). Tag count and length are checked
+ * after normalising (`normaliseTags`, `422 invalid_tags`); the schema only bounds the raw input.
+ */
+export const LIBRARY_META_SCHEMA = {
+  type: 'object',
+  required: ['categoryId', 'cefrLevel', 'tags'],
+  additionalProperties: false,
+  properties: {
+    categoryId: { type: ['string', 'null'], format: 'uuid' },
+    cefrLevel: { enum: ['A1', 'A2', 'B1', 'B2', 'C1', 'C2', null] },
+    tags: { type: 'array', maxItems: 100, items: { type: 'string', maxLength: 200 } },
+  },
+} as const;
+
+const TAGS_QUERY_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: { prefix: { type: 'string', maxLength: 40 } },
+} as const;
+
+/** `GET /admin/tags?prefix=`: tag suggestions of library lessons (spec 004 FR-034). */
+@Controller('admin/tags')
+@UseGuards(AdminSessionGuard)
+export class AdminTagsController {
+  constructor(private readonly library: AdminLibraryService) {}
+
+  @Get()
+  async list(@Query() query: unknown): Promise<{ items: string[] }> {
+    const { prefix } = validateBody<{ prefix?: string }>(TAGS_QUERY_SCHEMA, query, 400);
+    return { items: await this.library.tags(prefix) };
   }
 }

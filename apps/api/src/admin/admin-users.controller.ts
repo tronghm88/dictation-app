@@ -5,6 +5,7 @@ import type { QuotaSetting } from '../audit/audit.service';
 import { ProblemException } from '../common/http/problem';
 import { validateBody } from '../common/http/validate';
 import type { AdminIdentity } from './admin-auth.service';
+import { type AdminUserLessonDto, AdminLibraryService } from './admin-library.service';
 import { AdminSessionGuard, CurrentAdmin } from './admin-session.guard';
 import { AdminUsersService, type AdminUserDto, type AdminUserPageDto } from './admin-users.service';
 
@@ -57,7 +58,16 @@ function parseQuotaSetting(body: unknown): QuotaSetting {
 @Controller('admin/users')
 @UseGuards(AdminSessionGuard)
 export class AdminUsersController {
-  constructor(private readonly users: AdminUsersService) {}
+  constructor(
+    private readonly users: AdminUsersService,
+    private readonly library: AdminLibraryService,
+  ) {}
+
+  /** spec 004 FR-009a: a learner's own lessons for "move to library"; titles and metadata only. */
+  @Get(':id/lessons')
+  lessons(@Param('id') id: string): Promise<{ items: AdminUserLessonDto[] }> {
+    return this.library.userLessons(id);
+  }
 
   @Get()
   list(@Query() query: unknown): Promise<AdminUserPageDto> {

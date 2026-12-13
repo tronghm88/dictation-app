@@ -21,6 +21,7 @@ import {
   SHA256,
 } from './audio-ingest-payloads';
 import { checkTranscribeResult } from './ingest-payloads';
+import { checkLevelEstimate, splitLevelEstimate, storeLevelEstimate } from './level-estimate-check';
 import { storeLessonData } from './store-lesson-data';
 
 /** A lesson can hold up to 5 000 segments and 20 000 vocabulary items (ingest schema). */
@@ -118,8 +119,10 @@ export class AudioIngestService {
         errors: [{ path: '/sha256', message: 'must be 64 lower-case hex characters' }],
       });
     }
-    // 1. body and result checks (same as a YouTube result)
-    const lesson = validateBody<AudioLessonInBody>(AUDIO_INGEST_SCHEMAS.AudioLessonIn, body, 422);
+    // 1. body and result checks (same as a YouTube result); spec 004 research R12: the level
+    //    estimate is checked on its own, so an invalid one never rejects the lesson
+    const { lessonBody, levelEstimate } = takeLevelEstimate(body);
+    const lesson = validateBody<AudioLessonInBody>(AUDIO_INGEST_SCHEMAS.AudioLessonIn, lessonBody, 422);
     const issues = checkTranscribeResult(lesson.result);
     const title = cleanTitle(lesson.title);
     if (!title) issues.push({ path: '/title', message: 'must have 1-200 characters after removing control characters' });
@@ -181,6 +184,11 @@ export class AudioIngestService {
             },
           });
           await storeLessonData(tx, libraryId, videoId, lesson.result);
+          const estimate = checkLevelEstimate(
+            levelEstimate,
+            lesson.result.segments.map((s) => s.text),
+          );
+          if (estimate) await storeLevelEstimate(tx, libraryId, videoId, estimate);
         },
         { timeout: LESSON_TX_TIMEOUT_MS },
       );
@@ -229,6 +237,19 @@ export class AudioIngestService {
     if ((await this.prisma.video.count({ where: { audioKey: key } })) > 0) return;
     await this.store.delete(key).catch(() => undefined);
   }
+}
+
+/**
+ * A copy of a lesson body without `result.levelEstimate`, and the estimate, so the body is
+ * validated without it (spec 004 research R12). Other bodies are returned unchanged.
+ */
+function takeLevelEstimate(body: unknown): { lessonBody: unknown; levelEstimate: unknown } {
+  if (body === null || typeof body !== 'object' || Array.isArray(body)) return { lessonBody: body, levelEstimate: undefined };
+  const lesson = body as Record<string, unknown>;
+  const { rest, levelEstimate } = splitLevelEstimate(lesson.result);
+  return levelEstimate === undefined
+    ? { lessonBody: body, levelEstimate }
+    : { lessonBody: { ...lesson, result: rest }, levelEstimate };
 }
 
 function tooLarge(maxBytes: number): ProblemException {

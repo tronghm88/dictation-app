@@ -649,3 +649,41 @@ def test_upload_urls_never_reach_the_output_or_the_log(tmp_path, caplog):
     r.run()
     text = "\n".join(r.lines) + "\n".join(rec.getMessage() for rec in caplog.records)
     assert "store.test" not in text and "X-Amz-Signature" not in text
+
+
+# ---- level estimate (spec 004 US7, T072) ---------------------------------------------------
+
+LEVEL_ANSWER = json.dumps(
+    {
+        "level": "B1",
+        "confidence": "medium",
+        "reasons": ["Từ vựng quen thuộc, tốc độ vừa."],
+        "hardWords": ["twenty years old"],
+    },
+    ensure_ascii=False,
+)
+
+
+def test_the_level_is_estimated_and_printed_per_file(tmp_path):
+    r = Run(tmp_path)
+    r.steps.llm.level_answer = LEVEL_ANSWER
+    r.add("Episode 12.mp3")
+    summary = r.run()
+    assert summary.exit_code == EXIT_OK
+    assert r.lines[0] == "[1/1] Episode 12.mp3 … imported (3m12s, 2 sentences, level B1, estimate)"
+    assert len(r.steps.llm.level_prompts) == 1
+    (_, body) = r.api.puts[0]
+    estimate = body["result"]["levelEstimate"]
+    assert estimate["level"] == "B1" and estimate["promptVersion"] == "level-v1"
+    assert estimate["hardWords"] == ["twenty years old"]
+    assert summary.files[0].level == "B1"
+
+
+def test_no_valid_level_still_imports_and_prints_no_level(tmp_path):
+    r = Run(tmp_path)
+    r.steps.llm.level_answer = LEVEL_ANSWER.replace("B1", "Z9")
+    r.add("Episode 12.mp3")
+    summary = r.run()
+    assert outcomes(summary) == [("Episode 12.mp3", "imported", None)]
+    assert r.lines[0] == "[1/1] Episode 12.mp3 … imported (3m12s, 2 sentences)"
+    assert "levelEstimate" not in r.api.puts[0][1]["result"]

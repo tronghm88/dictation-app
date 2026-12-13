@@ -72,7 +72,7 @@ describe('claiming library jobs (spec 004 US1)', () => {
     expect(first.body.jobId).toBe(lib.jobId);
     // envelope: same key set, no account data
     expect(Object.keys(first.body).sort()).toEqual(['attempt', 'jobId', 'payload', 'type']);
-    expect(Object.keys(first.body.payload).sort()).toEqual(['config', 'limits', 'youtubeId']);
+    expect(Object.keys(first.body.payload).sort()).toEqual(['config', 'levelEstimate', 'limits', 'youtubeId']);
     expect(JSON.stringify(first.body)).not.toContain(libraryId);
     expect(JSON.stringify(first.body)).not.toContain('library@system.invalid');
 
