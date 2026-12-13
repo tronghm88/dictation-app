@@ -14,8 +14,9 @@ row (actor `cli`).
 
 Needs `DATABASE_URL`. Read-only. Prints for library lessons with an admin-confirmed level:
 `checked N, exact X%, within one level Y%` (SC-011), and for lessons with ≥ 2 estimates of the
-same prompt and model: `repeat agreement Z% (M lessons)` (SC-012). Counts only; no titles or
-text. Exit 0.
+same prompt and model: `repeat agreement Z% (M lessons)` (SC-012), and for the check set
+(lessons with a confirmed level): `valid estimate V% (K of N lessons, goal ≥ 95%)` (SC-013;
+a stored estimate is a valid one). Counts only; no titles or text. Exit 0.
 
 ## `seed:user` (changed)
 
