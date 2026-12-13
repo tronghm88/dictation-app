@@ -323,7 +323,7 @@ describe('LessonPage practice (US2)', () => {
     );
     expect(await screen.findAllByText('I am twenty years old today.')).not.toHaveLength(0);
 
-    await user.click(screen.getByRole('button', { name: 'Báo lỗi' }));
+    await user.click(screen.getByRole('button', { name: 'Báo đáp án sai' }));
     await user.click(screen.getByRole('radio', { name: 'Gợi ý tên riêng sai' }));
     await user.type(screen.getByRole('textbox', { name: 'Ghi chú (không bắt buộc)' }), 'Iemon');
     await user.click(screen.getByRole('button', { name: 'Gửi báo lỗi' }));
@@ -697,7 +697,7 @@ describe('LessonPage library lesson (spec 004 US1, T022)', () => {
     expect(screen.queryByRole('button', { name: 'Sửa đáp án' })).not.toBeInTheDocument();
     expect(screen.getByTestId('library-read-only')).toHaveTextContent(READ_ONLY);
 
-    await user.click(screen.getByRole('button', { name: 'Báo lỗi' }));
+    await user.click(screen.getByRole('button', { name: 'Báo đáp án sai' }));
     await user.click(screen.getByRole('button', { name: 'Gửi báo lỗi' }));
     expect(await screen.findByText('Đã gửi báo lỗi. Cảm ơn bạn!')).toBeInTheDocument();
     expect(calls(fetch, 'PATCH', `/segments/${S1}`)).toHaveLength(0);

@@ -454,7 +454,7 @@ export function Practice(props: PracticeProps) {
           aria-expanded={panel === 'report'}
           onClick={() => setPanel(panel === 'report' ? null : 'report')}
         >
-          Báo lỗi
+          Báo đáp án sai
         </button>
         <span className={styles.spacer} />
         {!done && (

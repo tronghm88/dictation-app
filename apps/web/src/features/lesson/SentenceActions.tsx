@@ -127,7 +127,7 @@ export function ReportForm({ api, segmentId, onDone, onClose }: ReportFormProps)
   }
 
   return (
-    <form className={styles.form} onSubmit={(e) => void onSubmit(e)} aria-label="Báo lỗi câu này">
+    <form className={styles.form} onSubmit={(e) => void onSubmit(e)} aria-label="Báo đáp án sai">
       {error && (
         <p role="alert" className="alert-error">
           {error}
