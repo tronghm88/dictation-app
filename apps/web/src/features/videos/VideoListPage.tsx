@@ -1,14 +1,14 @@
 import { useId, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link } from 'react-router';
+import { Link, useLocation } from 'react-router';
 import { problemCode } from '../../api';
-import type { JobStage, MyLimits, SuggestionStatus, Video } from '../../api';
+import type { JobStage, MyLimits, Video } from '../../api';
 import { useApi } from '../../app/auth/AuthContext';
 import { AddVideoForm } from './AddVideoPage';
 import { CATEGORY_NONE, LEVEL_NOT_SET, LibraryFilters, NO_LIBRARY_FILTER } from './LibraryFilters';
 import type { LibraryFilterValue } from './LibraryFilters';
-import { limitsQueryKey, videoListQueryKey, videosQueryKey } from './videosQuery';
-import type { OriginFilter } from './videosQuery';
+import { SUGGESTION_LABELS, limitsQueryKey, videoListQueryKey, videosQueryKey } from './videosQuery';
+import type { ListNotice, OriginFilter } from './videosQuery';
 import styles from './videos.module.css';
 
 export { videosQueryKey };
@@ -49,13 +49,6 @@ const STAGE_LABELS: Record<Exclude<JobStage, 'waiting'>, string> = {
 const CANCEL_CONFIRM = 'Hủy bài này? Bạn có thể thêm bài khác trong hôm nay.';
 const CANCEL_STARTED = 'Bài đã bắt đầu xử lý, không thể hủy nữa.';
 const DELETE_CONFIRM = 'Xóa bài này? Bài học và tiến độ luyện tập của bài sẽ bị xóa, không khôi phục được.';
-
-/** ui-text `suggest.*`: state of the learner's library suggestion (spec 004 US4). */
-export const SUGGESTION_LABELS: Record<SuggestionStatus, string> = {
-  pending: 'Đã đề xuất',
-  approved: 'Đã được thêm vào thư viện',
-  rejected: 'Không được thêm vào thư viện',
-};
 
 /** Shared placeholder image of audio lessons (spec 002 FR-022, same file as the lesson page). */
 const AUDIO_PLACEHOLDER_SRC = '/audio-placeholder.svg';
@@ -215,6 +208,8 @@ function VideoRow({ video, limits, onCancel, onDelete }: VideoRowProps) {
 
 function VideoList() {
   const api = useApi();
+  const location = useLocation();
+  const listNotice = (location.state as Partial<ListNotice> | null)?.notice ?? null;
   const queryClient = useQueryClient();
   const filterId = useId();
   const [origin, setOrigin] = useState<OriginFilter>('all');
@@ -285,6 +280,11 @@ function VideoList() {
         </div>
       )}
       {libraryVisible && origin !== 'mine' && <LibraryFilters value={filters} onChange={setFilters} />}
+      {listNotice && (
+        <p role="status" className="alert-error">
+          {listNotice}
+        </p>
+      )}
       {cancelError && (
         <p role="alert" className="alert-error">
           {cancelError}

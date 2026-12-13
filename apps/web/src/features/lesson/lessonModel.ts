@@ -2,7 +2,15 @@
 // Every field of the generated contract type is optional, so the page reads it once here.
 import { mergeGradingConfig } from '@dictation/grading';
 import type { DeepPartial, GradingConfig } from '@dictation/grading';
-import type { AttemptProgress, Lesson, LessonSegment, LessonSource, VocabItem } from '../../api';
+import type {
+  AttemptProgress,
+  Lesson,
+  LessonSegment,
+  LessonSource,
+  LevelEstimateSummary,
+  SuggestionStatus,
+  VocabItem,
+} from '../../api';
 import { playerConfigFrom } from '../../player/player-controller';
 import type { PlayerConfig } from '../../player/player-controller';
 
@@ -29,6 +37,12 @@ export interface LessonData {
   title: string;
   /** False on library lessons: the learner cannot correct the expected text (spec 004 FR-030a). */
   canCorrect: boolean;
+  /** The learner's own lesson ("Mine"); false for library lessons (spec 004 FR-005). */
+  isOwn: boolean;
+  /** State of the learner's library suggestion of this own lesson (spec 004 US4), or null. */
+  suggestion: SuggestionStatus | null;
+  /** AI-estimated level of an own lesson (spec 004 FR-043); never set on library lessons. */
+  levelEstimate: LevelEstimateSummary | null;
 
   segments: Segment[];
   currentSegmentIdx: number;
@@ -108,6 +122,9 @@ export function toLessonData(raw: Lesson, videoId: string): LessonData {
     youtubeId,
     title: video?.title || youtubeId || 'Bài học',
     canCorrect: video?.canCorrect ?? video?.origin !== 'library',
+    isOwn: video?.origin !== 'library',
+    suggestion: video?.suggestion?.status ?? null,
+    levelEstimate: video?.origin === 'library' ? null : (video?.levelEstimate ?? null),
     segments,
     currentSegmentIdx: Math.min(last, Math.max(0, Number.isInteger(current) ? current : 0)),
     openAttempt: raw.progress?.openAttempt ?? null,

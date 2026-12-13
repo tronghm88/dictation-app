@@ -599,17 +599,23 @@ export function useLessonSession(
   return { ensureSession: store.ensure, resetSession: store.reset };
 }
 
-/** Saves the current sentence of the lesson (F-18, last write wins across devices). */
-export function useLessonProgress(api: ApiClient, videoId: string) {
+/**
+ * Saves the current sentence of the lesson (F-18, last write wins across devices). `onNotFound`
+ * is called on 404: the lesson is gone, for example a removed library lesson (spec 004 US5).
+ */
+export function useLessonProgress(api: ApiClient, videoId: string, onNotFound?: () => void) {
   const [error, setError] = useState<string | null>(null);
   const save = useCallback(
     (currentSegmentIdx: number) => {
       api
         .put('/progress/{videoId}', { params: { videoId }, body: { currentSegmentIdx } })
         .then(() => setError(null))
-        .catch(() => setError('Không lưu được vị trí câu đang học.'));
+        .catch((err: unknown) => {
+          if (onNotFound && isApiError(err) && err.status === 404) onNotFound();
+          else setError('Không lưu được vị trí câu đang học.');
+        });
     },
-    [api, videoId],
+    [api, videoId, onNotFound],
   );
   return { saveCurrent: save, progressError: error };
 }

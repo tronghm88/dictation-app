@@ -1,5 +1,5 @@
 // Query keys and shared helpers of the lesson list and the add form.
-import type { MyLimits } from '../../api';
+import type { MyLimits, SuggestionStatus } from '../../api';
 
 /** Prefix of every lesson list query (invalidate this after an add or a cancel). */
 export const videosQueryKey = ['videos'] as const;
@@ -28,3 +28,18 @@ export function quotaLine(limits: MyLimits): string {
     ? 'Không giới hạn mỗi ngày'
     : `Bài mới hôm nay: ${limits.usedToday}/${limits.dailyLessonQuota}`;
 }
+
+/** ui-text `lesson.removed` (spec 004 US5): the lesson was removed from the library. */
+export const LESSON_REMOVED = 'Bài học này đã bị gỡ.';
+
+/** Router state of `/videos`: a note to show once (for example after a removed lesson). */
+export interface ListNotice {
+  notice: string;
+}
+
+/** ui-text `suggest.*`: state of the learner's library suggestion (spec 004 US4). */
+export const SUGGESTION_LABELS: Record<SuggestionStatus, string> = {
+  pending: 'Đã đề xuất',
+  approved: 'Đã được thêm vào thư viện',
+  rejected: 'Không được thêm vào thư viện',
+};

@@ -1,17 +1,21 @@
 import { useCallback, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useParams } from 'react-router';
+import { Link, useNavigate, useParams } from 'react-router';
 import { isApiError } from '../../api';
 import type { Lesson, VocabItem } from '../../api';
 import { useApi } from '../../app/auth/AuthContext';
 import { usePlayer } from '../../player/usePlayer';
 import type { PlayerSource } from '../../player/usePlayer';
 import { DesktopOnly, useIsDictationCapable } from './DesktopOnly';
+import { LevelEstimatePanel } from './LevelEstimatePanel';
 import { expectedText, isDone, toLessonData } from './lessonModel';
 import type { LessonData, Segment, SegmentStatus } from './lessonModel';
 import { Outline } from './Outline';
 import { Practice, SLOW_RATE } from './Practice';
 import { ShortcutHelp } from './ShortcutHelp';
+import { SuggestToLibrary } from './SuggestToLibrary';
+import { LESSON_REMOVED } from '../videos/videosQuery';
+import type { ListNotice } from '../videos/videosQuery';
 import { useLessonProgress, useLessonSession } from './useAttempt';
 import { VocabPanel } from './VocabPanel';
 import styles from './lesson.module.css';
@@ -144,8 +148,24 @@ function LessonView({ data, onRestart }: { data: LessonData; onRestart(): Promis
   const { attachHost, ...player } = usePlayer(playerSource, data.player);
   const isAudio = data.source === 'audio';
   const playerText = PLAYER_TEXT[data.source];
+  const navigate = useNavigate();
+  // The lesson was removed while open (spec 004 US5 scenario 3): back to the list with a note.
+  const onRemoved = useCallback(() => {
+    player.controller?.stop();
+    const state: ListNotice = { notice: LESSON_REMOVED };
+    void navigate('/videos', { replace: true, state });
+  }, [navigate, player.controller]);
   const session = useLessonSession(api, videoId);
-  const { saveCurrent, progressError } = useLessonProgress(api, videoId);
+  const { ensureSession: ensureSessionRaw } = session;
+  const ensureSession = useCallback(
+    () =>
+      ensureSessionRaw().catch((err: unknown) => {
+        if (isApiError(err) && err.status === 404) onRemoved();
+        throw err;
+      }),
+    [ensureSessionRaw, onRemoved],
+  );
+  const { saveCurrent, progressError } = useLessonProgress(api, videoId, onRemoved);
 
   const segment = segments[currentIdx] ?? segments[0];
   const status: SegmentStatus = segment ? (statuses[segment.id] ?? 'none') : 'none';
@@ -245,6 +265,7 @@ function LessonView({ data, onRestart }: { data: LessonData; onRestart(): Promis
         <Link to="/videos" className={styles.back}>
           ← Danh sách video
         </Link>
+        {data.isOwn && <SuggestToLibrary videoId={videoId} initial={data.suggestion} />}
       </header>
       {progressError && (
         <p role="alert" className="alert-error">
@@ -297,7 +318,7 @@ function LessonView({ data, onRestart }: { data: LessonData; onRestart(): Promis
             initialStatus={status}
             initialAttempt={initialAttempt}
             initialScore={scores[segment.id] ?? null}
-            ensureSession={session.ensureSession}
+            ensureSession={ensureSession}
             resetSession={session.resetSession}
             grading={data.grading}
             minRangeS={data.player.minRangeS}
@@ -340,6 +361,7 @@ function LessonView({ data, onRestart }: { data: LessonData; onRestart(): Promis
           )}
         </div>
         <div className={styles.side} data-testid="lesson-side">
+          {data.levelEstimate && <LevelEstimatePanel estimate={data.levelEstimate} />}
           <ShortcutHelp />
           <Outline
             segments={segments}
