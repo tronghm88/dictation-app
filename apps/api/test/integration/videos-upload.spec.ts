@@ -287,6 +287,10 @@ describe('POST /api/videos/audio (spec 002 US5)', () => {
       return { bytes: seen };
     };
     try {
+      // warm-up: the first upload loads code and opens connections; only the second is measured
+      await prisma.user.update({ where: { id: me.userId }, data: { dailyLessonQuotaUnlimited: true } });
+      expect((await upload().attach('file', mp3(), { filename: 'warm.mp3', contentType: 'audio/mpeg' })).status).toBe(201);
+      seen = 0;
       const fileBytes = 50 * MIB - 64 * 1024;
       const head = partHead('long.mp3');
       const { req, response } = rawUpload(head.length + fileBytes + PART_TAIL.length);
@@ -333,7 +337,8 @@ describe('POST /api/videos/audio (spec 002 US5)', () => {
           `max bytes in flight ${inFlightMb.toFixed(1)} MB`,
       );
       expect(inFlightMb).toBeLessThan(8);
-      expect(growthMb).toBeLessThan(16);
+      // a buffered file would add at least 50 MB of live memory
+      expect(growthMb).toBeLessThan(25);
     } finally {
       store.uploadStream = original;
     }

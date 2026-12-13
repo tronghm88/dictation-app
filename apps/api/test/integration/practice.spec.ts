@@ -453,4 +453,60 @@ describe('practice: sessions, attempts and progress (US2)', () => {
       expect(row).toMatchObject({ userId: owner.userId, currentSegmentIdx: 5 });
     });
   });
+
+  describe('spec 002 US4: audio lessons', () => {
+    /**
+     * Stats and daily activity are built from these rows (segment_attempts with score and
+     * ended_at, practice_sessions, lesson_progress); the stats endpoints themselves are not built
+     * yet (spec 001 US5). An audio lesson must give the same rows as a YouTube lesson.
+     */
+    it('finishing attempts on an audio lesson stores the same practice data as on a YouTube lesson', async () => {
+      const { userId, accessToken } = await loginAs(app);
+      const yt = await seedFixtureLesson(testPrisma(), userId, 'youtubeAaaa');
+      const audio = await seedFixtureLesson(testPrisma(), userId, 'audioBbbbbb');
+      await testPrisma().video.update({
+        where: { id: audio.videoId },
+        data: { source: 'audio', youtubeId: null, audioSha256: 'd'.repeat(64), audioKey: 'audio/0b6f3c2e-8d1a-4c9b-9f3e-2a7d5c1e4b61.m4a' },
+      });
+
+      const practise = async (videoId: string, segmentIds: string[]) => {
+        const s = await startSession(accessToken, videoId);
+        expect(s.status).toBe(201);
+        const finished: Array<Record<string, unknown>> = [];
+        for (const [i, segmentId] of segmentIds.entries()) {
+          const a = await startAttempt(accessToken, s.body.id as string, segmentId);
+          expect(a.status).toBe(201);
+          const res = await finish(accessToken, a.body.id, {
+            outcome: 'completed',
+            firstSubmitText: FIXTURE_SEGMENTS[i]!.text,
+            finalProgress: { replaysFull: 1, replaysPartial: 0, submits: 1, revealedWordIdx: [], timeSpentMs: 5000 },
+          });
+          expect(res.status).toBe(200);
+          finished.push(res.body as Record<string, unknown>);
+        }
+        expect((await putProgress(accessToken, videoId, { currentSegmentIdx: segmentIds.length - 1 })).status).toBe(204);
+        return finished;
+      };
+
+      const ytResults = await practise(yt.videoId, yt.segmentIds);
+      const audioResults = await practise(audio.videoId, audio.segmentIds);
+      expect(audioResults).toEqual(ytResults);
+      expect(audioResults.at(-1)).toMatchObject({ lessonCompleted: true });
+
+      const rows = (videoId: string) =>
+        testPrisma().segmentAttempt.findMany({
+          where: { session: { userId, videoId } },
+          select: { status: true, score: true, firstSubmitAccuracy: true, timeSpentMs: true, endedAt: true },
+          orderBy: { startedAt: 'asc' },
+        });
+      const ytRows = await rows(yt.videoId);
+      const audioRows = await rows(audio.videoId);
+      expect(audioRows).toHaveLength(FIXTURE_SEGMENTS.length);
+      const comparable = (r: Awaited<ReturnType<typeof rows>>) => r.map(({ endedAt, ...rest }) => ({ ...rest, ended: endedAt !== null }));
+      expect(comparable(audioRows)).toEqual(comparable(ytRows));
+      expect(await testPrisma().lessonProgress.findFirst({ where: { userId, videoId: audio.videoId } })).toMatchObject({
+        currentSegmentIdx: FIXTURE_SEGMENTS.length - 1,
+      });
+    });
+  });
 });
