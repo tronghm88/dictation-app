@@ -27,7 +27,9 @@ Refuses the library account's email (`library@system.invalid`) with exit 1.
 Adds lessons to the **library** (needs a `serves_library` device, else it stops before the
 first file with the message in `ingest-api-delta.md`). Length limit from the api
 (`LIBRARY_MAX_DURATION_MIN`, sent in the lookup answer). Prints the estimated level per file
-when made: `file 4 of 25: Episode 12 — done (level B1, estimate)`.
+when made, at the end of the progress line:
+`[4/25] <name> … imported (3m12s, 142 sentences, level B1, estimate)`. Without an estimate the
+line has no level part: `[4/25] <name> … imported (3m12s, 142 sentences)`.
 
 ## `worker run-once` (changed)
 
