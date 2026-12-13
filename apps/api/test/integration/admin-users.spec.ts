@@ -61,7 +61,7 @@ describe('admin user management (spec 003 US4, US6, US7)', () => {
   });
 
   describe('US4: list', () => {
-    it('lists newest first, 50 per page, with total and pendingCount, and only the five fields', async () => {
+    it('lists newest first, 50 per page, with total and pendingCount, and only the account fields', async () => {
       await seedUsers(100, 'pending');
       await seedUsers(0);
       await createUser('owner@example.com', 'owner password', 'active');
@@ -72,11 +72,14 @@ describe('admin user management (spec 003 US4, US6, US7)', () => {
       expect(first.body.items).toHaveLength(50);
       expect(first.body.items[0].email).toBe('owner@example.com');
       expect(first.body.items[1].email).toBe('user099@example.com');
+      // spec 004 FR-011, FR-021 add libraryAccess and dailyLessonQuota (contracts/admin-api-delta.md)
       expect(Object.keys(first.body.items[0]).sort()).toEqual([
         'createdAt',
+        'dailyLessonQuota',
         'email',
         'id',
         'lastSignInAt',
+        'libraryAccess',
         'status',
       ]);
 

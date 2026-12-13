@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { Prisma, type AuditKind, type UserStatus } from '@prisma/client';
-import { AuditService } from '../audit/audit.service';
+import { AuditService, auditDetail, type QuotaSetting } from '../audit/audit.service';
 import { hashPassword } from '../auth/password';
 import type { AppConfig } from '../common/config/config';
 import { SERVER_DEFAULTS } from '../common/config/config';
@@ -15,6 +15,10 @@ export interface AdminUserDto {
   status: UserStatus;
   createdAt: string;
   lastSignInAt: string | null;
+  /** spec 004 FR-011 */
+  libraryAccess: boolean;
+  /** spec 004 FR-021: for `default` the value is the current LESSON_DAILY_QUOTA_DEFAULT */
+  dailyLessonQuota: { mode: 'default' | 'custom' | 'unlimited'; value: number | null };
 }
 
 export interface AdminUserPageDto {
@@ -25,18 +29,49 @@ export interface AdminUserPageDto {
   pendingCount: number;
 }
 
-const FIELDS = { id: true, email: true, status: true, createdAt: true, lastSignInAt: true } as const;
+const FIELDS = {
+  id: true,
+  email: true,
+  status: true,
+  createdAt: true,
+  lastSignInAt: true,
+  libraryAccess: true,
+  dailyLessonQuota: true,
+  dailyLessonQuotaUnlimited: true,
+} as const;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-type Row = { id: string; email: string; status: UserStatus; createdAt: Date; lastSignInAt: Date | null };
+type Row = {
+  id: string;
+  email: string;
+  status: UserStatus;
+  createdAt: Date;
+  lastSignInAt: Date | null;
+  libraryAccess: boolean;
+  dailyLessonQuota: number | null;
+  dailyLessonQuotaUnlimited: boolean;
+};
 
-function toDto(r: Row): AdminUserDto {
+/** The stored quota as the admin sets it (spec 004 contracts/admin-api-delta.md). */
+function quotaSetting(r: Pick<Row, 'dailyLessonQuota' | 'dailyLessonQuotaUnlimited'>): QuotaSetting {
+  if (r.dailyLessonQuotaUnlimited) return { mode: 'unlimited' };
+  if (r.dailyLessonQuota === null) return { mode: 'default' };
+  return { mode: 'custom', value: r.dailyLessonQuota };
+}
+
+function toDto(r: Row, quotaDefault: number): AdminUserDto {
+  const q = quotaSetting(r);
   return {
     id: r.id,
     email: r.email,
     status: r.status,
     createdAt: r.createdAt.toISOString(),
     lastSignInAt: r.lastSignInAt ? r.lastSignInAt.toISOString() : null,
+    libraryAccess: r.libraryAccess,
+    dailyLessonQuota: {
+      mode: q.mode,
+      value: q.mode === 'unlimited' ? null : q.mode === 'default' ? quotaDefault : q.value,
+    },
   };
 }
 
@@ -74,7 +109,9 @@ export class AdminUsersService {
 
     const [items, counts] = await Promise.all([
       this.prisma.$queryRaw<Row[]>`
-        SELECT id, email::text AS email, status, created_at AS "createdAt", last_sign_in_at AS "lastSignInAt"
+        SELECT id, email::text AS email, status, created_at AS "createdAt", last_sign_in_at AS "lastSignInAt",
+               library_access AS "libraryAccess", daily_lesson_quota AS "dailyLessonQuota",
+               daily_lesson_quota_unlimited AS "dailyLessonQuotaUnlimited"
         FROM users ${where}
         ORDER BY created_at DESC, id DESC
         LIMIT ${pageSize} OFFSET ${offset}`,
@@ -83,7 +120,7 @@ export class AdminUsersService {
                (SELECT count(*) FROM users WHERE kind = 'learner' AND status = 'pending') AS pending`,
     ]);
     return {
-      items: items.map(toDto),
+      items: items.map((r) => this.toDto(r)),
       page: filter.page,
       pageSize,
       total: Number(counts[0]?.total ?? 0),
@@ -168,7 +205,34 @@ export class AdminUsersService {
       targetEmail: before.email,
       ip: actor.ip,
     });
-    return toDto(await this.prisma.user.findUniqueOrThrow({ where: { id }, select: FIELDS }));
+    return this.toDto(await this.prisma.user.findUniqueOrThrow({ where: { id }, select: FIELDS }));
+  }
+
+  /**
+   * Sets a learner's daily lesson quota (spec 004 FR-021): `default` (NULL), a number 0–1000, or
+   * `unlimited`. Takes effect on the learner's next add. Audit `quota_set` with old and new value.
+   */
+  async setDailyQuota(id: string, setting: QuotaSetting, actor: Actor): Promise<AdminUserDto> {
+    const before = await this.find(id);
+    const data =
+      setting.mode === 'unlimited'
+        ? { dailyLessonQuota: null, dailyLessonQuotaUnlimited: true }
+        : { dailyLessonQuota: setting.mode === 'custom' ? setting.value : null, dailyLessonQuotaUnlimited: false };
+    const after = await this.prisma.user.update({ where: { id }, data, select: FIELDS });
+    await this.audit.record({
+      kind: 'quota_set',
+      outcome: 'ok',
+      adminId: actor.adminId,
+      targetUserId: id,
+      targetEmail: before.email,
+      ip: actor.ip,
+      detail: auditDetail.quotaSet(quotaSetting(before), quotaSetting(after)),
+    });
+    return this.toDto(after);
+  }
+
+  private toDto(r: Row): AdminUserDto {
+    return toDto(r, this.config.quota.dailyDefault);
   }
 
   /** A learner account; the system library account is never managed here (spec 004 research R1). */
