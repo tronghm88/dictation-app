@@ -7,7 +7,17 @@ export const videosQueryKey = ['videos'] as const;
 /** "Library" / "Mine" filter of the list (spec 004 FR-005); `all` sends no `origin`. */
 export type OriginFilter = 'all' | 'mine' | 'library';
 
-export const videoListQueryKey = (origin: OriginFilter) => [...videosQueryKey, origin] as const;
+/** Library filters in the key (spec 004 FR-035); no filters → the plain `['videos', origin]` key. */
+export interface ListFilterKey {
+  categoryId: string | null;
+  level: string | null;
+  tags: readonly string[];
+}
+
+export const videoListQueryKey = (origin: OriginFilter, filters?: ListFilterKey) =>
+  filters && (filters.categoryId || filters.level || filters.tags.length > 0)
+    ? ([...videosQueryKey, origin, filters] as const)
+    : ([...videosQueryKey, origin] as const);
 
 /** `GET /me/limits` (spec 004 FR-022). */
 export const limitsQueryKey = ['me', 'limits'] as const;

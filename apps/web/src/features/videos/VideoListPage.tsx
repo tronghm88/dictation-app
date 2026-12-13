@@ -2,9 +2,11 @@ import { useId, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { problemCode } from '../../api';
-import type { JobStage, MyLimits, Video } from '../../api';
+import type { JobStage, MyLimits, SuggestionStatus, Video } from '../../api';
 import { useApi } from '../../app/auth/AuthContext';
 import { AddVideoForm } from './AddVideoPage';
+import { CATEGORY_NONE, LEVEL_NOT_SET, LibraryFilters, NO_LIBRARY_FILTER } from './LibraryFilters';
+import type { LibraryFilterValue } from './LibraryFilters';
 import { limitsQueryKey, videoListQueryKey, videosQueryKey } from './videosQuery';
 import type { OriginFilter } from './videosQuery';
 import styles from './videos.module.css';
@@ -46,6 +48,21 @@ const STAGE_LABELS: Record<Exclude<JobStage, 'waiting'>, string> = {
 
 const CANCEL_CONFIRM = 'Hủy bài này? Bạn có thể thêm bài khác trong hôm nay.';
 const CANCEL_STARTED = 'Bài đã bắt đầu xử lý, không thể hủy nữa.';
+const DELETE_CONFIRM = 'Xóa bài này? Bài học và tiến độ luyện tập của bài sẽ bị xóa, không khôi phục được.';
+
+/** ui-text `suggest.*`: state of the learner's library suggestion (spec 004 US4). */
+export const SUGGESTION_LABELS: Record<SuggestionStatus, string> = {
+  pending: 'Đã đề xuất',
+  approved: 'Đã được thêm vào thư viện',
+  rejected: 'Không được thêm vào thư viện',
+};
+
+/** Shared placeholder image of audio lessons (spec 002 FR-022, same file as the lesson page). */
+const AUDIO_PLACEHOLDER_SRC = '/audio-placeholder.svg';
+
+/** Own lessons can be deleted once they are ready or failed (spec 002 FR-027). */
+const isDeletable = (v: Video) =>
+  v.origin !== 'library' && (v.status === 'ready' || v.status === 'failed');
 
 /** `refetchInterval` for the list: poll only while some video is still pending. */
 export function videoListPollInterval(videos: readonly Video[] | undefined): number | false {
@@ -97,16 +114,26 @@ function formatDuration(seconds: number | null | undefined): string | null {
   return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`;
 }
 
-const videoTitle = (v: Video) => v.title || v.youtubeId || 'Video';
+/** Title, else the YouTube id; audio lessons (no YouTube id) fall back to "Bài học" (spec 002). */
+const videoTitle = (v: Video) => v.title || v.youtubeId || (v.source === 'audio' ? 'Bài học' : 'Video');
+
+/** Category, level and tags of a library lesson (spec 004 FR-036: "not set" values are named). */
+function libraryMeta(v: Video): string {
+  return [v.category?.name ?? CATEGORY_NONE, v.level ?? LEVEL_NOT_SET, ...(v.tags ?? [])].join(' · ');
+}
+
+type Confirm = { kind: 'cancel' | 'delete'; video: Video };
 
 interface VideoRowProps {
   video: Video;
   limits: MyLimits | undefined;
   onCancel(video: Video): void;
+  onDelete(video: Video): void;
 }
 
-function VideoRow({ video, limits, onCancel }: VideoRowProps) {
+function VideoRow({ video, limits, onCancel, onDelete }: VideoRowProps) {
   const title = videoTitle(video);
+  const isAudio = video.source === 'audio';
   const status = video.status;
   const duration = formatDuration(video.durationS);
   const added = formatDate(video.createdAt);
@@ -116,9 +143,17 @@ function VideoRow({ video, limits, onCancel }: VideoRowProps) {
 
   return (
     <li className={styles.item}>
+      {isAudio && (
+        <img src={AUDIO_PLACEHOLDER_SRC} alt="" className={styles.thumb} data-testid="audio-thumb" />
+      )}
       <div className={styles.info}>
         <span className={styles.title}>{title}</span>
         {meta && <span className="hint">{meta}</span>}
+        {video.origin === 'library' && (
+          <span className="hint" data-testid="library-meta">
+            {libraryMeta(video)}
+          </span>
+        )}
         {progress && (
           <span className={styles.progress} data-testid="lesson-progress">
             {progress}
@@ -132,6 +167,12 @@ function VideoRow({ video, limits, onCancel }: VideoRowProps) {
         )}
       </div>
       <div className={styles.side}>
+        {isAudio && <span className={`${styles.badge} ${styles.audio}`}>Audio</span>}
+        {video.suggestion && (
+          <span className={`${styles.badge} ${styles.suggestion}`} data-testid="suggestion-status">
+            {SUGGESTION_LABELS[video.suggestion.status]}
+          </span>
+        )}
         {video.origin && (
           <span className={`${styles.badge} ${styles.origin}`} data-origin={video.origin}>
             {ORIGIN_LABELS[video.origin]}
@@ -146,6 +187,16 @@ function VideoRow({ video, limits, onCancel }: VideoRowProps) {
             onClick={() => onCancel(video)}
           >
             Hủy
+          </button>
+        )}
+        {isDeletable(video) && video.id && (
+          <button
+            type="button"
+            className="btn btn-secondary"
+            aria-label={`Xóa bài: ${title}`}
+            onClick={() => onDelete(video)}
+          >
+            Xóa
           </button>
         )}
         {status === 'ready' && video.id && (
@@ -167,22 +218,38 @@ function VideoList() {
   const queryClient = useQueryClient();
   const filterId = useId();
   const [origin, setOrigin] = useState<OriginFilter>('all');
-  const [confirm, setConfirm] = useState<Video | null>(null);
+  const [filters, setFilters] = useState<LibraryFilterValue>(NO_LIBRARY_FILTER);
+  const [confirm, setConfirm] = useState<Confirm | null>(null);
   const [cancelError, setCancelError] = useState<string | null>(null);
 
   const limits = useQuery({ queryKey: limitsQueryKey, queryFn: () => api.getLimits() });
+  // The library filters apply to library lessons only (FR-035); they are not used on "Mine".
+  const activeFilters = origin === 'mine' ? NO_LIBRARY_FILTER : filters;
   const videos = useQuery({
-    queryKey: videoListQueryKey(origin),
-    queryFn: () => api.get('/videos', origin === 'all' ? {} : { query: { origin } }),
+    queryKey: videoListQueryKey(origin, activeFilters),
+    queryFn: () =>
+      api.get('/videos', {
+        query: {
+          origin: origin === 'all' ? undefined : origin,
+          categoryId: activeFilters.categoryId ?? undefined,
+          level: activeFilters.level ?? undefined,
+          tag: activeFilters.tags.length > 0 ? activeFilters.tags : undefined,
+        },
+      }),
     refetchInterval: (query) => videoListPollInterval(query.state.data),
   });
 
   const cancel = useMutation({
-    mutationFn: (id: string) => api.cancelVideo(id),
+    mutationFn: ({ kind, id }: { kind: Confirm['kind']; id: string }) =>
+      kind === 'cancel' ? api.cancelVideo(id) : api.deleteVideo(id),
     onSuccess: () => setCancelError(null),
-    onError: (err) =>
+    onError: (err, { kind }) =>
       setCancelError(
-        problemCode(err) === 'already_started' ? CANCEL_STARTED : 'Không hủy được bài. Hãy thử lại.',
+        kind === 'delete'
+          ? 'Không xóa được bài. Hãy thử lại.'
+          : problemCode(err) === 'already_started'
+            ? CANCEL_STARTED
+            : 'Không hủy được bài. Hãy thử lại.',
       ),
     onSettled: () => {
       setConfirm(null);
@@ -217,6 +284,7 @@ function VideoList() {
           </select>
         </div>
       )}
+      {libraryVisible && origin !== 'mine' && <LibraryFilters value={filters} onChange={setFilters} />}
       {cancelError && (
         <p role="alert" className="alert-error">
           {cancelError}
@@ -240,7 +308,11 @@ function VideoList() {
               limits={limits.data}
               onCancel={(v) => {
                 setCancelError(null);
-                setConfirm(v);
+                setConfirm({ kind: 'cancel', video: v });
+              }}
+              onDelete={(v) => {
+                setCancelError(null);
+                setConfirm({ kind: 'delete', video: v });
               }}
             />
           ))}
@@ -248,16 +320,16 @@ function VideoList() {
       )}
       {confirm && (
         <div role="dialog" aria-modal="true" aria-labelledby="cancel-title" className={styles.dialog}>
-          <p id="cancel-title">{CANCEL_CONFIRM}</p>
-          <p className="hint">{videoTitle(confirm)}</p>
+          <p id="cancel-title">{confirm.kind === 'cancel' ? CANCEL_CONFIRM : DELETE_CONFIRM}</p>
+          <p className="hint">{videoTitle(confirm.video)}</p>
           <div className={styles.dialogActions}>
             <button
               type="button"
-              className="btn"
+              className={confirm.kind === 'delete' ? 'btn btn-danger' : 'btn'}
               disabled={cancel.isPending}
-              onClick={() => confirm.id && cancel.mutate(confirm.id)}
+              onClick={() => confirm.video.id && cancel.mutate({ kind: confirm.kind, id: confirm.video.id })}
             >
-              Hủy bài
+              {confirm.kind === 'cancel' ? 'Hủy bài' : 'Xóa bài'}
             </button>
             <button type="button" className="btn btn-secondary" onClick={() => setConfirm(null)}>
               Không
