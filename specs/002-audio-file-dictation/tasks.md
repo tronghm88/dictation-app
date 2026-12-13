@@ -211,7 +211,7 @@ change; all existing tests must stay green.
 
 - [ ] T071 [P] Document the `AUDIO_STORE_*` variables (placeholders only) in `infra/compose/docker-compose.dev.yml` comments and in `apps/api/README.md` (create it if missing); never add real values
 - [ ] T072 [P] Document `import-audio`, the new settings and exit codes in `apps/worker/README.md`
-- [ ] T073 [P] Run `uv run ruff check` and `uv run pytest` in `apps/worker`, and `npm run lint` and `npm test` in the workspaces; fix any findings in the files of this feature
+- [X] T073 [P] Run `uv run ruff check` and `uv run pytest` in `apps/worker`, and `npm run lint` and `npm test` in the workspaces; fix any findings in the files of this feature
 - [ ] T074 Security check of the diff: no S3 key, presigned URL or token in code, logs or tests; the bucket name comes only from env; `GET /videos/{id}/audio` and `DELETE` are user-scoped (`apps/api/src/videos/`, `apps/worker/src/worker/`)
 - [ ] T075 Run every scenario in `specs/002-audio-file-dictation/quickstart.md` §5 on a real Supabase bucket and record the results (pass/fail with notes) in `specs/002-audio-file-dictation/quickstart.md`
 - [ ] T076 Update the PRD (`PRD – YouTube Dictation App.md`) with a short "Audio file lessons" note pointing to spec 002 (owner to review)
