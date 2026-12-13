@@ -487,3 +487,126 @@ describe('VideoListPage progress and cancel (spec 004 US2, T039)', () => {
     expect(screen.queryByRole('button', { name: /^Hủy bài/ })).not.toBeInTheDocument();
   });
 });
+
+describe('VideoListPage audio lessons and delete (spec 002 US3, T053)', () => {
+  const AUDIO_ID = 'ffffffff-0000-0000-0000-000000000001';
+  const audio = video({
+    id: AUDIO_ID,
+    source: 'audio',
+    youtubeId: null,
+    title: 'Episode 12 - Daily Routines',
+    durationS: 125,
+    origin: 'mine',
+  });
+  const untitled = video({
+    id: 'ffffffff-0000-0000-0000-000000000002',
+    source: 'audio',
+    youtubeId: null,
+    title: null,
+    status: 'failed',
+    origin: 'mine',
+  });
+  const libAudio = video({
+    id: 'ffffffff-0000-0000-0000-000000000003',
+    source: 'audio',
+    youtubeId: null,
+    title: 'Library audio',
+    origin: 'library',
+  });
+  const deletes = (fetch: ReturnType<typeof mockBackend>) =>
+    fetch.mock.calls.filter(([, init]) => init.method === 'DELETE');
+
+  it('shows the placeholder thumbnail, the Audio badge, title, duration and status', async () => {
+    const fetch = mockBackend({
+      ...signedIn,
+      'GET /videos': [json(200, [audio, untitled, ready])],
+      'GET /me/limits': [limits()],
+    });
+    renderApp('/videos', fetch);
+    await screen.findByText('Episode 12 - Daily Routines');
+    const row = itemFor('Episode 12 - Daily Routines');
+    expect(within(row).getByTestId('audio-thumb')).toHaveAttribute('src', '/audio-placeholder.svg');
+    expect(within(row).getByText('Audio')).toBeInTheDocument();
+    expect(row).toHaveTextContent('2:05');
+    expect(row).toHaveTextContent('Sẵn sàng');
+    // Audio lessons have no YouTube id: the title falls back to "Bài học".
+    expect(within(itemFor('Bài học')).getByText('Lỗi')).toBeInTheDocument();
+    expect(within(itemFor('Ready talk')).queryByTestId('audio-thumb')).not.toBeInTheDocument();
+    expect(within(itemFor('Ready talk')).queryByText('Audio')).not.toBeInTheDocument();
+  });
+
+  it('asks before deleting an own lesson, then calls DELETE and reloads the list', async () => {
+    const fetch = mockBackend({
+      ...signedIn,
+      'GET /videos': [json(200, [audio, libAudio]), json(200, [libAudio])],
+      'GET /me/limits': [limits()],
+      [`DELETE /videos/${AUDIO_ID}`]: [new Response(null, { status: 204 })],
+    });
+    renderApp('/videos', fetch);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Xóa bài: Episode 12 - Daily Routines' }));
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toHaveTextContent('Xóa bài này?');
+    await user.click(within(dialog).getByRole('button', { name: 'Không' }));
+    expect(deletes(fetch)).toHaveLength(0);
+
+    await user.click(screen.getByRole('button', { name: 'Xóa bài: Episode 12 - Daily Routines' }));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Xóa bài' }));
+    await waitFor(() => expect(screen.queryByText('Episode 12 - Daily Routines')).not.toBeInTheDocument());
+    expect(deletes(fetch)).toHaveLength(1);
+    expect(deletes(fetch)[0]?.[0]).toBe(`/api/videos/${AUDIO_ID}`);
+  });
+
+  it('has no delete action on library lessons or on lessons still in preparation', async () => {
+    const fetch = mockBackend({
+      ...signedIn,
+      'GET /videos': [json(200, [libAudio, queued])],
+      'GET /me/limits': [limits()],
+    });
+    renderApp('/videos', fetch);
+    await screen.findByText('Library audio');
+    expect(screen.queryByRole('button', { name: /^Xóa bài/ })).not.toBeInTheDocument();
+  });
+
+  it('shows an error when the stored audio cannot be deleted (502)', async () => {
+    const fetch = mockBackend({
+      ...signedIn,
+      'GET /videos': [json(200, [audio])],
+      'GET /me/limits': [limits()],
+      [`DELETE /videos/${AUDIO_ID}`]: [codedProblem(502, 'audio_store_unavailable')],
+    });
+    renderApp('/videos', fetch);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Xóa bài: Episode 12 - Daily Routines' }));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Xóa bài' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Không xóa được bài. Hãy thử lại.');
+    expect(screen.getByText('Episode 12 - Daily Routines')).toBeInTheDocument();
+  });
+});
+
+describe('VideoListPage suggestion state (spec 004 US4, T053)', () => {
+  it('shows the state of the learner suggestion on own lessons', async () => {
+    const fetch = mockBackend({
+      ...signedIn,
+      'GET /videos': [
+        json(200, [
+          video({ id: 'gggggggg-0000-0000-0000-000000000001', title: 'Sent', origin: 'mine', suggestion: { status: 'pending' } }),
+          video({ id: 'gggggggg-0000-0000-0000-000000000002', title: 'Taken', origin: 'mine', suggestion: { status: 'approved' } }),
+          video({ id: 'gggggggg-0000-0000-0000-000000000003', title: 'Refused', origin: 'mine', suggestion: { status: 'rejected' } }),
+          video({ id: 'gggggggg-0000-0000-0000-000000000004', title: 'Plain', origin: 'mine', suggestion: null }),
+        ]),
+      ],
+      'GET /me/limits': [limits()],
+    });
+    renderApp('/videos', fetch);
+    await screen.findByText('Sent');
+    expect(within(itemFor('Sent')).getByTestId('suggestion-status')).toHaveTextContent('Đã đề xuất');
+    expect(within(itemFor('Taken')).getByTestId('suggestion-status')).toHaveTextContent(
+      'Đã được thêm vào thư viện',
+    );
+    expect(within(itemFor('Refused')).getByTestId('suggestion-status')).toHaveTextContent(
+      'Không được thêm vào thư viện',
+    );
+    expect(within(itemFor('Plain')).queryByTestId('suggestion-status')).not.toBeInTheDocument();
+  });
+});
