@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type { JobStatus, JobType, Prisma, VideoStatus } from '@prisma/client';
 import { userScoped } from '../common/db/user-scoped';
+import { releaseQuotaUse } from '../videos/quota.service';
 
 /** The job fields that decide the video's status (data-model.md §2). */
 export interface JobState {
@@ -27,6 +28,8 @@ const VIDEO_STATUS: Record<JobStatus, VideoStatus> = {
 @Injectable()
 export class JobStatusService {
   async syncVideo(tx: Prisma.TransactionClient, job: JobState): Promise<void> {
+    // spec 004 research R6: a lesson that fails for good gives its quota slot back (FR-023)
+    if (job.status === 'failed' && job.type !== 'estimate_level') await releaseQuotaUse(tx, job.userId, job.refId);
     if (job.type !== 'transcribe') return;
     await userScoped(tx.video, job.userId).updateMany({
       where: { id: job.refId },

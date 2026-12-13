@@ -52,7 +52,7 @@ describe('shared worker (spec 003 US5)', () => {
 
   describe('with SHARED_WORKER_ENABLED=true', () => {
     beforeAll(async () => {
-      app = await createTestApp({ SHARED_WORKER_ENABLED: 'true' });
+      app = await createTestApp({ SHARED_WORKER_ENABLED: 'true', LESSON_DAILY_QUOTA_DEFAULT: '100' });
     });
     afterAll(async () => {
       await app.close();
@@ -71,7 +71,7 @@ describe('shared worker (spec 003 US5)', () => {
       const first = await next(shared.token);
       expect(first.status).toBe(200);
       expect(Object.keys(first.body).sort()).toEqual(['attempt', 'jobId', 'payload', 'type']);
-      expect(Object.keys(first.body.payload).sort()).toEqual(['config', 'youtubeId']);
+      expect(Object.keys(first.body.payload).sort()).toEqual(['config', 'limits', 'youtubeId']);
       expect(first.body.payload.youtubeId).toBe('aaaaaaaaaaa');
       // a repeated call returns the held job
       expect((await next(shared.token)).body.jobId).toBe(first.body.jobId);
@@ -180,7 +180,7 @@ describe('shared worker (spec 003 US5)', () => {
 
   describe('with SHARED_WORKER_ENABLED=false (default)', () => {
     beforeAll(async () => {
-      app = await createTestApp();
+      app = await createTestApp({ LESSON_DAILY_QUOTA_DEFAULT: '100' });
     });
     afterAll(async () => {
       await app.close();

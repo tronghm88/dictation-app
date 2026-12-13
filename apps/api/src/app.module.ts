@@ -10,6 +10,7 @@ import { HealthController } from './health.controller';
 import { IngestModule } from './ingest/ingest.module';
 import { JobsModule } from './jobs/jobs.module';
 import { LessonsModule } from './lessons/lessons.module';
+import { LibraryModule } from './library/library.module';
 import { MetaModule } from './meta/meta.module';
 import { NotebookModule } from './notebook/notebook.module';
 import { PracticeModule } from './practice/practice.module';
@@ -25,6 +26,7 @@ import { VideosModule } from './videos/videos.module';
     DevicesModule,
     JobsModule,
     VideosModule,
+    LibraryModule,
     IngestModule,
     LessonsModule,
     PracticeModule,

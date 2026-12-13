@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Post, Res, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, Post, Res, UseGuards } from '@nestjs/common';
 import type { Response } from 'express';
 import { CurrentUserId, JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { ProblemException } from '../common/http/problem';
@@ -12,7 +12,7 @@ const ADD_SCHEMA = {
   properties: { url: { type: 'string', maxLength: 2048 } },
 } as const;
 
-/** `POST /videos` and `GET /videos` (contracts/public-api.openapi.yaml). */
+/** `POST /videos`, `GET /videos` and `DELETE /videos/{id}` (contracts/public-api.openapi.yaml). */
 @Controller('videos')
 @UseGuards(JwtAuthGuard)
 export class VideosController {
@@ -35,11 +35,21 @@ export class VideosController {
     }
     const { video, created } = await this.videos.add(userId, youtubeId);
     res.status(created ? 201 : 200);
-    return toVideoDto(video);
+    const states = await this.videos.lessonStates(userId, [video]);
+    return toVideoDto(video, states.get(video.id));
   }
 
   @Get()
   async list(@CurrentUserId() userId: string): Promise<VideoDto[]> {
-    return (await this.videos.list(userId)).map(toVideoDto);
+    const videos = await this.videos.list(userId);
+    const states = await this.videos.lessonStates(userId, videos);
+    return videos.map((v) => toVideoDto(v, states.get(v.id)));
+  }
+
+  /** 204 deleted or cancelled; 404 not own; 409 already_started; 502 audio store down (spec 004 FR-028a, 002 FR-027). */
+  @Delete(':id')
+  @HttpCode(204)
+  async delete(@CurrentUserId() userId: string, @Param('id') id: string): Promise<void> {
+    await this.videos.delete(userId, id);
   }
 }

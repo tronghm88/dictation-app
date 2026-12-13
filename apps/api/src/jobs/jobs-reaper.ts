@@ -49,7 +49,7 @@ export class JobsReaper implements OnModuleInit {
               THEN 'Processing timed out after ' || ${stuckAfterH}::text || ' h; no attempts left (' || attempts || ' of ' || ${maxAttempts}::text || ')'
               ELSE 'Processing timed out after ' || ${stuckAfterH}::text || ' h; the job will be retried (attempt ' || attempts || ' of ' || ${maxAttempts}::text || ')'
             END,
-            locked_at = NULL, updated_at = now()
+            locked_at = NULL, stage = NULL, updated_at = now()
         WHERE status = 'processing' AND locked_at < now() - (${stuckAfterH}::double precision * interval '1 hour')
         RETURNING id::text, user_id::text AS "userId", type::text, ref_id::text AS "refId",
                   status::text, attempts, error, device_id::text AS "deviceId"`;

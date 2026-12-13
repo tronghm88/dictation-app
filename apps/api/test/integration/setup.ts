@@ -9,6 +9,7 @@ import { AUDIO_STORE_ENV } from '../../src/audio/audio.config';
 import { AUDIO_STORE, type AudioStore } from '../../src/audio/audio-store';
 import { configureApp } from '../../src/app.setup';
 import { hashPassword } from '../../src/auth/password';
+import { CLOCK, type Clock } from '../../src/common/time/clock';
 
 /**
  * Integration test helpers. The Postgres container and migrations are handled once per run by
@@ -60,16 +61,35 @@ export function setTestEnv(overrides: Record<string, string> = {}): void {
 }
 
 /**
+ * A clock tests can move (spec 004: next quota day, next worker cap day). Starts at the real time.
+ */
+export class TestClock implements Clock {
+  private offsetMs = 0;
+  now(): Date {
+    return new Date(Date.now() + this.offsetMs);
+  }
+  /** Moves the clock forward by `hours`. */
+  advanceHours(hours: number): void {
+    this.offsetMs += hours * 3_600_000;
+  }
+  reset(): void {
+    this.offsetMs = 0;
+  }
+}
+
+/**
  * Builds and initialises the Nest app with the same setup as main.ts. `options.audioStore`
  * replaces the audio store (use `FakeAudioStore`); without it the store is "not configured".
+ * `options.clock` replaces the api clock (use `TestClock`).
  */
 export async function createTestApp(
   envOverrides: Record<string, string> = {},
-  options: { audioStore?: AudioStore } = {},
+  options: { audioStore?: AudioStore; clock?: Clock } = {},
 ): Promise<INestApplication> {
   setTestEnv(envOverrides);
   let builder = Test.createTestingModule({ imports: [AppModule] });
   if (options.audioStore) builder = builder.overrideProvider(AUDIO_STORE).useValue(options.audioStore);
+  if (options.clock) builder = builder.overrideProvider(CLOCK).useValue(options.clock);
   const moduleRef = await builder.compile();
   const app = moduleRef.createNestApplication({ bodyParser: false, logger: ['error', 'warn'] });
   configureApp(app);

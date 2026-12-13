@@ -4,7 +4,20 @@ import type { AppConfig } from '../common/config/config';
 import { APP_CONFIG } from '../common/config/config.module';
 import { PrismaService } from '../common/db/prisma.service';
 import { userScoped } from '../common/db/user-scoped';
+import { CLOCK, type Clock } from '../common/time/clock';
+import { quotaDayDate } from '../common/time/quota-day';
 import { JobStatusService } from './job-status.service';
+
+/**
+ * Today's `WORKER_DAILY_JOB_CAP` is used up (spec 004 research R7). `GET /ingest/jobs/next`
+ * answers `204` with `X-Daily-Cap-Reached: 1`; nothing was claimed.
+ */
+export class DailyCapReached extends Error {
+  constructor() {
+    super("Today's worker job cap is reached");
+    this.name = 'DailyCapReached';
+  }
+}
 
 export interface JobRow {
   id: string;
@@ -35,6 +48,7 @@ export class JobsService {
     private readonly prisma: PrismaService,
     private readonly status: JobStatusService,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
+    @Inject(CLOCK) private readonly clock: Clock,
   ) {}
 
   /**
@@ -45,6 +59,7 @@ export class JobsService {
    * If the device already holds a processing job (the worker retried the call after a network
    * error, or restarted), that job is returned again: a device never holds two jobs, and the
    * attempt is not counted twice. `locked_at` is not refreshed, so the reaper still bounds it.
+   * A new claim counts toward today's worker cap; when it is full, throws `DailyCapReached`.
    */
   async claim(device: ClaimingDevice, types: JobType[]): Promise<JobRow | null> {
     return this.prisma.$transaction(async (tx) => {
@@ -77,6 +92,16 @@ export class JobsService {
                   status::text, attempts, error, device_id::text AS "deviceId"`;
       const job = rows[0];
       if (!job) return null;
+      // spec 004 research R7: every claim counts toward today's cap (all devices, all accounts,
+      // retries too). The conditional upsert is serialised on the day row; no row back = full,
+      // and throwing rolls the claim back.
+      const day = quotaDayDate(this.clock.now(), this.config.quota.timeZone);
+      const counted = await tx.$queryRaw<Array<{ claimed: number }>>`
+        INSERT INTO worker_day_counts (day, claimed) VALUES (${day}::date, 1)
+        ON CONFLICT (day) DO UPDATE SET claimed = worker_day_counts.claimed + 1
+        WHERE worker_day_counts.claimed < ${this.config.worker.dailyJobCap}
+        RETURNING claimed`;
+      if (counted.length === 0) throw new DailyCapReached();
       await this.status.syncVideo(tx, job);
       return job;
     });
@@ -87,11 +112,17 @@ export class JobsService {
    * is retryable, otherwise `failed`. Attempts were counted at claim time, so a repeated
    * failure report does not count again.
    */
-  async recordFailure(tx: Prisma.TransactionClient, job: JobRow, error: string, retryable: boolean): Promise<JobRow> {
+  async recordFailure(
+    tx: Prisma.TransactionClient,
+    job: JobRow,
+    error: string,
+    retryable: boolean,
+    errorCode: string | null = null,
+  ): Promise<JobRow> {
     const status: JobStatus = !retryable || job.attempts >= this.config.defaults.jobs.maxAttempts ? 'failed' : 'queued';
     await userScoped(tx.job, job.userId).updateMany({
       where: { id: job.id, status: 'processing' },
-      data: { status, error, lockedAt: null },
+      data: { status, error, errorCode, lockedAt: null, stage: null },
     });
     const next = { ...job, status, error };
     await this.status.syncVideo(tx, next);
@@ -102,7 +133,7 @@ export class JobsService {
   async complete(tx: Prisma.TransactionClient, job: JobRow): Promise<void> {
     await userScoped(tx.job, job.userId).updateMany({
       where: { id: job.id, status: 'processing' },
-      data: { status: 'done', error: null, lockedAt: null },
+      data: { status: 'done', error: null, errorCode: null, lockedAt: null, stage: null },
     });
     await this.status.syncVideo(tx, { ...job, status: 'done', error: null });
   }

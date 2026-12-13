@@ -16,6 +16,7 @@ export const INGEST_SCHEMAS = {
   JobsNextRequest: defSchema('JobsNextRequest'),
   TranscribeResult: defSchema('TranscribeResult'),
   JobFail: defSchema('JobFail'),
+  JobStageRequest: defSchema('JobStageRequest'),
 } as const;
 
 export interface WordIn {
@@ -65,9 +66,21 @@ export interface JobsNextRequestIn {
   types: Array<'transcribe'>;
 }
 
+export type JobFailCode = 'too_long' | 'not_audio' | 'no_speech' | 'not_english' | 'download_failed' | 'other';
+
+/** Codes that end the job at once (no retry) and give the quota slot back (spec 004 research R6). */
+export const FINAL_FAIL_CODES: ReadonlySet<JobFailCode> = new Set(['too_long', 'not_audio', 'no_speech', 'not_english']);
+
 export interface JobFailIn {
   error: string;
   retryable: boolean;
+  /** spec 004 */
+  code?: JobFailCode;
+}
+
+/** `POST /ingest/jobs/{id}/stage` (spec 004 research R8). */
+export interface JobStageIn {
+  stage: string;
 }
 
 export interface ResultIssue {

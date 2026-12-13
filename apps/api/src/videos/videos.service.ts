@@ -1,12 +1,16 @@
-import { Inject, Injectable } from '@nestjs/common';
-import { Prisma, type Video } from '@prisma/client';
+import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Prisma, type JobType, type Video } from '@prisma/client';
 import { uuidv7 } from 'uuidv7';
+import { AUDIO_STORE, type AudioStore } from '../audio/audio-store';
 import type { AppConfig } from '../common/config/config';
 import { APP_CONFIG } from '../common/config/config.module';
 import { loadViewer, readableVideoWhere } from '../common/db/lesson-access';
 import { PrismaService } from '../common/db/prisma.service';
 import { ProblemException } from '../common/http/problem';
 import { userScoped } from '../common/db/user-scoped';
+import { CLOCK, type Clock } from '../common/time/clock';
+import { quotaDayDate } from '../common/time/quota-day';
+import { QuotaService, releaseQuotaUse } from './quota.service';
 
 /** `Video` of the public contract; a lesson built from a YouTube video or an audio file (spec 002). */
 export interface VideoDto {
@@ -19,9 +23,36 @@ export interface VideoDto {
   status: Video['status'];
   lastError: string | null;
   createdAt: string;
+  /** spec 004: machine code of the failure (`too_long`, …) when `failed` */
+  errorCode: string | null;
+  /** spec 004 FR-028: set while queued or processing */
+  progress: VideoProgress | null;
+  /** spec 004 FR-028a: true only while queued and the lesson is mine */
+  cancellable: boolean;
 }
 
-export function toVideoDto(v: Video): VideoDto {
+/** `waiting` while the job is queued, else the stage the worker reported (research R8). */
+export interface VideoProgress {
+  stage: string;
+  /** 1 = next to be claimed; null while processing */
+  queuePosition: number | null;
+  /** Today's worker cap is used up (research R7) */
+  capReached: boolean;
+}
+
+/** Job-derived fields of a lesson (spec 004 research R8). */
+export interface LessonState {
+  errorCode: string | null;
+  progress: VideoProgress | null;
+  cancellable: boolean;
+}
+
+const NO_LESSON_STATE: LessonState = { errorCode: null, progress: null, cancellable: false };
+
+/** Stage shown while processing before the worker reported its first stage. */
+const FIRST_STAGE = 'checking';
+
+export function toVideoDto(v: Video, state: LessonState = NO_LESSON_STATE): VideoDto {
   return {
     id: v.id,
     source: v.source,
@@ -31,8 +62,23 @@ export function toVideoDto(v: Video): VideoDto {
     status: v.status,
     lastError: v.lastError,
     createdAt: v.createdAt.toISOString(),
+    errorCode: state.errorCode,
+    progress: state.progress,
+    cancellable: state.cancellable,
   };
 }
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Job types that prepare a lesson (not `estimate_level`). */
+const LESSON_JOB_TYPES: JobType[] = ['transcribe', 'transcribe_audio'];
+
+const notFound = (): ProblemException => new ProblemException(404, { code: 'not_found', detail: 'Lesson not found' });
+const alreadyStarted = (): ProblemException =>
+  new ProblemException(409, {
+    code: 'already_started',
+    detail: 'The worker has already started this lesson; it can be deleted when it is ready or failed.',
+  });
 
 /**
  * The learner's videos (F-01..F-03). Writes are scoped by the learner's id; reads go through
@@ -40,9 +86,14 @@ export function toVideoDto(v: Video): VideoDto {
  */
 @Injectable()
 export class VideosService {
+  private readonly logger = new Logger(VideosService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
+    private readonly quota: QuotaService,
+    @Inject(CLOCK) private readonly clock: Clock,
+    @Inject(AUDIO_STORE) private readonly store: AudioStore,
   ) {}
 
   /**
@@ -69,6 +120,8 @@ export class VideosService {
         }
         const v = await userScoped(tx.video, userId).create({ data: { id: uuidv7(), youtubeId, status: 'queued' } });
         await userScoped(tx.job, userId).create({ data: { id: uuidv7(), type: 'transcribe', refId: v.id } });
+        // spec 004 FR-022: daily quota; a refusal rolls back the lesson and its job
+        await this.quota.assertAndUse(tx, userId, v.id);
         return v;
       });
       return { video, created: true };
@@ -90,4 +143,107 @@ export class VideosService {
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     });
   }
+
+  /**
+   * Progress, cancel flag and error code of `videos` (research R8), from each lesson's latest
+   * preparation job. `queuePosition` = 1 + queued jobs of active accounts (library included)
+   * ordered before it by `(created_at, id)`, the order the shared worker claims in.
+   * `videos` must already be readable by `userId` (list / add).
+   */
+  async lessonStates(userId: string, videos: Video[]): Promise<Map<string, LessonState>> {
+    const states = new Map<string, LessonState>();
+    const pending = videos.filter((v) => v.status !== 'ready');
+    if (pending.length === 0) return states;
+    const ids = pending.map((v) => v.id);
+    const owners = [...new Set(pending.map((v) => v.userId))];
+    const capDay = quotaDayDate(this.clock.now(), this.config.quota.timeZone);
+    const [jobs, cap] = await Promise.all([
+      this.prisma.$queryRaw<
+        Array<{ refId: string; status: string; stage: string | null; errorCode: string | null; position: bigint | null }>
+      >`
+        SELECT DISTINCT ON (j.ref_id) j.ref_id::text AS "refId", j.status::text AS status, j.stage,
+               j.error_code AS "errorCode",
+               CASE WHEN j.status = 'queued' THEN (
+                 SELECT count(*) FROM jobs q
+                 JOIN users u ON u.id = q.user_id AND u.status = 'active'
+                 WHERE q.status = 'queued' AND (q.created_at, q.id) < (j.created_at, j.id)
+               ) + 1 END AS position
+        FROM jobs j
+        WHERE j.ref_id = ANY(${ids}::uuid[]) AND j.user_id = ANY(${owners}::uuid[])
+          AND j.type = ANY(${LESSON_JOB_TYPES}::job_type[])
+        ORDER BY j.ref_id, j.created_at DESC, j.id DESC`,
+      this.prisma.workerDayCount.findUnique({ where: { day: capDay }, select: { claimed: true } }),
+    ]);
+    const capReached = (cap?.claimed ?? 0) >= this.config.worker.dailyJobCap;
+    const byVideo = new Map(jobs.map((j) => [j.refId, j]));
+    for (const v of pending) {
+      const job = byVideo.get(v.id);
+      let progress: VideoProgress | null = null;
+      if (v.status === 'queued') {
+        progress = { stage: 'waiting', queuePosition: job?.position != null ? Number(job.position) : null, capReached };
+      } else if (v.status === 'processing') {
+        progress = { stage: job?.stage ?? FIRST_STAGE, queuePosition: null, capReached };
+      }
+      states.set(v.id, {
+        errorCode: v.status === 'failed' ? (job?.errorCode ?? null) : null,
+        progress,
+        cancellable: v.status === 'queued' && v.userId === userId,
+      });
+    }
+    return states;
+  }
+
+  /**
+   * `DELETE /videos/{id}` (contracts/public-api-delta.md), own lessons only (library: 404).
+   * - `queued` → cancel: the job row is locked `FOR UPDATE` (the claim skips locked rows), the
+   *   lesson and its job are deleted only while the job is still queued, the quota use is
+   *   released, then the uploaded original is deleted (best effort). A claim that won → 409.
+   * - `processing` → `409 already_started`.
+   * - `ready` / `failed` → the stored audio first (`deleteAudioObject`), then the row and its
+   *   cascades; the quota is not given back (spec 004 clarification Q3).
+   */
+  async delete(userId: string, id: string): Promise<void> {
+    if (!UUID.test(id)) throw notFound();
+    const video = await userScoped(this.prisma.video, userId).findFirst({ where: { id } });
+    if (!video) throw notFound();
+    if (video.status === 'processing') throw alreadyStarted();
+    if (video.status === 'queued') return this.cancel(userId, video);
+
+    await this.deleteAudioObject(video);
+    await this.prisma.$transaction(async (tx) => {
+      await userScoped(tx.job, userId).deleteMany({ where: { refId: video.id } });
+      await userScoped(tx.video, userId).deleteMany({ where: { id: video.id } });
+    });
+  }
+
+  private async cancel(userId: string, video: Video): Promise<void> {
+    await this.prisma.$transaction(async (tx) => {
+      const jobs = await tx.$queryRaw<Array<{ status: string }>>`
+        SELECT status::text AS status FROM jobs
+        WHERE ref_id = ${video.id}::uuid AND user_id = ${userId}::uuid
+        FOR UPDATE`;
+      if (jobs.some((j) => j.status !== 'queued')) throw alreadyStarted();
+      const current = await userScoped(tx.video, userId).findFirst({ where: { id: video.id }, select: { status: true } });
+      if (!current) throw notFound();
+      if (current.status !== 'queued') throw alreadyStarted();
+      await releaseQuotaUse(tx, userId, video.id);
+      await userScoped(tx.job, userId).deleteMany({ where: { refId: video.id } });
+      await userScoped(tx.video, userId).deleteMany({ where: { id: video.id } });
+    });
+    if (video.uploadKey) {
+      // The lesson is gone; a store error leaves an orphan original but must not undo the cancel.
+      await this.store.delete(video.uploadKey).catch((err: unknown) => {
+        this.logger.warn(`Cancel: the uploaded original could not be deleted (${errorName(err)})`);
+      });
+    }
+  }
+
+  /** Deletes the stored audio of a ready/failed lesson before its row (spec 002 FR-027; filled by 002 T054). */
+  private async deleteAudioObject(_video: Video): Promise<void> {
+    // no-op until spec 002 T054
+  }
+}
+
+function errorName(err: unknown): string {
+  return err instanceof Error ? err.name : 'unknown error';
 }

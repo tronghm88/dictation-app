@@ -13,7 +13,7 @@ describe('stuck-job reaper (US1)', () => {
   let app: INestApplication;
 
   beforeAll(async () => {
-    app = await createTestApp();
+    app = await createTestApp({ LESSON_DAILY_QUOTA_DEFAULT: '100' }); // spec 004 quota tested in quota.spec.ts
   });
   afterAll(async () => {
     await app.close();

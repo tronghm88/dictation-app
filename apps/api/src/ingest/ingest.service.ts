@@ -7,10 +7,13 @@ import { userScoped } from '../common/db/user-scoped';
 import { ProblemException } from '../common/http/problem';
 import { validateBody } from '../common/http/validate';
 import { type ClaimingDevice, type JobRow, JobsService } from '../jobs/jobs.service';
+import { libraryAccountId } from '../common/db/lesson-access';
 import {
   checkTranscribeResult,
+  FINAL_FAIL_CODES,
   INGEST_SCHEMAS,
   type JobFailIn,
+  type JobStageIn,
   type JobsNextRequestIn,
   type ResultIssue,
   type TranscribeResultIn,
@@ -25,7 +28,7 @@ export interface JobEnvelope {
   jobId: string;
   type: JobType;
   attempt: number;
-  payload: { youtubeId: string; config: Record<string, unknown> };
+  payload: { youtubeId: string; config: Record<string, unknown>; limits: { maxDurationS: number } };
 }
 
 /**
@@ -58,8 +61,28 @@ export class IngestService {
       jobId: job.id,
       type: job.type,
       attempt: job.attempts,
-      payload: { youtubeId: video.youtubeId, config: { segmentation, asr } },
+      payload: { youtubeId: video.youtubeId, config: { segmentation, asr }, limits: await this.limitsFor(job) },
     };
+  }
+
+  /** spec 004 research R9: learner YouTube jobs `YOUTUBE_MAX_DURATION_MIN`, library jobs `LIBRARY_MAX_DURATION_MIN`. */
+  private async limitsFor(job: JobRow): Promise<{ maxDurationS: number }> {
+    const library = job.userId === (await libraryAccountId(this.prisma));
+    const { youtubeMaxDurationMin, libraryMaxDurationMin } = this.config.limits;
+    return { maxDurationS: (library ? libraryMaxDurationMin : youtubeMaxDurationMin) * 60 };
+  }
+
+  /**
+   * The worker's current step (spec 004 research R8), shown to the learner. Only the device that
+   * holds the job may set it (`409 job_not_held`); a job that is no longer processing → 409.
+   */
+  async stage(device: ClaimingDevice, jobId: string, body: unknown): Promise<void> {
+    const { stage } = validateBody<JobStageIn>(INGEST_SCHEMAS.JobStageRequest, body, 422);
+    await this.prisma.$transaction(async (tx) => {
+      const job = await this.lockJob(tx, device, jobId);
+      if (job.status !== 'processing') throw notProcessing();
+      await userScoped(tx.job, job.userId).updateMany({ where: { id: job.id, status: 'processing' }, data: { stage } });
+    });
   }
 
   /**
@@ -98,11 +121,13 @@ export class IngestService {
   }
 
   async fail(device: ClaimingDevice, jobId: string, body: unknown): Promise<void> {
-    const { error, retryable } = validateBody<JobFailIn>(INGEST_SCHEMAS.JobFail, body, 422);
+    const { error, retryable, code } = validateBody<JobFailIn>(INGEST_SCHEMAS.JobFail, body, 422);
+    // spec 004 research R6: final codes skip the retries; the final failure releases the quota use
+    const final = code !== undefined && FINAL_FAIL_CODES.has(code);
     await this.prisma.$transaction(async (tx) => {
       const job = await this.lockJob(tx, device, jobId);
       if (job.status === 'processing') {
-        await this.jobs.recordFailure(tx, job, error, retryable);
+        await this.jobs.recordFailure(tx, job, error, retryable && !final, code ?? null);
         return;
       }
       // repeated call after the job was already given back by this device: nothing to do
