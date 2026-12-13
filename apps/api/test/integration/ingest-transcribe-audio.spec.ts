@@ -207,7 +207,7 @@ describe('transcribe_audio jobs (spec 002 US5)', () => {
     await prisma.user.update({ where: { id: learner.userId }, data: { dailyLessonQuotaUnlimited: true } });
     await prisma.video.update({ where: { id: first.videoId }, data: { audioSha256: 'f'.repeat(64) } });
     const second = await claimedWithPlayback();
-    const bad = { ...estimate, hardWords: ['not in the text'] };
+    const bad = { ...estimate, level: 'D1' };
     const res = await ingest(device.token, `/jobs/${second.jobId}/result`, sampleResult({ audioKey: second.playbackKey, levelEstimate: bad }));
     expect(res.status).toBe(204);
     const dropped = await prisma.video.findUniqueOrThrow({ where: { id: second.videoId } });

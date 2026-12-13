@@ -37,7 +37,12 @@ describe('level estimate check', () => {
     expect(checkLevelEstimate(valid, sentences)).toEqual(valid);
     // sentences are joined with single spaces: a phrase across two sentences is found
     expect(checkLevelEstimate({ ...valid, hardWords: ['question the whole'] }, sentences)).not.toBeNull();
-    expect(checkLevelEstimate({ ...valid, hardWords: ['spaceship'] }, sentences)).toBeNull();
+    // FR-040: a hard word not in the text is removed; the estimate is kept
+    expect(checkLevelEstimate({ ...valid, hardWords: ['spaceship', 'call into question'] }, sentences)).toEqual({
+      ...valid,
+      hardWords: ['call into question'],
+    });
+    expect(checkLevelEstimate({ ...valid, hardWords: ['spaceship'] }, sentences)?.hardWords).toEqual([]);
     expect(checkLevelEstimate({ ...valid, level: 'D1' }, sentences)).toBeNull();
     expect(checkLevelEstimate({ ...valid, confidence: 'sure' }, sentences)).toBeNull();
     expect(checkLevelEstimate({ ...valid, reasons: [] }, sentences)).toBeNull();

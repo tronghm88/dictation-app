@@ -9,9 +9,10 @@ Principle II: code measures and checks, the model interprets.
    hard words and phrases in English, copied from the transcript.
 3. Code checks the answer (`parse_estimate`): `level` in A1..C2, `confidence` in
    low/medium/high, 1–3 non-empty reasons of at most 200 characters, at most 10 hard words of
-   1–100 characters, each found in the whole transcript (case-insensitive, whole words, any
-   whitespace between words). Any failed check makes the whole answer invalid ("no
-   estimate"): code never repairs or fills in an answer. The api checks again.
+   1–100 characters. A hard word not found in the whole transcript (case-insensitive, whole
+   words, any whitespace between words) is removed and the rest is kept (FR-040, owner
+   decision 2026-12-13). Any other failed check makes the whole answer invalid ("no
+   estimate"): code never fills in an answer. The api checks again.
 4. `runs` > 1: the prompt runs N times; the valid answer with the middle level in CEFR order is
    kept (the lower middle one when the number of valid answers is even).
 
@@ -150,9 +151,11 @@ def parse_estimate(raw: str, transcript: str) -> ParsedEstimate | None:
         if not isinstance(word, str):
             return None
         text = word.strip()
-        if not text or len(text) > MAX_HARD_WORD_LENGTH or not occurs_in(text, transcript):
+        if not text or len(text) > MAX_HARD_WORD_LENGTH:
             return None
-        clean_words.append(text)
+        # FR-040: a word not copied exactly from the transcript is removed; the estimate stays.
+        if occurs_in(text, transcript):
+            clean_words.append(text)
     return ParsedEstimate(level, confidence, clean_reasons, clean_words)
 
 

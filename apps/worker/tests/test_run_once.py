@@ -751,7 +751,7 @@ def test_level_step_off_when_disabled_absent_or_invalid(tmp_path, level):
     [
         RuntimeError("metal out of memory"),
         "not JSON",
-        LEVEL_ANSWER.replace("years old", "call into question"),  # not in the transcript
+        LEVEL_ANSWER.replace('"level": "', '"level": "D'),  # level outside A1–C2
     ],
 )
 def test_a_level_error_or_invalid_answer_still_stores_the_lesson(tmp_path, level_answer):

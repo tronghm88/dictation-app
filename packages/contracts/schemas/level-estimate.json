@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://dictation.local/contracts/level-estimate/v1",
   "title": "Level estimate (worker -> api)",
-  "description": "CEFR level estimate by the local model (spec 004 research R12, data-model §9). The api re-checks it (hardWords must occur in the lesson text) and drops it when invalid; the lesson is still stored.",
+  "description": "CEFR level estimate by the local model (spec 004 research R12, data-model §9). The api re-checks it: a hardWords item not in the lesson text is removed; an invalid estimate is dropped and the lesson is still stored.",
   "type": "object",
   "additionalProperties": false,
   "required": [

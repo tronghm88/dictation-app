@@ -156,6 +156,7 @@ Quickstart §5 tells the operator how to check use.
 - `tags`: after normalising, 1–40 chars, ≤ 10, no control characters.
 - Category `name`: 1–60 chars after trim.
 - `level_estimate` from the worker: JSON Schema in `packages/contracts`; `level ∈ cefr`;
-  `reasons` 1–3 × ≤ 200 chars; `hardWords` ≤ 10, each occurs in the lesson text (api re-check);
-  `metrics` numbers ≥ 0; otherwise the estimate is dropped and the result is still stored.
+  `reasons` 1–3 × ≤ 200 chars; `hardWords` ≤ 10 (api re-check: an item not in the lesson text
+  is removed, the estimate is kept); `metrics` numbers ≥ 0; otherwise the estimate is dropped and
+  the result is still stored.
 - Quota value from the admin: integer 0–1000 or `unlimited`; `reset` → NULL.

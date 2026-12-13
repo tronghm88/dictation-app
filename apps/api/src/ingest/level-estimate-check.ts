@@ -9,9 +9,9 @@ import { validateBody } from '../common/http/validate';
 /**
  * CEFR level estimate from the worker (spec 004 research R12, data-model §9). Principle II: the
  * api does not trust the worker's own check. An estimate is kept only when it matches the
- * `LevelEstimate` JSON Schema and every `hardWords` item occurs in the lesson text (case
- * ignored, whole words). Anything else is "no estimate": it is dropped and the lesson is stored
- * as usual (FR-040).
+ * `LevelEstimate` JSON Schema; a `hardWords` item that does not occur in the lesson text (case
+ * ignored, whole words) is removed and the rest of the estimate is kept (FR-040). An estimate
+ * that fails the schema is "no estimate": it is dropped and the lesson is stored as usual.
  */
 
 export interface LevelMetricsIn {
@@ -77,7 +77,7 @@ export function checkLevelEstimate(raw: unknown, sentences: readonly string[]): 
     throw err;
   }
   const text = sentences.join(' ');
-  return estimate.hardWords.every((w) => occursIn(w, text)) ? estimate : null;
+  return { ...estimate, hardWords: estimate.hardWords.filter((w) => occursIn(w, text)) };
 }
 
 /**

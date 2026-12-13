@@ -133,8 +133,6 @@ def test_hard_words_match_case_insensitive_whole_words():
         answer(level="b1"),
         answer(level=None),
         answer(confidence="very high"),
-        answer(hardWords=["call into question"]),
-        answer(hardWords=["reluctance", "mushroom"]),
         answer(hardWords=[""]),
         answer(hardWords=["reluctance"] * 11),
         answer(hardWords="reluctance"),
@@ -150,6 +148,14 @@ def test_hard_words_match_case_insensitive_whole_words():
 )
 def test_an_invalid_answer_gives_none(raw):
     assert parse_estimate(raw, TRANSCRIPT) is None
+
+
+def test_a_hard_word_not_in_the_transcript_is_removed_and_the_estimate_kept():
+    parsed = parse_estimate(answer(hardWords=["reluctance", "mushroom", "call into question"]), TRANSCRIPT)
+    assert parsed is not None
+    assert parsed.hardWords == ["reluctance"]
+    only_bad = parse_estimate(answer(hardWords=["mushroom"]), TRANSCRIPT)
+    assert only_bad is not None and only_bad.hardWords == []
 
 
 def test_a_reason_of_200_chars_is_allowed():

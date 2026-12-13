@@ -280,7 +280,7 @@ export interface TranscribeResult {
   audioKey?: string;
 }
 /**
- * CEFR level estimate by the local model (spec 004 research R12, data-model §9). The api re-checks it (hardWords must occur in the lesson text) and drops it when invalid; the lesson is still stored.
+ * CEFR level estimate by the local model (spec 004 research R12, data-model §9). The api re-checks it: a hardWords item not in the lesson text is removed; an invalid estimate is dropped and the lesson is still stored.
  *
  * This interface was referenced by `IngestV1`'s JSON-Schema
  * via the `definition` "LevelEstimate".

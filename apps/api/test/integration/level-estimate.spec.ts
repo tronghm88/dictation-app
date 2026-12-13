@@ -121,9 +121,20 @@ describe('CEFR level estimate (spec 004 US7, api)', () => {
       expect(Object.keys(list.body[0].levelEstimate).sort()).toEqual(['confidence', 'hardWords', 'level', 'reasons']);
     });
 
+    it('removes a hard word that is not in the text and keeps the estimate (FR-040)', async () => {
+      const { device, videoId, job } = await learnerJob();
+      const res = await result(
+        device.token,
+        job.jobId,
+        sampleResult({ levelEstimate: estimate({ hardWords: ['goodbye', 'world', 'worl'] }) }),
+      );
+      expect(res.status).toBe(204);
+      const video = await prisma.video.findUniqueOrThrow({ where: { id: videoId } });
+      expect(video.levelEstimate).toMatchObject({ level: 'A1', hardWords: ['world'] });
+      expect(await prisma.levelEstimate.count({ where: { videoId } })).toBe(1);
+    });
+
     it.each([
-      ['a hard word not in the text', { hardWords: ['goodbye'] }],
-      ['a hard word only as part of a word', { hardWords: ['worl'] }],
       ['a level outside A1–C2', { level: 'D1' }],
       ['four reasons', { reasons: ['a', 'b', 'c', 'd'] }],
       ['an unknown field', { runs: 3 }],
@@ -157,7 +168,7 @@ describe('CEFR level estimate (spec 004 US7, api)', () => {
       };
       const good = await put('a'.repeat(64), estimate({ level: 'B1' }));
       expect(good.status).toBe(201);
-      const bad = await put('b'.repeat(64), estimate({ hardWords: ['not here'] }));
+      const bad = await put('b'.repeat(64), estimate({ level: 'D1' }));
       expect(bad.status).toBe(201);
       expect((await prisma.video.findUniqueOrThrow({ where: { id: good.body.videoId } })).levelEstimate).toMatchObject({
         level: 'B1',
@@ -243,7 +254,7 @@ describe('CEFR level estimate (spec 004 US7, api)', () => {
         const jobId = (await requestEstimate(lib.videoId)).body.jobId as string;
         const d = await libraryDevice();
         expect((await next(d.token, ['estimate_level'])).body.jobId).toBe(jobId);
-        const done = await result(d.token, jobId, { levelEstimate: estimate({ hardWords: ['spaceship'] }) });
+        const done = await result(d.token, jobId, { levelEstimate: estimate({ level: 'D1' }) });
         expect(done.status).toBe(204);
         expect((await prisma.job.findUniqueOrThrow({ where: { id: jobId } })).status).toBe('done');
         expect((await prisma.video.findUniqueOrThrow({ where: { id: lib.videoId } })).levelEstimate).toBeNull();

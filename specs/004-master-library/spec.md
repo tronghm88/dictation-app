@@ -61,6 +61,11 @@ there). It uses the quota and audio limits defined here.
   lesson, the choice is "Return to learner" (default: back to that learner's "Mine" with their
   progress) or "Delete completely"; only "Delete completely" if the learner's account no
   longer exists.
+- Q: (implementation) A hard word in the level estimate is not found in the transcript: drop
+  the whole estimate or only that word? → A: Remove only that word and keep the estimate
+  (FR-040).
+- Q: (implementation) Label of the report action on a sentence? → A: "Báo đáp án sai" on every
+  lesson (library and own).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -503,8 +508,9 @@ the learner sees "Estimated level" on their own lesson.
   average sentence length, share of unclear-audio sentences).
 - **FR-040**: The estimate MUST include a level from A1 to C2, a confidence (low, medium, high),
   2–3 short reasons, and up to 10 example hard words or phrases that occur in the transcript.
-  The system MUST check the answer and MUST treat any invalid answer as "no estimate"; a
-  missing estimate MUST NOT make the lesson fail.
+  The system MUST check the answer: a hard word that does not occur in the transcript MUST be
+  removed and the rest of the estimate kept; any other invalid answer MUST be treated as "no
+  estimate"; a missing estimate MUST NOT make the lesson fail.
 - **FR-041**: Each estimate MUST be stored with the prompt version and model name used, and
   the same transcript with the same prompt version and model MUST give a stable result (if
   single runs disagree in testing, the system makes several runs and keeps the middle level;

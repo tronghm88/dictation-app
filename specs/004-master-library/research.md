@@ -264,8 +264,10 @@ changed here directly where 004 needs it (R14).
     whole sentences) + the metrics; asks for JSON
     `{ level: A1..C2, confidence: low|medium|high, reasons: [1..3 strings, Vietnamese, ≤ 200
     chars], hardWords: [≤ 10 strings, each found in the transcript] }`.
-  - **Validation by code** (worker and again in the api): schema; `hardWords` must occur in the
-    transcript (case-insensitive, whole words); invalid → no estimate (job still succeeds).
+  - **Validation by code** (worker and again in the api): schema; a `hardWords` item that does
+    not occur in the transcript (case-insensitive, whole words) is removed and the estimate is
+    kept (owner decision 2026-12-13, FR-040); any other invalid answer → no estimate (job still
+    succeeds).
   - `runs` (default 1): if > 1, the step runs N times and keeps the middle level by CEFR order.
   - Stored with `promptVersion`, `model`, `metrics`, `createdAt` (Principle II audit).
   - Re-estimate (admin, FR-044): job type `estimate_level`; payload = sentence texts + metrics
