@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { uuidv7 } from 'uuidv7';
 import { NotConfiguredAudioStore } from '../audio/audio.module';
 import { AUDIO_STORE, type AudioStore, newAudioKey, PLAYBACK_CONTENT_TYPE } from '../audio/audio-store';
+import { storeCall } from '../audio/store-call';
 import type { AppConfig } from '../common/config/config';
 import { APP_CONFIG } from '../common/config/config.module';
 import { libraryAccountId } from '../common/db/lesson-access';
@@ -233,17 +234,4 @@ function tooLarge(maxBytes: number): ProblemException {
     detail: `The playback file is larger than ${maxBytes} bytes`,
     maxBytes,
   });
-}
-
-/** Store errors → `502 audio_store_unavailable`; a ProblemException (503 not configured) passes. */
-async function storeCall<T>(call: () => Promise<T>): Promise<T> {
-  try {
-    return await call();
-  } catch (err) {
-    if (err instanceof ProblemException) throw err;
-    throw new ProblemException(502, {
-      code: 'audio_store_unavailable',
-      detail: 'The audio store cannot be reached. Try again later.',
-    });
-  }
 }

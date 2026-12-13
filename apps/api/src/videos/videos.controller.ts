@@ -1,9 +1,15 @@
-import { Body, Controller, Get, Post, Query, Res, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Header, Param, Post, Query, Res, UseGuards } from '@nestjs/common';
 import type { Response } from 'express';
 import { CurrentUserId, JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { ProblemException } from '../common/http/problem';
 import { validateBody } from '../common/http/validate';
-import { toVideoDto, type VideoDto, type VideoOriginFilter, VideosService } from './videos.service';
+import {
+  type AudioUrlDto,
+  toVideoDto,
+  type VideoDto,
+  type VideoOriginFilter,
+  VideosService,
+} from './videos.service';
 import { parseYoutubeId } from './youtube-id';
 
 const ADD_SCHEMA = {
@@ -51,5 +57,12 @@ export class VideosController {
   async list(@CurrentUserId() userId: string, @Query() query: unknown): Promise<VideoDto[]> {
     const { origin } = validateBody<{ origin?: VideoOriginFilter }>(LIST_QUERY_SCHEMA, query, 422);
     return (await this.videos.list(userId, origin)).map((v) => toVideoDto(v, userId));
+  }
+
+  /** Short-lived play link of an audio lesson (spec 002 FR-024b); never cached. */
+  @Get(':id/audio')
+  @Header('Cache-Control', 'no-store')
+  audio(@CurrentUserId() userId: string, @Param('id') id: string): Promise<AudioUrlDto> {
+    return this.videos.audioUrl(userId, id);
   }
 }

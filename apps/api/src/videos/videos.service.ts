@@ -1,6 +1,8 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { Prisma, type Video } from '@prisma/client';
 import { uuidv7 } from 'uuidv7';
+import { AUDIO_STORE, type AudioStore } from '../audio/audio-store';
+import { storeCall } from '../audio/store-call';
 import type { AppConfig } from '../common/config/config';
 import { APP_CONFIG } from '../common/config/config.module';
 import { loadViewer, readableVideoWhere } from '../common/db/lesson-access';
@@ -42,6 +44,14 @@ export function toVideoDto(v: Video, viewerId: string): VideoDto {
   };
 }
 
+/** `AudioUrl` of the public contract: a short-lived play link (a bearer credential; never logged). */
+export interface AudioUrlDto {
+  url: string;
+  expiresAt: string;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /** `GET /videos?origin=`: own lessons only, or readable library lessons only. */
 export type VideoOriginFilter = 'mine' | 'library';
 
@@ -54,6 +64,7 @@ export class VideosService {
   constructor(
     private readonly prisma: PrismaService,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
+    @Inject(AUDIO_STORE) private readonly store: AudioStore,
   ) {}
 
   /**
@@ -105,5 +116,30 @@ export class VideosService {
       where: { AND: [readableVideoWhere(viewer, this.config), ...only] },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     });
+  }
+
+  /**
+   * Play link of an audio lesson the learner may read (spec 002 FR-024b; spec 004 research R2:
+   * own, readable library, moved from the learner). 404 when not readable, 409 `not_audio` for a
+   * YouTube lesson, 502/503 from the store.
+   */
+  async audioUrl(userId: string, videoId: string): Promise<AudioUrlDto> {
+    const viewer = await loadViewer(this.prisma, userId);
+    const video = UUID.test(videoId)
+      ? await this.prisma.video.findFirst({
+          where: { AND: [{ id: videoId }, readableVideoWhere(viewer, this.config)] },
+          select: { source: true, audioKey: true },
+        })
+      : null;
+    if (!video) throw new ProblemException(404, { code: 'video_not_found', detail: 'Video not found' });
+    if (video.source !== 'audio') {
+      throw new ProblemException(409, { code: 'not_audio', detail: 'This lesson is a YouTube video, not an audio file' });
+    }
+    if (!video.audioKey) {
+      throw new ProblemException(409, { code: 'video_not_ready', detail: 'The audio of this lesson is not ready yet' });
+    }
+    const key = video.audioKey;
+    const link = await storeCall(() => this.store.presignGet(key, this.config.defaults.audio.urlTtlS));
+    return { url: link.url, expiresAt: link.expiresAt.toISOString() };
   }
 }
