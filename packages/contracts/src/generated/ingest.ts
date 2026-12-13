@@ -478,6 +478,15 @@ export interface AudioLookupResponse {
     };
   };
   limits: JobLimits;
+  levelEstimate?: LevelEstimateSettings1;
+}
+/**
+ * Level estimate settings for this import (LEVEL_ESTIMATE_*), as in the job payloads; optional for older servers
+ */
+export interface LevelEstimateSettings1 {
+  enabled: boolean;
+  runs: number;
+  maxWords: number;
 }
 /**
  * This interface was referenced by `IngestV1`'s JSON-Schema

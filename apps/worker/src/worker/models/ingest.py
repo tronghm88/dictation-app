@@ -253,6 +253,12 @@ class AudioLookupResponse(BaseModel):
         Field(description="Same server defaults as the `transcribe` job payload, plus `audio`"),
     ]
     limits: JobLimits
+    levelEstimate: Annotated[
+        LevelEstimateSettings | None,
+        Field(
+            description="Level estimate settings for this import (LEVEL_ESTIMATE_*), as in the job payloads; optional for older servers"
+        ),
+    ] = None
 
 
 class AudioUploadUrlRequest(BaseModel):

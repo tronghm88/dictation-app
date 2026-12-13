@@ -97,6 +97,10 @@ describe('ingest audio schemas (spec 002 contracts/ingest-audio-api.md)', () => 
       expect(check(body)).toBe(true);
       const { limits: _omit, ...noLimits } = body;
       expect(check(noLimits)).toBe(false);
+      // spec 004: level estimate settings for the import (optional, as in the job payloads)
+      expect(check({ ...body, levelEstimate: { enabled: true, runs: 3, maxWords: 6000 } })).toBe(true);
+      expect(check({ ...body, levelEstimate: { enabled: true, runs: 6, maxWords: 6000 } })).toBe(false);
+      expect(check({ ...body, levelEstimate: { enabled: true } })).toBe(false);
     });
 
     it('AudioUploadUrlResponse needs the key', () => {
