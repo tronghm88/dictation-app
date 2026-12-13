@@ -3,17 +3,19 @@ import type { Readable } from 'node:stream';
 import {
   type AudioStore,
   AudioStoreFull,
+  type ListPage,
   AudioStoreUnavailable,
   type PresignedGet,
   type PresignedPut,
   type StoredObject,
 } from '../../src/audio/audio-store';
 
-type Method = 'presignPut' | 'presignGet' | 'head' | 'delete' | 'uploadStream' | 'copy';
+type Method = 'presignPut' | 'presignGet' | 'head' | 'delete' | 'uploadStream' | 'copy' | 'list';
 
 interface FakeObject {
   body: Buffer;
   contentType: string | null;
+  lastModified: Date;
 }
 
 /**
@@ -23,6 +25,8 @@ interface FakeObject {
  */
 export class FakeAudioStore implements AudioStore {
   readonly objects = new Map<string, FakeObject>();
+  /** Keys per `list` page (tests set it low to check paging). */
+  pageSize = 1000;
   readonly calls: Array<{ method: Method; key: string; ttlS?: number }> = [];
   private readonly failures = new Map<Method, 'unavailable' | 'full'>();
 
@@ -41,11 +45,19 @@ export class FakeAudioStore implements AudioStore {
     this.objects.clear();
     this.calls.length = 0;
     this.failures.clear();
+    this.pageSize = 1000;
   }
 
   /** Puts an object directly, as if an upload through a presigned URL had succeeded. */
-  put(key: string, body: Buffer | number, contentType: string | null = 'audio/mp4'): void {
-    this.objects.set(key, { body: typeof body === 'number' ? Buffer.alloc(body) : body, contentType });
+  put(key: string, body: Buffer | number, contentType: string | null = 'audio/mp4', lastModified = new Date(this.now())): void {
+    this.objects.set(key, { body: typeof body === 'number' ? Buffer.alloc(body) : body, contentType, lastModified });
+  }
+
+  /** Makes an object look `hours` older (orphan sweep tests). */
+  age(key: string, hours: number): void {
+    const o = this.objects.get(key);
+    if (!o) throw new Error(`no fake object ${key}`);
+    o.lastModified = new Date(o.lastModified.getTime() - hours * 3_600_000);
   }
 
   async presignPut(key: string, contentType: string, _sizeBytes: number, ttlS: number): Promise<PresignedPut> {
@@ -79,7 +91,7 @@ export class FakeAudioStore implements AudioStore {
     const chunks: Buffer[] = [];
     for await (const chunk of body) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as string));
     const data = Buffer.concat(chunks);
-    this.objects.set(key, { body: data, contentType });
+    this.objects.set(key, { body: data, contentType, lastModified: new Date(this.now()) });
     return { bytes: data.length };
   }
 
@@ -87,7 +99,16 @@ export class FakeAudioStore implements AudioStore {
     this.record('copy', fromKey);
     const o = this.objects.get(fromKey);
     if (!o) throw new AudioStoreUnavailable('Audio store copy failed: NoSuchKey (404)');
-    this.objects.set(toKey, { body: Buffer.from(o.body), contentType: o.contentType });
+    this.objects.set(toKey, { body: Buffer.from(o.body), contentType: o.contentType, lastModified: new Date(this.now()) });
+  }
+
+  /** Pages of `pageSize` keys in key order, like ListObjectsV2; `next` is the last key of the page. */
+  async list(prefix: string, next?: string): Promise<ListPage> {
+    this.record('list', prefix);
+    const keys = [...this.objects.keys()].filter((k) => k.startsWith(prefix) && (next === undefined || k > next)).sort();
+    const page = keys.slice(0, this.pageSize);
+    const objects = page.map((key) => ({ key, lastModified: this.objects.get(key)!.lastModified }));
+    return keys.length > page.length ? { objects, next: page[page.length - 1] } : { objects };
   }
 
   private record(method: Method, key: string, ttlS?: number): void {

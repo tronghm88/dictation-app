@@ -31,7 +31,7 @@ export interface AudioUploadUrlRequestIn {
 export interface AudioLessonInBody {
   title: string;
   sourceName: string;
-  /** Opaque key from `upload-url` (`audio/{uuid}.m4a`). */
+  /** Key from `upload-url` (`audio/{uuid}.m4a`, `importAudioKey(sha256)`). */
   audioKey: string;
   /** `TranscribeResult`; may carry `levelEstimate` (stored once spec 004 US7 is built). */
   result: TranscribeResultIn & { levelEstimate?: unknown; audioKey?: string };

@@ -2,7 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { uuidv7 } from 'uuidv7';
 import { NotConfiguredAudioStore } from '../audio/audio.module';
-import { AUDIO_STORE, type AudioStore, newAudioKey, PLAYBACK_CONTENT_TYPE } from '../audio/audio-store';
+import { AUDIO_STORE, type AudioStore, importAudioKey, PLAYBACK_CONTENT_TYPE } from '../audio/audio-store';
 import { storeCall } from '../audio/store-call';
 import type { AppConfig } from '../common/config/config';
 import { APP_CONFIG } from '../common/config/config.module';
@@ -87,7 +87,11 @@ export class AudioIngestService {
     };
   }
 
-  /** Presigned PUT for the playback file under a new opaque key (004 research R10). */
+  /**
+   * Presigned PUT for the playback file under the import item's key `importAudioKey(sha256)`
+   * (opaque, 004 research R10; deterministic per file, security review follow-up): a retry of the
+   * same file overwrites the same object, so an aborted import leaves at most one object.
+   */
   async uploadUrl(device: ClaimingDevice, body: unknown): Promise<AudioUploadUrlResponse> {
     this.assertReady(device);
     const req = validateBody<AudioUploadUrlRequestIn>(AUDIO_INGEST_SCHEMAS.AudioUploadUrlRequest, body, 422);
@@ -101,7 +105,7 @@ export class AudioIngestService {
         videoId: existing.id,
       });
     }
-    const key = newAudioKey();
+    const key = importAudioKey(req.sha256);
     const put = await storeCall(() => this.store.presignPut(key, PLAYBACK_CONTENT_TYPE, req.sizeBytes, uploadUrlTtlS));
     return { url: put.url, method: put.method, headers: put.headers, key, expiresAt: put.expiresAt.toISOString() };
   }
@@ -126,6 +130,10 @@ export class AudioIngestService {
     const issues = checkTranscribeResult(lesson.result);
     const title = cleanTitle(lesson.title);
     if (!title) issues.push({ path: '/title', message: 'must have 1-200 characters after removing control characters' });
+    // only the key `upload-url` gave for this file: no other object can be attached (checked before any store call)
+    if (lesson.audioKey !== importAudioKey(sha256)) {
+      issues.push({ path: '/audioKey', message: 'must be the key from upload-url for this sha256' });
+    }
     if (issues.length) {
       throw new ProblemException(422, { code: 'validation_error', title: 'Invalid request body', errors: issues });
     }
@@ -151,6 +159,11 @@ export class AudioIngestService {
     const { maxBytes } = this.config.defaults.audio;
     const object = await storeCall(() => this.store.head(lesson.audioKey));
     const keyInUse = (await this.prisma.video.count({ where: { audioKey: lesson.audioKey } })) > 0;
+    if (keyInUse) {
+      // the key is per file: a parallel PUT of the same file stored its lesson after step 3
+      const winner = await this.findLesson(sha256);
+      if (winner) return { videoId: winner.id, created: false };
+    }
     if (!object || keyInUse || object.contentType !== PLAYBACK_CONTENT_TYPE) {
       throw new ProblemException(422, {
         code: 'audio_not_uploaded',

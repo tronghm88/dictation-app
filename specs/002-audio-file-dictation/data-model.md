@@ -48,7 +48,9 @@ Code impact: `VideoDto.youtubeId` becomes `string | null`, and `VideoDto` gets `
 
 Orphans: an object whose lesson was never stored (upload succeeded, `PUT` lesson failed, file
 never retried). It is harmless (private and owner-scoped) and is replaced if the file is imported
-again. A clean-up command is out of scope (plan Risks).
+again. Update (security review follow-up): the api's orphan sweep (`AUDIO_SWEEP_*`,
+`apps/api/README.md`) deletes objects under `audio/` and `uploads/` that no `videos` row and no
+queued/processing job references, once they are older than `AUDIO_SWEEP_GRACE_H` (24 h).
 
 ## 3. Import run (worker only, not stored on the server)
 

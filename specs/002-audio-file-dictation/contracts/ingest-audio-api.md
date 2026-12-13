@@ -55,6 +55,9 @@ Request:
 ```
 The worker uploads the file body with exactly these headers. The URL is never logged by the api
 or the worker (it is a bearer credential until it expires).
+Update (spec 004 and the security review follow-up): the answer also has `key`, the playback key
+of this file (`audio/{uuid}.m4a`, the uuid derived from `sha256`; the same for every retry). The
+lesson body sends it back as `audioKey`; see `specs/004-master-library/contracts/ingest-api-delta.md`.
 
 ## `PUT /api/ingest/audio-lessons/{sha256}`
 

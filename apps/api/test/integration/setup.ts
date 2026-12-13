@@ -52,6 +52,11 @@ export function setTestEnv(overrides: Record<string, string> = {}): void {
     'LEVEL_ESTIMATE_ENABLED',
     'LEVEL_ESTIMATE_RUNS',
     'LEVEL_ESTIMATE_MAX_WORDS',
+    // orphan sweep of the audio store
+    'AUDIO_SWEEP_INTERVAL_MIN',
+    'AUDIO_SWEEP_GRACE_H',
+    'AUDIO_SWEEP_MAX_DELETES',
+    'AUDIO_SWEEP_DRY_RUN',
     // spec 002: tests never reach a real audio store; they pass a FakeAudioStore instead
     ...AUDIO_STORE_ENV,
     'AUDIO_STORE_FORCE_PATH_STYLE',

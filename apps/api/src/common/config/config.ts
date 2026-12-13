@@ -93,6 +93,12 @@ export interface AppConfig {
   };
   /** CEFR level estimate on the worker (spec 004 research R12). */
   levelEstimate: { enabled: boolean; runs: number; maxWords: number };
+  /**
+   * Orphan sweep of the audio store (security review follow-up): every `intervalMin` minutes
+   * (`0` = off), objects under `audio/` and `uploads/` older than `graceH` hours that no row
+   * references are deleted, at most `maxDeletes` per run; `dryRun` only counts them.
+   */
+  audioSweep: { intervalMin: number; graceH: number; maxDeletes: number; dryRun: boolean };
   ai: {
     enabled: boolean;
     provider?: AiProvider;
@@ -210,6 +216,13 @@ export function loadConfig(env: Env = process.env): AppConfig {
       enabled: bool('LEVEL_ESTIMATE_ENABLED', true),
       runs: int('LEVEL_ESTIMATE_RUNS', 1, 1, 5),
       maxWords: int('LEVEL_ESTIMATE_MAX_WORDS', 6000, 500),
+    },
+    audioSweep: {
+      intervalMin: int('AUDIO_SWEEP_INTERVAL_MIN', 60, 0),
+      // files younger than this are never deleted: uploads and imports in flight finish long before
+      graceH: int('AUDIO_SWEEP_GRACE_H', 24, 1),
+      maxDeletes: int('AUDIO_SWEEP_MAX_DELETES', 100, 1, 1000),
+      dryRun: bool('AUDIO_SWEEP_DRY_RUN', false),
     },
     ai: {
       enabled: aiEnabled,

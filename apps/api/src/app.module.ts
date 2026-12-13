@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { ScheduleModule } from '@nestjs/schedule';
 import { AdminModule } from './admin/admin.module';
 import { AudioModule } from './audio/audio.module';
+import { AudioSweepModule } from './audio/audio-sweeper';
 import { AuthModule } from './auth/auth.module';
 import { ConfigModule } from './common/config/config.module';
 import { PrismaModule } from './common/db/prisma.service';
@@ -22,6 +23,7 @@ import { VideosModule } from './videos/videos.module';
     PrismaModule,
     ScheduleModule.forRoot(),
     AudioModule,
+    AudioSweepModule,
     AuthModule,
     DevicesModule,
     JobsModule,

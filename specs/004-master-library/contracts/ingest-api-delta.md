@@ -36,7 +36,9 @@ one object per job (security review M2).
   `levelEstimate { level, confidence, reasons, hardWords, metrics, promptVersion, model }`;
   `transcribe_audio` also `{ audioKey, durationS }`. The api re-validates the estimate (drops
   it if invalid; the lesson is still stored), `HeadObject`-checks the playback file, deletes the
-  original upload.
+  original upload. `audioKey` must be exactly `audio/{jobId}.m4a` of this job (the key from
+  `audio-upload-url`); any other key → `422 validation_error` (`/audioKey`) before any store call,
+  and the attempt counts as failed (security review follow-up).
 - `estimate_level`: body `{ levelEstimate }` only.
 
 ## Spec 002 folder import endpoints (changed)
@@ -45,3 +47,11 @@ one object per job (security review M2).
 others get `403 not_library_device`. The worker `import-audio` command prints this message:
 "This worker is not allowed to add to the library. Ask the operator to run device:library."
 The lesson body may include `levelEstimate` (same rules).
+
+Folder import playback key (security review follow-up; wire format unchanged): `upload-url`
+answers `key` = `audio/{uuid}.m4a` where the uuid is derived from the request's `sha256` (a
+hash of it, version 8), so every retry of the same file gets the same key and overwrites the
+same object; the SHA-256 is not readable from the key. `PUT /audio-lessons/{sha256}` accepts
+`audioKey` only when it is this key for the path's `sha256`; any other key →
+`422 validation_error` (`/audioKey`) before any store call. When a parallel PUT of the same file
+stored its lesson first, the api answers `200 created:false` like a repeated PUT.

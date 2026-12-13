@@ -71,6 +71,10 @@ logged.
 | `AUDIO_STORE_ACCESS_KEY_ID` | for audio | — | secret; S3 access key id from the provider |
 | `AUDIO_STORE_SECRET_ACCESS_KEY` | for audio | — | secret; never logged |
 | `AUDIO_STORE_FORCE_PATH_STYLE` | no | `true` | `true` \| `false`; Supabase needs `true` |
+| `AUDIO_SWEEP_INTERVAL_MIN` | no | `60` | orphan sweep: every this many minutes the api deletes objects under `audio/` and `uploads/` that no lesson row (`videos.audio_key`, `videos.upload_key`, also removed library lessons) and no queued or processing job (`audio/{jobId}.m4a`) references; `0` = off. Logs counts only |
+| `AUDIO_SWEEP_GRACE_H` | no | `24` | objects younger than this many hours are never deleted (uploads and imports in flight); min `1` |
+| `AUDIO_SWEEP_MAX_DELETES` | no | `100` | most objects deleted in one run; the next run goes on; `1`–`1000` |
+| `AUDIO_SWEEP_DRY_RUN` | no | `false` | `true` = only count and log the orphans, delete nothing (use it for the first run) |
 
 Server-side defaults that are not environment variables (job retry limits, stuck-job reaper
 interval, segmentation, device-flow expiry, waiting videos per learner, admin page size,
