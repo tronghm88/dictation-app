@@ -3,7 +3,13 @@ import type { FormEvent } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { problemCode } from '../api';
 import { useAdminAuth } from './AdminAuthContext';
-import type { AdminDailyQuota, AdminDailyQuotaRequest, AdminUser, AdminUserPage, UserStatus } from './adminClient';
+import type {
+  AdminDailyQuota,
+  AdminDailyQuotaRequest,
+  AdminUser,
+  AdminUserPage,
+  UserStatus,
+} from './adminClient';
 import styles from './admin.module.css';
 
 const STATUS_LABEL: Record<UserStatus, string> = {

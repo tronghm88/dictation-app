@@ -73,8 +73,7 @@ interface PracticeProps {
 }
 
 /** ui-text `library.readOnly`. */
-export const LIBRARY_READ_ONLY =
-  'Không sửa được câu trong bài thư viện. Hãy dùng "Báo đáp án sai".';
+export const LIBRARY_READ_ONLY = 'Không sửa được câu trong bài thư viện. Hãy dùng "Báo đáp án sai".';
 
 type Notice = 'empty' | 'incorrect' | null;
 type Panel = 'correct' | 'report' | null;

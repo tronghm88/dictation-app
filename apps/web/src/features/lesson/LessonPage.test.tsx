@@ -581,7 +581,9 @@ describe('LessonPage vocabulary (US4, T100)', () => {
     });
     await openLesson(fetch);
     await user.click(screen.getByRole('button', { name: 'Bỏ qua' }));
-    expect(await within(await screen.findByTestId('vocab-panel')).findByText('units of time')).toBeInTheDocument();
+    expect(
+      await within(await screen.findByTestId('vocab-panel')).findByText('units of time'),
+    ).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Sửa đáp án' }));
     const field = screen.getByRole('textbox', { name: 'Đáp án đúng' });
@@ -656,11 +658,66 @@ describe('LessonPage audio lesson (spec 002 US2, T043)', () => {
   it('uses audio wording when the audio cannot be played', async () => {
     const fetch = audioBackend({
       [`GET /videos/${VIDEO}/audio`]: [
-        json(502, { type: 'urn:dictation:problem:audio_store_unavailable', status: 502 }, 'application/problem+json'),
+        json(
+          502,
+          { type: 'urn:dictation:problem:audio_store_unavailable', status: 502 },
+          'application/problem+json',
+        ),
       ],
     });
     renderApp(`/videos/${VIDEO}`, fetch);
     expect(await screen.findByText(/Không phát được audio của bài học này/)).toBeInTheDocument();
     expect(screen.queryByText(/Không phát được video này/)).not.toBeInTheDocument();
+  });
+});
+
+describe('LessonPage library lesson (spec 004 US1, T022)', () => {
+  const READ_ONLY = 'Không sửa được câu trong bài thư viện. Hãy dùng "Báo đáp án sai".';
+  const libraryLesson = () =>
+    lesson({
+      video: {
+        id: VIDEO,
+        youtubeId: 'abcdefghijk',
+        title: 'Small talk',
+        status: 'ready',
+        origin: 'library',
+        canCorrect: false,
+      },
+    });
+
+  it('hides "Sửa đáp án" and shows the read-only hint when canCorrect is false; report still works', async () => {
+    const user = userEvent.setup();
+    const fetch = backend({
+      [`GET /videos/${VIDEO}/lesson`]: [json(200, libraryLesson())],
+      [`POST /segments/${S1}/report`]: [noContent()],
+    });
+    await openLesson(fetch);
+    await user.click(screen.getByRole('button', { name: 'Bỏ qua' }));
+    expect(await screen.findByText('Đã bỏ qua')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Sửa đáp án' })).not.toBeInTheDocument();
+    expect(screen.getByTestId('library-read-only')).toHaveTextContent(READ_ONLY);
+
+    await user.click(screen.getByRole('button', { name: 'Báo lỗi' }));
+    await user.click(screen.getByRole('button', { name: 'Gửi báo lỗi' }));
+    expect(await screen.findByText('Đã gửi báo lỗi. Cảm ơn bạn!')).toBeInTheDocument();
+    expect(calls(fetch, 'PATCH', `/segments/${S1}`)).toHaveLength(0);
+  });
+
+  it('keeps "Sửa đáp án" on own lessons (canCorrect true)', async () => {
+    const user = userEvent.setup();
+    const own = lesson({
+      video: {
+        id: VIDEO,
+        youtubeId: 'abcdefghijk',
+        title: 'Small talk',
+        status: 'ready',
+        origin: 'mine',
+        canCorrect: true,
+      },
+    });
+    await openLesson(backend({ [`GET /videos/${VIDEO}/lesson`]: [json(200, own)] }));
+    await user.click(screen.getByRole('button', { name: 'Bỏ qua' }));
+    expect(await screen.findByRole('button', { name: 'Sửa đáp án' })).toBeInTheDocument();
+    expect(screen.queryByTestId('library-read-only')).not.toBeInTheDocument();
   });
 });

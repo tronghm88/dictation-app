@@ -12,7 +12,10 @@ export function AdminLayout() {
           <NavLink to="/admin/users" className={({ isActive }) => (isActive ? styles.navActive : undefined)}>
             Người dùng
           </NavLink>
-          <NavLink to="/admin/library" className={({ isActive }) => (isActive ? styles.navActive : undefined)}>
+          <NavLink
+            to="/admin/library"
+            className={({ isActive }) => (isActive ? styles.navActive : undefined)}
+          >
             Thư viện
           </NavLink>
         </nav>

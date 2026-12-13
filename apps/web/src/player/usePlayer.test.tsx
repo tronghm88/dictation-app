@@ -32,8 +32,9 @@ vi.mock('./audio', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./audio')>();
   return {
     ...actual,
-    createAudioPlayer: vi.fn((host: HTMLElement, url: string, handlers: Parameters<typeof actual.createAudioPlayer>[2]) =>
-      actual.createAudioPlayer(host, url, { ...handlers, createElement: () => media.current!.el }),
+    createAudioPlayer: vi.fn(
+      (host: HTMLElement, url: string, handlers: Parameters<typeof actual.createAudioPlayer>[2]) =>
+        actual.createAudioPlayer(host, url, { ...handlers, createElement: () => media.current!.el }),
     ),
   };
 });
@@ -86,7 +87,11 @@ describe('usePlayer source switch (spec 002 T042)', () => {
   it('uses the YouTube factory for a YouTube source', async () => {
     renderHook({ kind: 'youtube', youtubeId: 'abcdefghijk' });
     await waitFor(() => expect(status()).toBe('ready'));
-    expect(createYouTubePlayer).toHaveBeenCalledWith(expect.any(HTMLElement), 'abcdefghijk', expect.anything());
+    expect(createYouTubePlayer).toHaveBeenCalledWith(
+      expect.any(HTMLElement),
+      'abcdefghijk',
+      expect.anything(),
+    );
     expect(createAudioPlayer).not.toHaveBeenCalled();
     expect(screen.getByTestId('speeds')).toHaveTextContent('0.5,1');
   });

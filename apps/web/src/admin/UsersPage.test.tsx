@@ -160,6 +160,91 @@ describe('UsersPage disable and enable (spec 003 US6)', () => {
   });
 });
 
+describe('UsersPage daily quota (spec 004 US2, T047)', () => {
+  const withQuota = [
+    { ...user('anna@example.com', 'active'), dailyLessonQuota: { mode: 'default', value: 1 } },
+    { ...user('bob@example.com', 'active'), dailyLessonQuota: { mode: 'custom', value: 3 } },
+    { ...user('carl@example.com', 'active'), dailyLessonQuota: { mode: 'unlimited', value: null } },
+  ];
+  const quotaPage = () => json(200, { items: withQuota, page: 1, pageSize: 50, total: 3, pendingCount: 0 });
+
+  it('shows the quota column', async () => {
+    renderUsers({ 'GET /admin/users': [quotaPage()] });
+    expect(await screen.findByRole('columnheader', { name: 'Bài mới mỗi ngày' })).toBeInTheDocument();
+    expect(within(await row('anna@example.com')).getByText('Mặc định (1)')).toBeInTheDocument();
+    expect(within(await row('bob@example.com')).getByText('3')).toBeInTheDocument();
+    expect(within(await row('carl@example.com')).getByText('Không giới hạn')).toBeInTheDocument();
+  });
+
+  it('sets a number, checks the range, and reloads the list', async () => {
+    const { fetch } = renderUsers({
+      'GET /admin/users': [quotaPage()],
+      'PUT /admin/users/id-anna/daily-quota': [json(200, withQuota[0])],
+    });
+    const u = userEvent.setup();
+    await u.click(await screen.findByRole('button', { name: 'Đặt số bài mỗi ngày anna@example.com' }));
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByRole('radio', { name: /Mặc định/ })).toBeChecked();
+    await u.click(within(dialog).getByRole('radio', { name: 'Số bài' }));
+    await u.type(within(dialog).getByLabelText(/Số bài mỗi ngày/), '1001');
+    await u.click(within(dialog).getByRole('button', { name: 'Lưu' }));
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('Số bài phải là số nguyên từ 0 đến 1000.');
+    expect(calls(fetch, '/api/admin/users/id-anna/daily-quota')).toHaveLength(0);
+
+    await u.clear(within(dialog).getByLabelText(/Số bài mỗi ngày/));
+    await u.type(within(dialog).getByLabelText(/Số bài mỗi ngày/), '3');
+    await u.click(within(dialog).getByRole('button', { name: 'Lưu' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    const call = calls(fetch, '/api/admin/users/id-anna/daily-quota')[0];
+    expect((call?.[1] as RequestInit).method).toBe('PUT');
+    expect(JSON.parse(String(call?.[1].body))).toEqual({ mode: 'custom', value: 3 });
+    expect(screen.getByRole('status')).toHaveTextContent('Đã đặt số bài mới mỗi ngày cho anna@example.com.');
+    await waitFor(() =>
+      expect(
+        calls(fetch, '/api/admin/users').filter(([, i]) => (i as RequestInit).method === 'GET').length,
+      ).toBeGreaterThan(1),
+    );
+  });
+
+  it('sets "no limit" and back to the default', async () => {
+    const { fetch } = renderUsers({
+      'GET /admin/users': [quotaPage()],
+      'PUT /admin/users/id-bob/daily-quota': [json(200, withQuota[1])],
+    });
+    const u = userEvent.setup();
+    await u.click(await screen.findByRole('button', { name: 'Đặt số bài mỗi ngày bob@example.com' }));
+    expect(within(screen.getByRole('dialog')).getByLabelText(/Số bài mỗi ngày/)).toHaveValue(3);
+    await u.click(within(screen.getByRole('dialog')).getByRole('radio', { name: 'Không giới hạn' }));
+    await u.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Lưu' }));
+    await waitFor(() => expect(calls(fetch, '/api/admin/users/id-bob/daily-quota')).toHaveLength(1));
+    expect(JSON.parse(String(calls(fetch, '/api/admin/users/id-bob/daily-quota')[0]?.[1].body))).toEqual({
+      mode: 'unlimited',
+    });
+
+    await u.click(screen.getByRole('button', { name: 'Đặt số bài mỗi ngày bob@example.com' }));
+    await u.click(within(screen.getByRole('dialog')).getByRole('radio', { name: /Mặc định/ }));
+    await u.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Lưu' }));
+    await waitFor(() => expect(calls(fetch, '/api/admin/users/id-bob/daily-quota')).toHaveLength(2));
+    expect(JSON.parse(String(calls(fetch, '/api/admin/users/id-bob/daily-quota')[1]?.[1].body))).toEqual({
+      mode: 'default',
+    });
+  });
+
+  it('shows the api range message on 422 invalid_quota', async () => {
+    renderUsers({
+      'GET /admin/users': [quotaPage()],
+      'PUT /admin/users/id-anna/daily-quota': [codedProblem(422, 'invalid_quota')],
+    });
+    const u = userEvent.setup();
+    await u.click(await screen.findByRole('button', { name: 'Đặt số bài mỗi ngày anna@example.com' }));
+    await u.click(within(screen.getByRole('dialog')).getByRole('radio', { name: 'Không giới hạn' }));
+    await u.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Lưu' }));
+    expect(await within(screen.getByRole('dialog')).findByRole('alert')).toHaveTextContent(
+      'Số bài phải là số nguyên từ 0 đến 1000.',
+    );
+  });
+});
+
 describe('UsersPage set password (spec 003 US7)', () => {
   it('checks the two fields, then saves and closes', async () => {
     const { fetch } = renderUsers({ 'POST /admin/users/id-bob/password': [noContent()] });

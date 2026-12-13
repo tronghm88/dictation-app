@@ -47,3 +47,13 @@ describe('toLessonData — source (spec 002 T049)', () => {
     );
   });
 });
+
+describe('toLessonData — canCorrect (spec 004 FR-030a)', () => {
+  it('reads canCorrect; without the field a library lesson is read-only and an own lesson is not', () => {
+    expect(toLessonData({ video: { canCorrect: false } }, 'v').canCorrect).toBe(false);
+    expect(toLessonData({ video: { canCorrect: true, origin: 'library' } }, 'v').canCorrect).toBe(true);
+    expect(toLessonData({ video: { origin: 'library' } }, 'v').canCorrect).toBe(false);
+    expect(toLessonData({ video: { origin: 'mine' } }, 'v').canCorrect).toBe(true);
+    expect(toLessonData({}, 'v').canCorrect).toBe(true);
+  });
+});

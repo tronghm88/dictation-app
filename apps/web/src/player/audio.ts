@@ -26,7 +26,11 @@ export interface AudioPlayerHandlers {
 }
 
 /** Creates a hidden `<audio preload="auto">` inside `host` that plays `url`. */
-export function createAudioPlayer(host: HTMLElement, url: string, handlers: AudioPlayerHandlers): AudioPlayer {
+export function createAudioPlayer(
+  host: HTMLElement,
+  url: string,
+  handlers: AudioPlayerHandlers,
+): AudioPlayer {
   const audio = handlers.createElement?.() ?? document.createElement('audio');
   audio.preload = 'auto';
   audio.hidden = true;
