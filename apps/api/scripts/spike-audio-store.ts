@@ -31,7 +31,8 @@ import {
   S3Client,
 } from '@aws-sdk/client-s3';
 import { Upload } from '@aws-sdk/lib-storage';
-// eslint-disable-next-line @typescript-eslint/no-require-imports
+// Spike only: dotenv is a dev tool here, not an api dependency.
+// eslint-disable-next-line @typescript-eslint/no-require-imports, import/no-extraneous-dependencies
 require('dotenv').config({ quiet: true });
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 
