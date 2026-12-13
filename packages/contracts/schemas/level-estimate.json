@@ -1,0 +1,103 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://dictation.local/contracts/level-estimate/v1",
+  "title": "Level estimate (worker -> api)",
+  "description": "CEFR level estimate by the local model (spec 004 research R12, data-model §9). The api re-checks it (hardWords must occur in the lesson text) and drops it when invalid; the lesson is still stored.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "level",
+    "confidence",
+    "reasons",
+    "hardWords",
+    "metrics",
+    "promptVersion",
+    "model"
+  ],
+  "properties": {
+    "level": {
+      "$ref": "#/$defs/Cefr"
+    },
+    "confidence": {
+      "enum": [
+        "low",
+        "medium",
+        "high"
+      ]
+    },
+    "reasons": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 3,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
+      }
+    },
+    "hardWords": {
+      "type": "array",
+      "maxItems": 10,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 100
+      }
+    },
+    "metrics": {
+      "$ref": "#/$defs/LevelMetrics"
+    },
+    "promptVersion": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 50
+    },
+    "model": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    }
+  },
+  "$defs": {
+    "Cefr": {
+      "enum": [
+        "A1",
+        "A2",
+        "B1",
+        "B2",
+        "C1",
+        "C2"
+      ]
+    },
+    "LevelMetrics": {
+      "description": "Measured by code on the worker (spec 004 research R12)",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "wpm",
+        "meanWords",
+        "unclearShare",
+        "words"
+      ],
+      "properties": {
+        "wpm": {
+          "type": "number",
+          "minimum": 0
+        },
+        "meanWords": {
+          "type": "number",
+          "minimum": 0
+        },
+        "unclearShare": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "words": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    }
+  }
+}

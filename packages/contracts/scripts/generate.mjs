@@ -14,6 +14,19 @@ const ast = await openapiTS(pathToFileURL(join(root, 'openapi.yaml')));
 await writeFile(join(outDir, 'public-api.ts'), banner + astToString(ast));
 
 const schema = JSON.parse(await readFile(join(root, 'schemas', 'ingest.schema.json'), 'utf8'));
+
+// schemas/level-estimate.json is the standalone copy of $defs/LevelEstimate (and the $defs it
+// uses). Stop when the two differ, so they cannot drift apart.
+const level = JSON.parse(await readFile(join(root, 'schemas', 'level-estimate.json'), 'utf8'));
+const { $schema: _s, $id: _i, title: _t, $defs: levelDefs, ...levelBody } = level;
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const drift = [
+  ['LevelEstimate', levelBody],
+  ...Object.entries(levelDefs).map(([k, v]) => [k, v]),
+].filter(([k, v]) => !same(schema.$defs[k], v));
+if (drift.length) {
+  throw new Error(`schemas/level-estimate.json differs from ingest.schema.json $defs: ${drift.map(([k]) => k).join(', ')}`);
+}
 // Emit one named type per $defs entry.
 const wrapper = {
   title: 'IngestV1',

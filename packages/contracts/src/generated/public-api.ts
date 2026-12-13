@@ -355,10 +355,19 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List videos with status and latest error (F-03) */
+        /**
+         * List own lessons and readable library lessons, newest first (F-03; spec 004 FR-005, FR-035, FR-036)
+         * @description Filters by category, level and tag apply to library lessons only. Library lessons without a category or level are included only when no category or level filter is set.
+         */
         get: {
             parameters: {
-                query?: never;
+                query?: {
+                    origin?: "mine" | "library";
+                    categoryId?: string;
+                    level?: components["schemas"]["Cefr"];
+                    /** @description Repeatable; every tag must match */
+                    tag?: string[];
+                };
                 header?: never;
                 path?: never;
                 cookie?: never;
@@ -399,7 +408,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["Video"];
+                        "application/json": components["schemas"]["VideoAdded"];
                     };
                 };
                 /** @description New video queued */
@@ -408,16 +417,16 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["Video"];
+                        "application/json": components["schemas"]["VideoAdded"];
                     };
                 };
-                /** @description Too many videos waiting (code too_many_waiting, member limit; spec 003 FR-043) */
+                /** @description Nothing was queued. Code too_many_waiting (member limit; spec 003 FR-043), or quota_reached with `quota` and `resetsAt` (daily lesson quota; spec 004 FR-022). */
                 409: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/problem+json": components["schemas"]["Problem"];
+                        "application/problem+json": components["schemas"]["QuotaProblem"];
                     };
                 };
                 /** @description Not a valid YouTube video URL */
@@ -431,6 +440,345 @@ export interface paths {
                 };
             };
         };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/videos/audio": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add a lesson from one audio file (spec 002 US5, spec 004 public-api-delta)
+         * @description Checks in this order: quota_reached (409, before the body is read), file_too_large (413, Content-Length over LEARNER_AUDIO_MAX_MB, before the body is read), not_audio (422, the first bytes are not a supported format), duplicate_audio (409 with `videoId`), audio_store_not_configured / upload_unavailable (503). A broken upload leaves no object, no lesson and no quota use (FR-019).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "multipart/form-data": {
+                        /** Format: binary */
+                        file: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Lesson queued */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Video"];
+                    };
+                };
+                /** @description Code quota_reached (with `quota`, `resetsAt`) or duplicate_audio (with `videoId` of the learner's existing lesson) */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["QuotaProblem"] & {
+                            /** Format: uuid */
+                            videoId?: string;
+                        };
+                    };
+                };
+                /** @description Code file_too_large */
+                413: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Code not_audio */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Code audio_store_not_configured or upload_unavailable (store full or down) */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/videos/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete or cancel an own lesson (spec 002 FR-027, spec 004 FR-028a)
+         * @description Own lessons only (library lessons answer 404). queued → cancel: removes the lesson, its job and the uploaded original and gives the quota slot back. ready / failed → delete: the stored audio first (audio lessons), then the row and everything that cascades from it; the quota is not given back.
+         */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["Id"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Deleted or cancelled */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                404: components["responses"]["Problem"];
+                /** @description Code already_started: the lesson is processing, or the worker claimed it meanwhile */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Code audio_store_unavailable; the audio could not be deleted and nothing was changed */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/videos/{id}/audio": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Short-lived link to the playback file of an audio lesson (spec 002 FR-024b)
+         * @description A presigned GET URL valid for `audio.urlTtlS` seconds; the response has `Cache-Control: no-store`. Allowed for every lesson the learner may read (own, readable library, moved from the learner; spec 004 research R2).
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["Id"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AudioUrl"];
+                    };
+                };
+                404: components["responses"]["Problem"];
+                /** @description Code not_audio; the lesson is a YouTube lesson */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Code audio_store_unavailable */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Code audio_store_not_configured */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/videos/{id}/suggest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Suggest an own ready lesson for the library (spec 004 FR-014)
+         * @description Needs library access and LIBRARY_ENABLED; otherwise 404.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["Id"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Suggestion created */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @constant */
+                            status: "pending";
+                        };
+                    };
+                };
+                404: components["responses"]["Problem"];
+                /** @description Code already_suggested */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/library/filters": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Filter values used by readable library lessons (spec 004 FR-035) */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LibraryFilters"];
+                    };
+                };
+                404: components["responses"]["Problem"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/limits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The learner's daily lesson quota and length limits (spec 004 FR-022) */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MyLimits"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -573,6 +921,15 @@ export interface paths {
                         "application/json": components["schemas"]["LessonSegment"];
                     };
                 };
+                /** @description Code library_read_only: library lessons cannot be corrected (spec 004 FR-030a) */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
             };
         };
         trace?: never;
@@ -586,7 +943,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Report a wrong answer or wrong proper-noun hint (F-15, H-09) */
+        /** Report a wrong answer or wrong proper-noun hint (F-15, H-09); also on library lessons (stored with the learner's user_id) */
         post: {
             parameters: {
                 query?: never;
@@ -1596,6 +1953,994 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/users/{id}/library-access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Turn library access on or off for an active or pending learner (spec 004 FR-011); audit library_access_on / _off */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["Id"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        enabled: boolean;
+                    };
+                };
+            };
+            responses: {
+                /** @description Updated */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdminUser"];
+                    };
+                };
+                401: components["responses"]["Problem"];
+                403: components["responses"]["Problem"];
+                /** @description Unknown id */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/users/{id}/daily-quota": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set a learner's daily lesson quota (spec 004 FR-021); takes effect on the learner's next add; audit quota_set */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["Id"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["AdminDailyQuotaRequest"];
+                };
+            };
+            responses: {
+                /** @description Updated */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdminUser"];
+                    };
+                };
+                401: components["responses"]["Problem"];
+                403: components["responses"]["Problem"];
+                404: components["responses"]["Problem"];
+                /** @description Code invalid_quota (value outside 0–1000) */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/users/{id}/lessons": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Own lessons of a learner, newest first, for "move to library" (spec 004 FR-009a); titles and metadata only */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["Id"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdminUserLessons"];
+                    };
+                };
+                401: components["responses"]["Problem"];
+                404: components["responses"]["Problem"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/library": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List library lessons (spec 004 FR-008) */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Title substring */
+                    q?: string;
+                    categoryId?: string;
+                    level?: components["schemas"]["Cefr"];
+                    tag?: string;
+                    status?: components["schemas"]["VideoStatus"];
+                    removed?: boolean;
+                    page?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdminLibraryPage"];
+                    };
+                };
+                400: components["responses"]["Problem"];
+                401: components["responses"]["Problem"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/library/youtube": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add a YouTube link to the library (spec 004 FR-006); no quota; audit library_add_link */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        url: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Library lesson queued (origin admin_link) */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdminLibraryItem"];
+                    };
+                };
+                401: components["responses"]["Problem"];
+                403: components["responses"]["Problem"];
+                409: components["responses"]["AlreadyInLibrary"];
+                /** @description Not a valid YouTube video URL */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/library/move": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Move ready own lessons of a learner to the library, all or nothing (spec 004 FR-009a); audit library_move */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        userId: string;
+                        videoIds: string[];
+                    };
+                };
+            };
+            responses: {
+                /** @description Moved */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            moved: number;
+                        };
+                    };
+                };
+                401: components["responses"]["Problem"];
+                403: components["responses"]["Problem"];
+                404: components["responses"]["Problem"];
+                /** @description Code already_in_library (the library already has a YouTube id or audio content; nothing moved) or not_ready */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/library/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One library lesson with its sentences for review */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["Id"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdminLibraryDetail"];
+                    };
+                };
+                401: components["responses"]["Problem"];
+                404: components["responses"]["Problem"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/library/{id}/meta": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set category, confirmed level and tags (spec 004 FR-033, FR-042); audit library_meta_set */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["Id"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["LibraryMetaRequest"];
+                };
+            };
+            responses: {
+                /** @description Updated */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdminLibraryItem"];
+                    };
+                };
+                401: components["responses"]["Problem"];
+                403: components["responses"]["Problem"];
+                /** @description Unknown lesson */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Code invalid_tags (more than 10 */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/library/{id}/estimate-level": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Queue an estimate_level job (spec 004 FR-044); counts toward the worker cap, no quota; audit level_estimate_request */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["Id"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Job queued */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** Format: uuid */
+                            jobId: string;
+                        };
+                    };
+                };
+                401: components["responses"]["Problem"];
+                403: components["responses"]["Problem"];
+                404: components["responses"]["Problem"];
+                /** @description Code not_ready */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/library/{id}/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Remove a library lesson, or return a moved lesson to its learner (spec 004 research R3); audit library_remove or library_return */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["Id"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        mode: "return" | "delete";
+                    };
+                };
+            };
+            responses: {
+                /** @description Done */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            mode: "return" | "delete";
+                        };
+                    };
+                };
+                401: components["responses"]["Problem"];
+                403: components["responses"]["Problem"];
+                404: components["responses"]["Problem"];
+                /** @description Code cannot_return: origin is not moved, or the original learner no longer exists */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Code audio_store_unavailable */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/categories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Library categories by position */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            items: components["schemas"]["AdminCategory"][];
+                        };
+                    };
+                };
+                401: components["responses"]["Problem"];
+            };
+        };
+        put?: never;
+        /** Add a category; audit category_add */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CategoryNameRequest"];
+                };
+            };
+            responses: {
+                /** @description Created */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdminCategory"];
+                    };
+                };
+                401: components["responses"]["Problem"];
+                403: components["responses"]["Problem"];
+                /** @description Code category_exists */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                422: components["responses"]["Problem"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/categories/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Reorder all categories; audit category_reorder */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        ids: string[];
+                    };
+                };
+            };
+            responses: {
+                /** @description New order */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            items: components["schemas"]["AdminCategory"][];
+                        };
+                    };
+                };
+                401: components["responses"]["Problem"];
+                403: components["responses"]["Problem"];
+                /** @description Code order_mismatch (the set of ids differs from the existing categories) */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/categories/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete an unused category (spec 004 FR-032); audit category_remove */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["Id"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Deleted */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                401: components["responses"]["Problem"];
+                403: components["responses"]["Problem"];
+                404: components["responses"]["Problem"];
+                /** @description Code category_in_use */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"] & {
+                            lessonCount: number;
+                        };
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        /** Rename a category; audit category_rename */
+        patch: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["Id"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CategoryNameRequest"];
+                };
+            };
+            responses: {
+                /** @description Renamed */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdminCategory"];
+                    };
+                };
+                401: components["responses"]["Problem"];
+                403: components["responses"]["Problem"];
+                404: components["responses"]["Problem"];
+                /** @description Code category_exists */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                422: components["responses"]["Problem"];
+            };
+        };
+        trace?: never;
+    };
+    "/admin/tags": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Tag suggestions of library lessons, normalised prefix match (at most 20) */
+        get: {
+            parameters: {
+                query?: {
+                    prefix?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            items: string[];
+                        };
+                    };
+                };
+                401: components["responses"]["Problem"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/suggestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Learner suggestions for the library (spec 004 FR-015, FR-047) */
+        get: {
+            parameters: {
+                query?: {
+                    status?: components["schemas"]["SuggestionStatus"];
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdminSuggestionPage"];
+                    };
+                };
+                400: components["responses"]["Problem"];
+                401: components["responses"]["Problem"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/suggestions/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One suggestion with the sentences of the suggested lesson */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["Id"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdminSuggestionDetail"];
+                    };
+                };
+                401: components["responses"]["Problem"];
+                404: components["responses"]["Problem"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/suggestions/{id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve a pending suggestion and copy the lesson into the library (spec 004 research R4); audit suggestion_approve */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["Id"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["LibraryMetaRequest"];
+                };
+            };
+            responses: {
+                /** @description Approved */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** Format: uuid */
+                            libraryVideoId: string;
+                            /** @description Other pending suggestions of the same video that were rejected automatically (FR-018) */
+                            autoRejected: number;
+                        };
+                    };
+                };
+                401: components["responses"]["Problem"];
+                403: components["responses"]["Problem"];
+                404: components["responses"]["Problem"];
+                /** @description Code status_changed (not pending), or already_in_library (the suggestion is then rejected automatically) */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Code invalid_tags */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/suggestions/{id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reject a pending suggestion; audit suggestion_reject */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["Id"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Rejected */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                401: components["responses"]["Problem"];
+                403: components["responses"]["Problem"];
+                404: components["responses"]["Problem"];
+                /** @description Code status_changed */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1628,7 +2973,7 @@ export interface components {
             idleTimeoutMin: number;
             maxSessionH: number;
         };
-        /** @description Account data only (spec 003 FR-032). Adding a field needs a spec change. */
+        /** @description Account data only (spec 003 FR-032). Adding a field needs a spec change. Spec 004 adds libraryAccess and dailyLessonQuota (FR-011, FR-012, FR-021). */
         AdminUser: {
             /** Format: uuid */
             id: string;
@@ -1638,6 +2983,162 @@ export interface components {
             createdAt: string;
             /** Format: date-time */
             lastSignInAt: string | null;
+            libraryAccess?: boolean;
+            dailyLessonQuota?: components["schemas"]["AdminDailyQuota"];
+        };
+        /** @description default: value is the current LESSON_DAILY_QUOTA_DEFAULT; custom: 0–1000; unlimited: value is null */
+        AdminDailyQuota: {
+            /** @enum {string} */
+            mode: "default" | "custom" | "unlimited";
+            value: number | null;
+        };
+        AdminDailyQuotaRequest: {
+            /** @constant */
+            mode: "custom";
+            value: number;
+        } | {
+            /** @enum {string} */
+            mode: "default" | "unlimited";
+        };
+        AdminUserLessons: {
+            items: {
+                /** Format: uuid */
+                id: string;
+                title: string | null;
+                source: components["schemas"]["LessonSource"];
+                durationS: number | null;
+                status: components["schemas"]["VideoStatus"];
+                /** Format: date-time */
+                createdAt: string;
+            }[];
+        };
+        /** @enum {string} */
+        Cefr: "A1" | "A2" | "B1" | "B2" | "C1" | "C2";
+        /** @enum {string} */
+        VideoStatus: "queued" | "processing" | "ready" | "failed";
+        /** @enum {string} */
+        LessonSource: "youtube" | "audio";
+        /** @enum {string} */
+        LibraryOrigin: "admin_link" | "folder_import" | "suggestion" | "moved";
+        /** @enum {string} */
+        SuggestionStatus: "pending" | "approved" | "rejected";
+        /**
+         * @description waiting = the job is queued; the other values are set by the worker (spec 004 research R8)
+         * @enum {string}
+         */
+        JobStage: "waiting" | "checking" | "downloading" | "transcribing" | "aligning" | "splitting" | "translating" | "vocabulary" | "estimating_level" | "uploading_audio";
+        Category: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+        };
+        AdminCategory: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            position: number;
+            lessonCount: number;
+        };
+        CategoryNameRequest: {
+            /** @description Trimmed by the api */
+            name: string;
+        };
+        LibraryMetaRequest: {
+            /** Format: uuid */
+            categoryId: string | null;
+            cefrLevel: components["schemas"]["Cefr"] | null;
+            /** @description Normalised by the api (trim, collapse spaces, lower case, unique); at most 10, each 1–40 chars (code invalid_tags) */
+            tags: string[];
+        };
+        /** @description Measured by code on the worker (spec 004 research R12) */
+        LevelMetrics: {
+            wpm: number;
+            meanWords: number;
+            unclearShare: number;
+            words: number;
+        };
+        /** @description Fields shared by LevelEstimateSummary and LevelEstimate */
+        LevelEstimateCore: {
+            level: components["schemas"]["Cefr"];
+            /** @enum {string} */
+            confidence: "low" | "medium" | "high";
+            reasons: string[];
+            hardWords: string[];
+        };
+        /** @description Estimated CEFR level of a lesson by the local model; a suggestion, not a confirmed level (spec 004 FR-043) */
+        LevelEstimateSummary: components["schemas"]["LevelEstimateCore"];
+        /** @description Full estimate for the admin, with the audit fields (Principle II) */
+        LevelEstimate: components["schemas"]["LevelEstimateCore"] & {
+            metrics: components["schemas"]["LevelMetrics"];
+            promptVersion: string;
+            model: string;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        /** @description Fields shared by AdminLibraryItem and AdminLibraryDetail */
+        AdminLibraryItemCore: {
+            /** Format: uuid */
+            id: string;
+            title: string | null;
+            source: components["schemas"]["LessonSource"];
+            durationS: number | null;
+            status: components["schemas"]["VideoStatus"];
+            origin: components["schemas"]["LibraryOrigin"];
+            /** @description Masked email of the learner the lesson was moved from (origin moved), e.g. ne***@example.com */
+            movedFrom: string | null;
+            category: components["schemas"]["Category"] | null;
+            cefrLevel: components["schemas"]["Cefr"] | null;
+            tags: string[];
+            levelEstimate: components["schemas"]["LevelEstimate"] | null;
+            /** @description Distinct learners with a practice session; a number only (FR-008) */
+            learnersStarted: number;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            removedAt: string | null;
+        };
+        AdminLibraryItem: components["schemas"]["AdminLibraryItemCore"];
+        ReviewSentence: {
+            idx: number;
+            text: string;
+            translationVi: string | null;
+        };
+        /** @description A library item plus its sentences for review (amended Principle III) */
+        AdminLibraryDetail: components["schemas"]["AdminLibraryItemCore"] & {
+            sentences: components["schemas"]["ReviewSentence"][];
+        };
+        AdminLibraryPage: {
+            items: components["schemas"]["AdminLibraryItem"][];
+            page: number;
+            pageSize: number;
+            total: number;
+        };
+        /** @description Fields shared by AdminSuggestion and AdminSuggestionDetail */
+        AdminSuggestionCore: {
+            /** Format: uuid */
+            id: string;
+            status: components["schemas"]["SuggestionStatus"];
+            /** Format: date-time */
+            createdAt: string;
+            /** @description Masked email of the suggesting learner, e.g. ne***@example.com */
+            learner: string;
+            lesson: {
+                /** Format: uuid */
+                id: string;
+                title: string | null;
+                source: components["schemas"]["LessonSource"];
+                durationS: number | null;
+            };
+            levelEstimate: components["schemas"]["LevelEstimate"] | null;
+        };
+        AdminSuggestion: components["schemas"]["AdminSuggestionCore"];
+        /** @description A suggestion plus the sentences of the suggested lesson (amended Principle III) */
+        AdminSuggestionDetail: components["schemas"]["AdminSuggestionCore"] & {
+            sentences: components["schemas"]["ReviewSentence"][];
+        };
+        AdminSuggestionPage: {
+            items: components["schemas"]["AdminSuggestion"][];
+            pendingCount: number;
         };
         AdminUserPage: {
             items: components["schemas"]["AdminUser"][];
@@ -1667,17 +3168,91 @@ export interface components {
             /** Format: date-time */
             revokedAt?: string | null;
         };
+        /** @description A lesson (spec 002: built from a YouTube video or an audio file). No audio URL is embedded; GET /videos/{id}/audio issues one on demand. */
         Video: {
             /** Format: uuid */
             id?: string;
-            youtubeId?: string;
+            source?: components["schemas"]["LessonSource"];
+            /** @description null if and only if source is audio */
+            youtubeId?: string | null;
             title?: string | null;
             durationS?: number | null;
-            /** @enum {string} */
-            status?: "queued" | "processing" | "ready" | "failed";
+            status?: components["schemas"]["VideoStatus"];
             lastError?: string | null;
+            /** @description Machine code when status is failed: too_long, not_audio, no_speech, not_english, download_failed, other (spec 004) */
+            errorCode?: string | null;
             /** Format: date-time */
             createdAt?: string;
+            /**
+             * @description List label (spec 004 FR-005); a lesson moved from me shows library
+             * @enum {string}
+             */
+            origin?: "mine" | "library";
+            /** @description Library lessons only */
+            category?: components["schemas"]["Category"] | null;
+            /** @description Library lessons: the admin-confirmed level only; own lessons: null */
+            level?: components["schemas"]["Cefr"] | null;
+            /** @description Own lessons only (FR-043); never sent for library lessons */
+            levelEstimate?: components["schemas"]["LevelEstimateSummary"] | null;
+            /** @description Library lessons only, else [] */
+            tags?: string[];
+            /** @description false on library lessons (FR-030a) */
+            canCorrect?: boolean;
+            /** @description Own lessons only; the state of the learner's library suggestion */
+            suggestion?: null | {
+                status: components["schemas"]["SuggestionStatus"];
+            };
+            /** @description Set while status is queued or processing (FR-028), else null */
+            progress?: null | {
+                stage: components["schemas"]["JobStage"];
+                /** @description Position in the worker queue while waiting */
+                queuePosition: number | null;
+                /** @description Today's worker cap is used up; the lesson waits for tomorrow */
+                capReached: boolean;
+            };
+            /** @description true only while queued and the lesson is mine (FR-028a) */
+            cancellable?: boolean;
+        };
+        /** @description Answer of POST /videos */
+        VideoAdded: components["schemas"]["Video"] & {
+            /** @description The video is also a library lesson; it was still added as the learner's own lesson */
+            alsoInLibrary?: boolean;
+        };
+        /** @description Problem details; with code quota_reached it also has the quota and the next reset */
+        QuotaProblem: components["schemas"]["Problem"] & {
+            quota?: number;
+            /** Format: date-time */
+            resetsAt?: string;
+        };
+        AudioUrl: {
+            /**
+             * Format: uri
+             * @description Presigned GET URL; a bearer credential until it expires
+             */
+            url: string;
+            /** Format: date-time */
+            expiresAt: string;
+        };
+        /** @description Only values used by readable library lessons */
+        LibraryFilters: {
+            categories: components["schemas"]["Category"][];
+            levels: components["schemas"]["Cefr"][];
+            tags: string[];
+        };
+        MyLimits: {
+            /** @description null = unlimited */
+            dailyLessonQuota: number | null;
+            usedToday: number;
+            /**
+             * Format: date-time
+             * @description Next quota reset in QUOTA_TIME_ZONE
+             */
+            resetsAt: string;
+            libraryAccess: boolean;
+            libraryEnabled: boolean;
+            maxYoutubeMin: number;
+            maxAudioMb: number;
+            maxAudioMin: number;
         };
         Lesson: {
             video?: components["schemas"]["Video"];
@@ -1908,6 +3483,18 @@ export interface components {
             content: {
                 "application/problem+json": components["schemas"]["Problem"] & {
                     currentStatus: components["schemas"]["UserStatus"] | null;
+                };
+            };
+        };
+        /** @description The library already has this video or audio content (code already_in_library), with the id of the existing library lesson */
+        AlreadyInLibrary: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"] & {
+                    /** Format: uuid */
+                    videoId?: string;
                 };
             };
         };

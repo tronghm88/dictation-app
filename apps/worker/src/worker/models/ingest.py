@@ -8,7 +8,7 @@ from __future__ import annotations
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, RootModel
+from pydantic import AnyUrl, AwareDatetime, BaseModel, ConfigDict, Field, RootModel
 
 
 class IngestSchema(RootModel[Any]):
@@ -70,14 +70,215 @@ class JobsNextRequest(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
-    types: Annotated[list[Literal["transcribe"]], Field(min_length=1)]
+    types: Annotated[
+        list[Literal["transcribe", "transcribe_audio", "estimate_level"]],
+        Field(min_length=1),
+    ]
 
 
 class JobEnvelope(BaseModel):
     jobId: UUID
-    type: Literal["transcribe"]
+    type: Literal["transcribe", "transcribe_audio", "estimate_level"]
     attempt: Annotated[int, Field(ge=1)]
     payload: dict[str, Any]
+
+
+class JobFail(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    error: Annotated[str, Field(max_length=2000, min_length=1)]
+    retryable: bool
+    code: Annotated[
+        Literal[
+            "too_long",
+            "not_audio",
+            "no_speech",
+            "not_english",
+            "download_failed",
+            "other",
+        ]
+        | None,
+        Field(description="too_long, not_audio, no_speech, not_english: final, no retry (004 R6)"),
+    ] = None
+
+
+class Sha256(RootModel[str]):
+    root: Annotated[
+        str,
+        Field(
+            description="Lower-case hex SHA-256 of an original audio file",
+            pattern="^[0-9a-f]{64}$",
+        ),
+    ]
+
+
+class Cefr(RootModel[Literal["A1", "A2", "B1", "B2", "C1", "C2"]]):
+    root: Literal["A1", "A2", "B1", "B2", "C1", "C2"]
+
+
+class AudioKey(RootModel[str]):
+    root: Annotated[
+        str,
+        Field(
+            description="Opaque object key of a playback file (spec 004 research R10)",
+            pattern="^audio/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.m4a$",
+        ),
+    ]
+
+
+class LevelMetrics(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    wpm: Annotated[float, Field(ge=0.0)]
+    meanWords: Annotated[float, Field(ge=0.0)]
+    unclearShare: Annotated[float, Field(ge=0.0, le=1.0)]
+    words: Annotated[int, Field(ge=0)]
+
+
+class Reason(RootModel[str]):
+    root: Annotated[str, Field(max_length=200, min_length=1)]
+
+
+class HardWord(RootModel[str]):
+    root: Annotated[str, Field(max_length=100, min_length=1)]
+
+
+class LevelEstimate(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    level: Cefr
+    confidence: Literal["low", "medium", "high"]
+    reasons: Annotated[list[Reason], Field(max_length=3, min_length=1)]
+    hardWords: Annotated[list[HardWord], Field(max_length=10)]
+    metrics: LevelMetrics
+    promptVersion: Annotated[str, Field(max_length=50, min_length=1)]
+    model: Annotated[str, Field(max_length=200, min_length=1)]
+
+
+class JobLimits(BaseModel):
+    maxDurationS: Annotated[float, Field(gt=0.0)]
+
+
+class LevelEstimateSettings(BaseModel):
+    enabled: bool
+    runs: Annotated[int, Field(ge=1, le=5)]
+    maxWords: Annotated[int, Field(ge=500)]
+
+
+class TranscribePayload(BaseModel):
+    youtubeId: Annotated[str, Field(pattern="^[A-Za-z0-9_-]{11}$")]
+    config: Annotated[
+        dict[str, Any],
+        Field(description="Server `segmentation` and `asr`; they win over the worker config"),
+    ]
+    limits: JobLimits
+    levelEstimate: LevelEstimateSettings
+
+
+class TranscribeAudioPayload(BaseModel):
+    audioUrl: AnyUrl
+    sha256: Sha256
+    title: Annotated[str, Field(max_length=200, min_length=1)]
+    config: Annotated[
+        dict[str, Any],
+        Field(description="Server `segmentation` and `asr`; they win over the worker config"),
+    ]
+    limits: JobLimits
+    levelEstimate: LevelEstimateSettings
+
+
+class JobStageRequest(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    stage: Literal[
+        "checking",
+        "downloading",
+        "transcribing",
+        "aligning",
+        "splitting",
+        "translating",
+        "vocabulary",
+        "estimating_level",
+        "uploading_audio",
+    ]
+
+
+class JobAudioUploadUrlResponse(BaseModel):
+    url: AnyUrl
+    key: AudioKey
+    expiresIn: Annotated[int, Field(ge=1)]
+
+
+class EstimateLevelResult(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    levelEstimate: LevelEstimate
+
+
+class AudioLookupRequest(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    sha256: Annotated[list[Sha256], Field(max_length=1000, min_length=1)]
+
+
+class ImportedItem(BaseModel):
+    sha256: Sha256
+    videoId: UUID
+    title: str | None
+
+
+class Audio(BaseModel):
+    maxBytes: Annotated[int, Field(ge=1)]
+
+
+class Config(BaseModel):
+    segmentation: dict[str, Any]
+    asr: dict[str, Any]
+    audio: Audio
+
+
+class AudioLookupResponse(BaseModel):
+    imported: Annotated[
+        list[ImportedItem],
+        Field(description="Fingerprints that already have a library lesson"),
+    ]
+    config: Annotated[
+        Config,
+        Field(description="Same server defaults as the `transcribe` job payload, plus `audio`"),
+    ]
+    limits: JobLimits
+
+
+class AudioUploadUrlRequest(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    sha256: Sha256
+    sizeBytes: Annotated[int, Field(ge=1)]
+    contentType: Literal["audio/mp4"]
+
+
+class Headers(BaseModel):
+    Content_Type: Annotated[Literal["audio/mp4"], Field(alias="Content-Type")]
+
+
+class AudioUploadUrlResponse(BaseModel):
+    url: AnyUrl
+    method: Literal["PUT"]
+    headers: Headers
+    key: AudioKey
+    expiresAt: AwareDatetime
+
+
+class EstimateLevelSettings(BaseModel):
+    runs: Annotated[int, Field(ge=1, le=5)]
+    maxWords: Annotated[int, Field(ge=500)]
 
 
 class TranscribeResult(BaseModel):
@@ -90,11 +291,26 @@ class TranscribeResult(BaseModel):
     words: Annotated[list[Word], Field(max_length=50000)]
     segments: Annotated[list[Segment], Field(max_length=5000, min_length=1)]
     vocabItems: Annotated[list[VocabItem], Field(max_length=20000)]
+    levelEstimate: LevelEstimate | None = None
+    audioKey: Annotated[
+        AudioKey | None,
+        Field(
+            description="transcribe_audio jobs only: key from audio-upload-url of the uploaded playback file"
+        ),
+    ] = None
 
 
-class JobFail(BaseModel):
+class EstimateLevelPayload(BaseModel):
+    sentences: list[str]
+    metrics: LevelMetrics
+    levelEstimate: EstimateLevelSettings
+
+
+class AudioLessonIn(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
-    error: Annotated[str, Field(max_length=2000, min_length=1)]
-    retryable: bool
+    title: Annotated[str, Field(max_length=200, min_length=1)]
+    sourceName: Annotated[str, Field(max_length=255, min_length=1)]
+    audioKey: AudioKey
+    result: TranscribeResult
