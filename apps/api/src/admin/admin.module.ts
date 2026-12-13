@@ -1,12 +1,17 @@
 import { Module } from '@nestjs/common';
+import { AudioModule } from '../audio/audio.module';
 import { AuditModule } from '../audit/audit.module';
 import { AuthModule } from '../auth/auth.module';
 import { AdminAuthController } from './admin-auth.controller';
 import { AdminAuthService } from './admin-auth.service';
-import { AdminLibraryController } from './admin-library.controller';
+import { AdminCategoriesController } from './admin-categories.controller';
+import { AdminCategoriesService } from './admin-categories.service';
+import { AdminLibraryController, AdminTagsController } from './admin-library.controller';
 import { AdminLibraryService } from './admin-library.service';
 import { AdminSessionGuard } from './admin-session.guard';
 import { AdminSessionsReaper } from './admin-sessions-reaper';
+import { AdminSuggestionsController } from './admin-suggestions.controller';
+import { AdminSuggestionsService } from './admin-suggestions.service';
 import { AdminUsersController } from './admin-users.controller';
 import { AdminUsersService } from './admin-users.service';
 
@@ -15,8 +20,25 @@ import { AdminUsersService } from './admin-users.service';
  * LoginRateLimiter; AuthModule never imports this module.
  */
 @Module({
-  imports: [AuditModule, AuthModule],
-  controllers: [AdminAuthController, AdminUsersController, AdminLibraryController],
-  providers: [AdminAuthService, AdminSessionGuard, AdminUsersService, AdminSessionsReaper, AdminLibraryService],
+  imports: [AuditModule, AuthModule, AudioModule],
+  controllers: [
+    AdminAuthController,
+    AdminUsersController,
+    AdminLibraryController,
+    // spec 004 US4, US6
+    AdminTagsController,
+    AdminCategoriesController,
+    AdminSuggestionsController,
+  ],
+  providers: [
+    AdminAuthService,
+    AdminSessionGuard,
+    AdminUsersService,
+    AdminSessionsReaper,
+    AdminLibraryService,
+    // spec 004 US4, US6
+    AdminCategoriesService,
+    AdminSuggestionsService,
+  ],
 })
 export class AdminModule {}
