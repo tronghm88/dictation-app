@@ -11,7 +11,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
+from worker.pipeline.errors import PipelineError
+
 LANGUAGE = "en"  # product scope is English only
+LANGUAGE_PROBE_S = 30  # Whisper detects the language from one 30 s window
 
 
 @dataclass(frozen=True)
@@ -34,6 +37,35 @@ class MlxWhisperTranscriber:
 
         output = mlx_whisper.transcribe(str(audio_path), path_or_hf_repo=self.model, language=LANGUAGE)
         return to_asr_segments(output.get("segments") or [])
+
+    def detect_language(self, audio_path: Path) -> str:
+        """Language code of the first 30 s of audio, detected by the ASR model with no forced
+        language (spec 002 R11). Empty string when the model gives none."""
+        import mlx_whisper
+        from mlx_whisper.audio import SAMPLE_RATE, load_audio
+
+        clip = load_audio(str(audio_path))[: LANGUAGE_PROBE_S * SAMPLE_RATE]
+        output = mlx_whisper.transcribe(
+            clip,
+            path_or_hf_repo=self.model,
+            language=None,
+            condition_on_previous_text=False,
+        )
+        language = output.get("language")
+        return str(language).strip().lower() if language else ""
+
+
+class LanguageDetector(Protocol):
+    def detect_language(self, audio_path: Path) -> str: ...
+
+
+def check_english(detector: LanguageDetector, audio_path: Path, enabled: bool = True) -> None:
+    """Refuse audio that is not English (spec 002 R11). Skipped when `enabled` is False
+    (`audioLanguageCheck` in config.json)."""
+    if not enabled:
+        return
+    if detector.detect_language(audio_path) != LANGUAGE:
+        raise PipelineError("not English", retryable=False, code="not_english")
 
 
 def to_asr_segments(raw_segments: list[dict[str, Any]]) -> list[AsrSegment]:

@@ -105,6 +105,29 @@ def test_missing_tool_and_timeout_are_retryable(tmp_path):
         assert err.value.retryable is True
 
 
+def test_too_long_video_fails_from_metadata_without_download(tmp_path):
+    """004 T038: the length is read from metadata first; over the limit → final `too_long`."""
+    tools = FakeTools(metadata={"title": "A long talk", "duration": 45 * 60})
+    with pytest.raises(PipelineError) as err:
+        YtDlpDownloader(runner=tools).download(VIDEO, tmp_path, max_duration_s=30 * 60)
+    assert err.value.retryable is False
+    assert err.value.code == "too_long"
+    assert "45 min" in str(err.value) and "max 30 min" in str(err.value)
+    assert len(tools.calls) == 1 and "--skip-download" in tools.calls[0]  # metadata only
+
+
+@pytest.mark.parametrize("duration", [30 * 60, None])
+def test_video_within_the_limit_or_of_unknown_length_is_downloaded(tmp_path, duration):
+    tools = FakeTools(metadata={"title": "A talk", "duration": duration})
+    stages: list[str] = []
+    audio = YtDlpDownloader(runner=tools).download(
+        VIDEO, tmp_path, max_duration_s=30 * 60, on_stage=stages.append
+    )
+    assert audio.path.exists()
+    assert len(tools.calls) == 3
+    assert stages == ["checking", "downloading"]
+
+
 def test_ffmpeg_failure_is_retryable(tmp_path):
     tools = FakeTools(fail={"ffmpeg": (1, "Invalid data found when processing input")})
     with pytest.raises(PipelineError) as err:

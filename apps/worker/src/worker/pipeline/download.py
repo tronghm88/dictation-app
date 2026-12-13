@@ -4,6 +4,8 @@ Steps:
 1. `yt-dlp --dump-single-json --skip-download` reads metadata (title, duration, availability,
    `playable_in_embed`). Private or non-embeddable videos fail with `retryable=False`, before
    any audio is downloaded (the app can only play videos through the YouTube IFrame player).
+   A video longer than the job's `limits.maxDurationS` fails with code `too_long` here too
+   (spec 004 R9).
 2. `yt-dlp -f bestaudio -x --audio-format wav` downloads the audio into the job folder.
 3. `ffmpeg` converts it to mono 16 kHz.
 
@@ -51,7 +53,30 @@ class DownloadedAudio:
 
 
 class Downloader(Protocol):
-    def download(self, youtube_id: str, dest_dir: Path) -> DownloadedAudio: ...
+    def download(
+        self,
+        youtube_id: str,
+        dest_dir: Path,
+        *,
+        max_duration_s: float | None = None,
+        on_stage: Callable[[str], None] | None = None,
+    ) -> DownloadedAudio: ...
+
+
+def check_length(duration_s: float | None, max_duration_s: float | None) -> None:
+    """Final `too_long` failure when the length is known and over the limit (spec 004 R9).
+    An unknown length is let through."""
+    if max_duration_s is None or duration_s is None or duration_s <= max_duration_s:
+        return
+    raise PipelineError(
+        f"too long ({_minutes(duration_s)} min, max {_minutes(max_duration_s)} min)",
+        retryable=False,
+        code="too_long",
+    )
+
+
+def _minutes(seconds: float) -> str:
+    return f"{seconds / 60:.0f}" if seconds >= 60 else f"{seconds / 60:.1f}"
 
 
 CommandRunner = Callable[[Sequence[str], float], subprocess.CompletedProcess[str]]
@@ -80,10 +105,24 @@ class YtDlpDownloader:
         self.timeout_s = timeout_s
         self._run = runner
 
-    def download(self, youtube_id: str, dest_dir: Path) -> DownloadedAudio:
+    def download(
+        self,
+        youtube_id: str,
+        dest_dir: Path,
+        *,
+        max_duration_s: float | None = None,
+        on_stage: Callable[[str], None] | None = None,
+    ) -> DownloadedAudio:
+        """Metadata first (no audio): availability and length. Over `max_duration_s` → final
+        `too_long` before any download. `on_stage` gets `checking`, then `downloading`."""
         url = f"https://www.youtube.com/watch?v={validate_youtube_id(youtube_id)}"
+        if on_stage:
+            on_stage("checking")
         title, duration = self._check_metadata(url)
+        check_length(duration, max_duration_s)
 
+        if on_stage:
+            on_stage("downloading")
         self._call(
             [
                 self.yt_dlp,

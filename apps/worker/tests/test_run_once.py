@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from worker.api_client import ApiUnavailable, Conflict, ValidationRejected
+from worker.api_client import ApiUnavailable, Conflict, DailyCapReached, ValidationRejected
 from worker.config import WorkerConfig
 from worker.models.ingest import JobEnvelope, TranscribeResult
 from worker.pipeline.align import AlignedSegment, RawWord
@@ -27,18 +27,33 @@ TODAY = date(2026, 12, 8)
 
 
 class FakeClient:
-    def __init__(self, jobs: list[dict] | None = None, result_error: Exception | None = None) -> None:
+    def __init__(
+        self,
+        jobs: list[dict] | None = None,
+        result_error: Exception | None = None,
+        *,
+        cap_after: int | None = None,
+        stage_error: Exception | None = None,
+    ) -> None:
         self.jobs = list(jobs or [])
         self.result_error = result_error
+        self.cap_after = cap_after  # raise DailyCapReached after this many jobs were handed out
+        self.stage_error = stage_error
         self.next_calls = 0
+        self.handed_out = 0
         self.results: list[tuple[str, TranscribeResult]] = []
         self.fails: list[tuple[str, str, bool]] = []
+        self.fail_codes: list[str | None] = []
+        self.stages: list[tuple[str, str]] = []
 
     def next_job(self, types):
-        assert list(types) == ["transcribe"]
+        assert list(types) == ["transcribe", "transcribe_audio"]
         self.next_calls += 1
+        if self.cap_after is not None and self.handed_out >= self.cap_after:
+            raise DailyCapReached("cap", 204)
         if not self.jobs:
             return None
+        self.handed_out += 1
         return JobEnvelope.model_validate(self.jobs.pop(0))
 
     def post_result(self, job_id, result):
@@ -46,8 +61,14 @@ class FakeClient:
             raise self.result_error
         self.results.append((job_id, result))
 
-    def post_fail(self, job_id, error, retryable):
+    def post_fail(self, job_id, error, retryable, code=None):
         self.fails.append((job_id, error, retryable))
+        self.fail_codes.append(code)
+
+    def post_stage(self, job_id, stage):
+        self.stages.append((job_id, stage))
+        if self.stage_error:
+            raise self.stage_error
 
 
 class Tracker:
@@ -63,8 +84,15 @@ class FakeDownloader:
     def __init__(self, tracker: Tracker, error: Exception | None = None) -> None:
         self.tracker = tracker
         self.error = error
+        self.max_durations: list[float | None] = []
 
-    def download(self, youtube_id: str, dest_dir: Path) -> DownloadedAudio:
+    def download(
+        self, youtube_id: str, dest_dir: Path, *, max_duration_s=None, on_stage=None
+    ) -> DownloadedAudio:
+        self.max_durations.append(max_duration_s)
+        if on_stage:
+            on_stage("checking")
+            on_stage("downloading")
         self.tracker.active += 1
         self.tracker.max_active = max(self.tracker.max_active, self.tracker.active)
         path = dest_dir / "audio.wav"
@@ -545,3 +573,91 @@ def test_longer_sentence_limits_by_default():
 def test_no_cut_after_words_from_config_are_lower_cased():
     seg = WorkerConfig.model_validate({"segmentation": {"noCutAfter": ["The", "OF"]}}).segmentation
     assert seg.to_config().no_cut_after == frozenset({"the", "of"})
+
+
+# ---- 004 US2: length limit, api cap, stages, default limit (T038) ------------------------
+
+
+def limited_job(max_duration_s: float) -> dict:
+    data = job()
+    data["payload"]["limits"] = {"maxDurationS": max_duration_s}
+    return data
+
+
+def test_job_limit_reaches_the_downloader(tmp_path):
+    h = Harness(tmp_path, jobs=[limited_job(1800)])
+    h.runner().run_once()
+    assert h.steps.downloader.max_durations == [1800]
+    assert len(h.client.results) == 1
+
+
+def test_too_long_youtube_video_fails_with_code_too_long_before_download(tmp_path):
+    import subprocess
+
+    from worker.pipeline.download import YtDlpDownloader
+
+    calls: list[list[str]] = []
+
+    def tools(args, timeout):
+        calls.append(list(args))
+        assert "--skip-download" in args, "only the metadata call is allowed"
+        return subprocess.CompletedProcess(list(args), 0, json.dumps({"title": "Long", "duration": 2700}), "")
+
+    h = Harness(tmp_path, jobs=[limited_job(1800)])
+    h.steps.downloader = YtDlpDownloader(runner=tools)
+    h.runner().run_once()
+    assert len(calls) == 1
+    assert h.client.results == []
+    assert h.client.fails[0][2] is False
+    assert h.client.fail_codes == ["too_long"]
+    assert h.audio_left() == []
+
+
+def test_no_speech_fails_with_code_no_speech(tmp_path):
+    h = Harness(tmp_path, words=[])
+    h.runner().run_once()
+    assert h.client.fail_codes == ["no_speech"]
+
+
+def test_other_failures_send_no_code(tmp_path):
+    h = Harness(tmp_path, download_error=PipelineError("network down", retryable=True))
+    h.runner().run_once()
+    assert h.client.fail_codes == [None]
+
+
+def test_204_with_the_cap_header_ends_the_run(tmp_path):
+    h = Harness(tmp_path, jobs=[job(), job(), job()], limit=5)
+    h.client.cap_after = 1
+    summary = h.runner().run_once()
+    assert summary.processed == 1 and summary.cap_reached is True
+    assert h.client.next_calls == 2  # no more claims after the cap answer
+    assert len(h.client.jobs) == 2
+
+
+def test_stage_calls_are_made_in_order(tmp_path):
+    h = Harness(tmp_path)
+    h.runner().run_once()
+    job_ids = {job_id for job_id, _ in h.client.stages}
+    assert len(job_ids) == 1
+    assert [stage for _, stage in h.client.stages] == [
+        "checking",
+        "downloading",
+        "transcribing",
+        "aligning",
+        "splitting",
+        "translating",
+        "vocabulary",
+    ]
+
+
+@pytest.mark.parametrize("error", [ApiUnavailable("down"), Conflict("not held", 409), RuntimeError("boom")])
+def test_a_failing_stage_call_does_not_fail_the_job(tmp_path, error):
+    h = Harness(tmp_path)
+    h.client.stage_error = error
+    h.runner().run_once()
+    assert len(h.client.results) == 1 and h.client.fails == []
+    assert len(h.client.stages) == 7
+
+
+def test_daily_video_limit_default_is_50():
+    assert WorkerConfig().dailyVideoLimit == 50
