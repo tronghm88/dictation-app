@@ -148,9 +148,9 @@ lesson route. Requires 002 Phase 2 (audio columns, `AudioStore`, fake store).
 
 **Independent Test**: access on → learner sees the library; off → library lessons gone, own lessons stay; on again → progress back (spec US3).
 
-- [ ] T048 [P] [US3] Integration test for `PUT /api/admin/users/{id}/library-access`: on/off with audit; takes effect on the learner's next request; off keeps `lesson_progress` and attempts, on shows them again; library account id → 404; a new sign-up has no access. File: `apps/api/test/integration/admin-users.spec.ts`
+- [X] T048 [P] [US3] Integration test for `PUT /api/admin/users/{id}/library-access`: on/off with audit; takes effect on the learner's next request; off keeps `lesson_progress` and attempts, on shows them again; library account id → 404; a new sign-up has no access. File: `apps/api/test/integration/admin-users.spec.ts`
 - [X] T049 [P] [US3] Component test for the access toggle on the users page. File: `apps/web/src/admin/UsersPage.test.tsx`
-- [ ] T050 [US3] Implement the endpoint and DTO field. Files: `apps/api/src/admin/admin-users.service.ts`, `apps/api/src/admin/admin-users.controller.ts` (makes T048 pass)
+- [X] T050 [US3] Implement the endpoint and DTO field. Files: `apps/api/src/admin/admin-users.service.ts`, `apps/api/src/admin/admin-users.controller.ts` (makes T048 pass)
 - [X] T051 [US3] Web toggle with confirmation. File: `apps/web/src/admin/UsersPage.tsx` (makes T049 pass)
 
 ---
