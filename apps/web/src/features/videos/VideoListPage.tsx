@@ -62,7 +62,8 @@ export function progressText(video: Video): string | null {
     if (p.capReached) {
       return 'Đang chờ: hôm nay đã đạt giới hạn xử lý. Bài của bạn sẽ bắt đầu vào ngày mai.';
     }
-    return p.queuePosition === null ? null : `Đang chờ: còn ${p.queuePosition} bài trước bài của bạn.`;
+    // queuePosition is 1-based (1 = next to start); the text counts the lessons before it.
+    return p.queuePosition === null ? null : `Đang chờ: còn ${p.queuePosition - 1} bài trước bài của bạn.`;
   }
   return `Đang xử lý: ${STAGE_LABELS[p.stage]}`;
 }

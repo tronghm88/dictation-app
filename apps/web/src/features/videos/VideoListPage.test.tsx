@@ -406,7 +406,7 @@ describe('VideoListPage progress and cancel (spec 004 US2, T039)', () => {
     });
     renderApp('/videos', fetch);
     await screen.findByText('Waiting talk');
-    expect(itemFor('Waiting talk')).toHaveTextContent('Đang chờ: còn 4 bài trước bài của bạn.');
+    expect(itemFor('Waiting talk')).toHaveTextContent('Đang chờ: còn 3 bài trước bài của bạn.');
     expect(itemFor('Capped talk')).toHaveTextContent(
       'Đang chờ: hôm nay đã đạt giới hạn xử lý. Bài của bạn sẽ bắt đầu vào ngày mai.',
     );

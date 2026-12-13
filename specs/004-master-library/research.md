@@ -154,8 +154,9 @@ changed here directly where 004 needs it (R14).
     `vocabulary`, `estimating_level`, `uploading_audio`); the worker calls it at each step
     (best effort: a failed call never fails the job).
   - `GET /videos` returns per not-ready lesson `{ stage, queuePosition, capReached }`.
-    `queuePosition` = number of `queued` jobs of active accounts (incl. library) ordered before
-    this job by `(created_at, id)` — the same order the shared worker claims (spec 003 R8).
+    `queuePosition` = 1 + the number of `queued` jobs of active accounts (incl. library) ordered
+    before this job by `(created_at, id)` (1 = next to start; the UI shows `queuePosition − 1`
+    lessons before yours) — the same order the shared worker claims (spec 003 R8).
     `capReached` = today's `claimed >= cap`.
   - The web lesson list refetches every 10 s while any lesson is not ready (TanStack Query
     `refetchInterval`), and stops when all are ready or failed.
