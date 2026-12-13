@@ -36,6 +36,12 @@ const adminRoute: RouteObject = {
               path: 'library/:id',
               lazy: async () => ({ Component: (await admin()).LibraryLessonPage }),
             },
+            { path: 'categories', lazy: async () => ({ Component: (await admin()).CategoriesPage }) },
+            { path: 'suggestions', lazy: async () => ({ Component: (await admin()).SuggestionsPage }) },
+            {
+              path: 'suggestions/:id',
+              lazy: async () => ({ Component: (await admin()).SuggestionPage }),
+            },
           ],
         },
       ],

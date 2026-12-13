@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link } from 'react-router';
+import { Link, useLocation } from 'react-router';
 import { isApiError, problemCode, problemMember } from '../api';
 import { useAdminAuth } from './AdminAuthContext';
 import type { AdminLibraryItem, AdminLibraryPage } from './adminClient';
 import { LIBRARY_STATUS_LABEL, SOURCE_LABEL, formatLength, libraryTitle } from './libraryFormat';
+import { CATEGORY_NONE, LEVEL_NOT_SET } from './MetaFields';
 import styles from './admin.module.css';
 
 export const libraryQueryKey = ['admin', 'library'] as const;
@@ -111,6 +112,8 @@ function AddLibraryLinkForm() {
 /** Library lessons for the admin (spec 004 US1, FR-008): title, type, length, status, learners. */
 export function LibraryPage() {
   const { client } = useAdminAuth();
+  const location = useLocation();
+  const notice = (location.state as { notice?: string } | null)?.notice;
   const [page, setPage] = useState(1);
   const library = useQuery({
     queryKey: [...libraryQueryKey, page],
@@ -123,6 +126,11 @@ export function LibraryPage() {
   return (
     <>
       <h1>Thư viện bài học</h1>
+      {notice && (
+        <p role="status" className="alert-success">
+          {notice}
+        </p>
+      )}
       <AddLibraryLinkForm />
       <h2>Bài trong thư viện</h2>
       {library.isError && !data && (
@@ -144,6 +152,8 @@ export function LibraryPage() {
               <th scope="col">Loại</th>
               <th scope="col">Độ dài</th>
               <th scope="col">Trạng thái</th>
+              <th scope="col">Chủ đề</th>
+              <th scope="col">Trình độ</th>
               <th scope="col">Người học đã bắt đầu</th>
               <th scope="col">Ngày thêm</th>
             </tr>
@@ -158,6 +168,13 @@ export function LibraryPage() {
                 <td>{formatLength(item.durationS)}</td>
                 <td>
                   <span className={styles.badge}>{LIBRARY_STATUS_LABEL[item.status]}</span>
+                </td>
+                <td>{item.category?.name ?? CATEGORY_NONE}</td>
+                <td>
+                  {item.cefrLevel ?? LEVEL_NOT_SET}
+                  {!item.cefrLevel && item.levelEstimate && (
+                    <span className="hint"> (gợi ý {item.levelEstimate.level})</span>
+                  )}
                 </td>
                 <td>{item.learnersStarted}</td>
                 <td>{dateFmt.format(new Date(item.createdAt))}</td>

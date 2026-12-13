@@ -5,7 +5,7 @@ import { problemCode } from '../../api';
 import type { JobStage, MyLimits, Video } from '../../api';
 import { useApi } from '../../app/auth/AuthContext';
 import { AddVideoForm } from './AddVideoPage';
-import { CATEGORY_NONE, LEVEL_NOT_SET, LibraryFilters, NO_LIBRARY_FILTER } from './LibraryFilters';
+import { CATEGORY_NONE, LEVEL_NOT_SET, LibraryFilters, NO_LIBRARY_FILTER, isFilterEmpty } from './LibraryFilters';
 import type { LibraryFilterValue } from './LibraryFilters';
 import { SUGGESTION_LABELS, limitsQueryKey, videoListQueryKey, videosQueryKey } from './videosQuery';
 import type { ListNotice, OriginFilter } from './videosQuery';
@@ -220,12 +220,15 @@ function VideoList() {
   const limits = useQuery({ queryKey: limitsQueryKey, queryFn: () => api.getLimits() });
   // The library filters apply to library lessons only (FR-035); they are not used on "Mine".
   const activeFilters = origin === 'mine' ? NO_LIBRARY_FILTER : filters;
+  // The api filters library lessons only and keeps every own lesson, so a set filter asks for
+  // library lessons only; otherwise the filtered list would still show all own lessons.
+  const queryOrigin: OriginFilter = isFilterEmpty(activeFilters) ? origin : 'library';
   const videos = useQuery({
-    queryKey: videoListQueryKey(origin, activeFilters),
+    queryKey: videoListQueryKey(queryOrigin, activeFilters),
     queryFn: () =>
       api.get('/videos', {
         query: {
-          origin: origin === 'all' ? undefined : origin,
+          origin: queryOrigin === 'all' ? undefined : queryOrigin,
           categoryId: activeFilters.categoryId ?? undefined,
           level: activeFilters.level ?? undefined,
           tag: activeFilters.tags.length > 0 ? activeFilters.tags : undefined,

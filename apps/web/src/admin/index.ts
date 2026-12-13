@@ -6,3 +6,6 @@ export { RequireAdmin } from './RequireAdmin';
 export { UsersPage } from './UsersPage';
 export { LibraryPage } from './LibraryPage';
 export { LibraryLessonPage } from './LibraryLessonPage';
+export { CategoriesPage } from './CategoriesPage';
+export { SuggestionsPage } from './SuggestionsPage';
+export { SuggestionPage } from './SuggestionPage';
