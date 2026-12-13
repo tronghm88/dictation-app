@@ -8,9 +8,14 @@ import { useMeta } from '../../app/meta';
 import settingsStyles from '../settings/settings.module.css';
 import styles from './signup.module.css';
 
-/** Data-handling note (spec 003 FR-013, contracts/ui-text.md). Version: SIGNUP_DATA_NOTE_VERSION. */
+/**
+ * Data-handling note (spec 003 FR-013, contracts/ui-text.md). Version: SIGNUP_DATA_NOTE_VERSION
+ * (`2026-12-2` with the uploaded-audio sentence of spec 002 FR-028, spec 004 ui-text.md).
+ */
 export const DATA_NOTE =
   'Video bạn thêm và bản ghi lời (transcript) tạo từ video đó được xử lý trên một máy do chủ ứng dụng vận hành. ' +
+  'File audio bạn tải lên được lưu ở một nhà cung cấp lưu trữ bên thứ ba và được xử lý trên máy tính của chủ ứng dụng; ' +
+  'chúng không được gửi tới dịch vụ AI nào. ' +
   'Dữ liệu học tập của bạn chỉ tài khoản của bạn xem được. ' +
   'Báo cáo AI dùng số liệu thống kê đã ẩn danh, được gửi tới một nhà cung cấp AI trên cloud.';
 
