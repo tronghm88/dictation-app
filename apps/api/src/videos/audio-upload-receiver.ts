@@ -154,6 +154,9 @@ export async function receiveAudioUpload(
         upload.catch((err: Error) => fail(err));
       });
       inspector = current;
+      // Errors are collected in `failure`; a late destroy (store error after the part ended)
+      // must not become an unhandled 'error' event.
+      current.on('error', () => undefined);
       stream.on('limit', () => {
         tooLarge = true;
         fail(new UploadRefused(413, 'file_too_large', 'The file is larger than the upload limit.'));

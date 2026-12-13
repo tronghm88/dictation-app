@@ -195,8 +195,9 @@ export class IngestService {
     }
     // transcribe_audio (spec 002 US5): the playback file must be in the store before the lesson is stored
     let playback: PlaybackFile | undefined;
-    if (!invalid && (await this.isAudioJob(jobId))) {
-      const checked = await this.checkPlayback(data!);
+    const audioVideoId = invalid ? null : await this.audioJobVideoId(jobId);
+    if (audioVideoId) {
+      const checked = await this.checkPlayback(data!, audioVideoId);
       if (checked instanceof ProblemException) invalid = checked;
       else playback = checked;
     }
@@ -244,23 +245,25 @@ export class IngestService {
     if (ended && ended.type === 'transcribe_audio' && ended.status === 'failed') await this.deleteOriginal(ended);
   }
 
-  private async isAudioJob(jobId: string): Promise<boolean> {
-    if (!UUID.test(jobId)) return false;
-    const job = await this.prisma.job.findUnique({ where: { id: jobId }, select: { type: true } });
-    return job?.type === 'transcribe_audio';
+  /** The lesson id of a `transcribe_audio` job, else null (the device check follows in `lockJob`). */
+  private async audioJobVideoId(jobId: string): Promise<string | null> {
+    if (!UUID.test(jobId)) return null;
+    const job = await this.prisma.job.findUnique({ where: { id: jobId }, select: { type: true, refId: true } });
+    return job?.type === 'transcribe_audio' ? job.refId : null;
   }
 
   /**
    * The playback file of a `transcribe_audio` result (spec 004 research R10): `audioKey` is
-   * required, the object must exist as `audio/mp4`, be used by no lesson yet and be at most
+   * required, the object must exist as `audio/mp4`, be used by no other lesson and be at most
    * `audio.maxBytes` (a too large object is deleted). A refusal is returned as a 422 problem and
    * counts as a failed attempt; a store that cannot be reached → 502 and nothing changes.
    */
-  private async checkPlayback(r: TranscribeResultIn): Promise<PlaybackFile | ProblemException> {
+  private async checkPlayback(r: TranscribeResultIn, videoId: string): Promise<PlaybackFile | ProblemException> {
     const key = r.audioKey;
     if (!key) return resultProblem([{ path: '/audioKey', message: 'required for transcribe_audio jobs' }]);
     const object = await storeCall(() => this.store.head(key));
-    const keyInUse = (await this.prisma.video.count({ where: { audioKey: key } })) > 0;
+    // a repeated result of the same job finds its own lesson with this key: that is not "in use"
+    const keyInUse = (await this.prisma.video.count({ where: { audioKey: key, id: { not: videoId } } })) > 0;
     if (!object || keyInUse || object.contentType !== PLAYBACK_CONTENT_TYPE) {
       return new ProblemException(422, {
         code: 'audio_not_uploaded',
