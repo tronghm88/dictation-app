@@ -165,6 +165,33 @@ describe('transcribe_audio jobs (spec 002 US5)', () => {
     expect((await ingest(device.token, `/jobs/${jobId}/result`, sampleResult({ audioKey: playbackKey }))).status).toBe(204);
   });
 
+  it('result with a levelEstimate: the estimate is stored like a YouTube result; an invalid one is dropped', async () => {
+    const estimate = {
+      level: 'A1',
+      confidence: 'low',
+      reasons: ['Short sentences.'],
+      hardWords: ['world'],
+      metrics: { wpm: 120.5, meanWords: 2, unclearShare: 0.5, words: 4 },
+      promptVersion: 'level-v1',
+      model: 'local-test-model',
+    };
+    const first = await claimedWithPlayback();
+    const ok = await ingest(device.token, `/jobs/${first.jobId}/result`, sampleResult({ audioKey: first.playbackKey, levelEstimate: estimate }));
+    expect(ok.status).toBe(204);
+    const stored = await prisma.video.findUniqueOrThrow({ where: { id: first.videoId } });
+    expect(stored.status).toBe('ready');
+    expect(stored.levelEstimate).toMatchObject({ level: 'A1', hardWords: ['world'] });
+
+    await prisma.user.update({ where: { id: learner.userId }, data: { dailyLessonQuotaUnlimited: true } });
+    await prisma.video.update({ where: { id: first.videoId }, data: { audioSha256: 'f'.repeat(64) } });
+    const second = await claimedWithPlayback();
+    const bad = { ...estimate, hardWords: ['not in the text'] };
+    const res = await ingest(device.token, `/jobs/${second.jobId}/result`, sampleResult({ audioKey: second.playbackKey, levelEstimate: bad }));
+    expect(res.status).toBe(204);
+    const dropped = await prisma.video.findUniqueOrThrow({ where: { id: second.videoId } });
+    expect(dropped).toMatchObject({ status: 'ready', levelEstimate: null });
+  });
+
   it('result without audioKey, or with a key that was not uploaded → 422; the attempt counts, the original stays', async () => {
     const { videoId, uploadKey, jobId } = await claimedWithPlayback();
     const missing = await ingest(device.token, `/jobs/${jobId}/result`, sampleResult());
