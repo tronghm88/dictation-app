@@ -891,4 +891,17 @@ describe('LessonPage removed while open (spec 004 US5, T066)', () => {
     await user.click(screen.getByRole('button', { name: 'Nghe lại câu' }));
     expect(await screen.findByText('Bài học này đã bị gỡ.')).toBeInTheDocument();
   });
+
+  it('goes back to the list when an attempt call gets 404 video_not_found', async () => {
+    const user = userEvent.setup();
+    const fetch = backend({
+      'POST /attempts': [problem(404, 'Not found')],
+      'GET /videos': [json(200, [])],
+      'GET /me/limits': [problem(404, 'Not found')],
+    });
+    await openLesson(fetch);
+    await user.click(screen.getByRole('button', { name: 'Nghe lại câu' }));
+    expect(await screen.findByText('Bài học này đã bị gỡ.')).toBeInTheDocument();
+    expect(screen.queryByText(/Không lưu được tiến độ/)).not.toBeInTheDocument();
+  });
 });

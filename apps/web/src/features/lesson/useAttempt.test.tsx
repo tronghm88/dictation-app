@@ -62,6 +62,7 @@ function setup(
   const onStatusChange = vi.fn();
   const onLessonCompleted = vi.fn();
   const onScoreChange = vi.fn();
+  const onNotFound = vi.fn();
   const hook = renderHook(
     ({ seg }) => {
       const session = useLessonSession(api, 'vid-1');
@@ -77,11 +78,12 @@ function setup(
         onStatusChange,
         onLessonCompleted,
         onScoreChange,
+        onNotFound,
       });
     },
     { initialProps: { seg: opts.seg ?? segment } },
   );
-  return { fetch, hook, onStatusChange, onLessonCompleted, onScoreChange };
+  return { fetch, hook, onStatusChange, onLessonCompleted, onScoreChange, onNotFound };
 }
 
 beforeEach(() => {
@@ -184,6 +186,49 @@ describe('useAttempt — saving (R11, clarification Q3)', () => {
     await settle(SAVE_INTERVAL_MS);
     expect(hook.result.current.saveError).toMatch(/Không lưu được tiến độ/);
     expect(hook.result.current.replaysFull).toBe(1);
+  });
+});
+
+describe('useAttempt — lesson removed (404 video_not_found, spec 004 US5)', () => {
+  const gone = () => problem(404, 'Not found');
+
+  it('POST /attempts 404: leaves the lesson, no save error', async () => {
+    const { fetch, hook, onNotFound } = setup({ 'POST /attempts': [gone()] });
+    act(() => hook.result.current.registerPlay('full'));
+    await settle();
+    act(() => hook.result.current.registerPlay('full'));
+    await settle(SAVE_INTERVAL_MS * 3);
+    expect(onNotFound).toHaveBeenCalledTimes(1);
+    expect(hook.result.current.saveError).toBeNull();
+    expect(calls(fetch, 'POST', '/attempts')).toHaveLength(1);
+  });
+
+  it('PATCH /attempts 404: stops the 2 s retries and leaves the lesson', async () => {
+    const { fetch, hook, onNotFound } = setup({ 'PATCH /attempts/att-1': [gone()] });
+    act(() => hook.result.current.registerPlay('full'));
+    await settle();
+    act(() => hook.result.current.registerPlay('full'));
+    await settle(SAVE_INTERVAL_MS);
+    act(() => hook.result.current.registerPlay('full'));
+    await settle(SAVE_INTERVAL_MS * 5);
+    hook.unmount();
+    await settle();
+    expect(calls(fetch, 'PATCH', '/attempts/att-1')).toHaveLength(1);
+    expect(onNotFound).toHaveBeenCalledTimes(1);
+    expect(hook.result.current.saveError).toBeNull();
+  });
+
+  it('finish 404: leaves the lesson, no result error and no retry', async () => {
+    const { fetch, hook, onNotFound } = setup({ 'POST /attempts/att-1/finish': [gone()] });
+    act(() => hook.result.current.registerPlay('full'));
+    await settle();
+    act(() => hook.result.current.skip());
+    await settle();
+    expect(onNotFound).toHaveBeenCalledTimes(1);
+    expect(hook.result.current.saveError).toBeNull();
+    act(() => hook.result.current.retrySave());
+    await settle(SAVE_INTERVAL_MS);
+    expect(calls(fetch, 'POST', '/attempts/att-1/finish')).toHaveLength(1);
   });
 });
 

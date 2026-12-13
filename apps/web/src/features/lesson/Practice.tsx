@@ -70,6 +70,8 @@ interface PracticeProps {
   onSegmentUpdated(segment: Segment, vocab: VocabItem[]): void;
   /** False on library lessons: no "Sửa đáp án", a read-only hint instead (spec 004 FR-030a). */
   canCorrect?: boolean;
+  /** An attempt call got 404: the lesson was removed (spec 004 US5). */
+  onRemoved?(): void;
 }
 
 /** ui-text `library.readOnly`. */
@@ -144,6 +146,7 @@ export function Practice(props: PracticeProps) {
     onStatusChange: props.onStatusChange,
     onLessonCompleted: props.onLessonCompleted,
     onScoreChange: props.onScoreChange,
+    onNotFound: props.onRemoved,
   });
   const done = isDone(attempt.status);
   const isLast = index >= total - 1;
