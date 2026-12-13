@@ -5,6 +5,7 @@ import { isApiError } from '../../api';
 import type { Lesson, VocabItem } from '../../api';
 import { useApi } from '../../app/auth/AuthContext';
 import { usePlayer } from '../../player/usePlayer';
+import type { PlayerSource } from '../../player/usePlayer';
 import { DesktopOnly, useIsDictationCapable } from './DesktopOnly';
 import { expectedText, isDone, toLessonData } from './lessonModel';
 import type { LessonData, Segment, SegmentStatus } from './lessonModel';
@@ -96,6 +97,28 @@ function LessonLoader() {
 
 const RESTART_ERROR = 'Không bắt đầu lại được bài học. Hãy thử lại.';
 
+/** Shared placeholder image of audio lessons (spec 002 FR-021, FR-022). */
+export const AUDIO_PLACEHOLDER_SRC = '/audio-placeholder.svg';
+
+/** Player messages per lesson source (spec 002 T051). */
+const PLAYER_TEXT = {
+  youtube: {
+    loading: 'Đang tải video…',
+    error: 'Không phát được video này. Video có thể đã bị xoá, để riêng tư hoặc không cho phép nhúng.',
+    hidden: 'Video đang ẩn',
+  },
+  audio: {
+    loading: 'Đang tải audio…',
+    error: 'Không phát được audio của bài học này. Hãy tải lại trang hoặc thử lại sau.',
+    hidden: 'Ảnh bài học đang ẩn',
+  },
+} as const;
+
+function playerSourceOf(data: LessonData): PlayerSource | null {
+  if (data.source === 'audio') return { kind: 'audio', videoId: data.videoId };
+  return data.youtubeId ? { kind: 'youtube', youtubeId: data.youtubeId } : null;
+}
+
 function LessonView({ data, onRestart }: { data: LessonData; onRestart(): Promise<void> }) {
   const api = useApi();
   const queryClient = useQueryClient();
@@ -117,7 +140,10 @@ function LessonView({ data, onRestart }: { data: LessonData; onRestart(): Promis
   const [autoPlayIdx, setAutoPlayIdx] = useState<number | null>(null);
   const [arrival, setArrival] = useState<{ idx: number; note: string } | null>(null);
 
-  const { attachHost, ...player } = usePlayer(data.youtubeId, data.player);
+  const playerSource = useMemo(() => playerSourceOf(data), [data]);
+  const { attachHost, ...player } = usePlayer(playerSource, data.player);
+  const isAudio = data.source === 'audio';
+  const playerText = PLAYER_TEXT[data.source];
   const session = useLessonSession(api, videoId);
   const { saveCurrent, progressError } = useLessonProgress(api, videoId);
 
@@ -239,20 +265,26 @@ function LessonView({ data, onRestart }: { data: LessonData; onRestart(): Promis
         <div className={styles.practice}>
           <div className={styles.playerWrap}>
             <div className={styles.playerHost} ref={attachHost} />
-            {!isDone(status) && (
+            {isAudio && !videoHidden && (
+              <div className={styles.audioPlaceholder} data-testid="audio-placeholder">
+                <img src={AUDIO_PLACEHOLDER_SRC} alt="" className={styles.audioPlaceholderImage} />
+                <p className={styles.audioPlaceholderTitle}>{data.title}</p>
+              </div>
+            )}
+            {!isAudio && !isDone(status) && (
               <div className={styles.captionCover} data-testid="caption-cover" aria-hidden="true">
                 Phụ đề được che khi đang làm câu
               </div>
             )}
-            {videoHidden && <div className={styles.videoHidden}>Video đang ẩn</div>}
+            {videoHidden && <div className={styles.videoHidden}>{playerText.hidden}</div>}
             {player.status === 'loading' && (
               <p className={styles.playerMessage} role="status">
-                Đang tải video…
+                {playerText.loading}
               </p>
             )}
             {player.status === 'error' && (
               <p className={styles.playerMessage} role="alert">
-                Không phát được video này. Video có thể đã bị xoá, để riêng tư hoặc không cho phép nhúng.
+                {playerText.error}
               </p>
             )}
           </div>

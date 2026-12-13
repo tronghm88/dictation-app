@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180" width="320" height="180">
+  <!-- Shared placeholder of every audio lesson (spec 002 FR-021, FR-022): headphones over a waveform. -->
+  <rect width="320" height="180" fill="#1b2633"/>
+  <g fill="#2e3d4f">
+    <rect x="22" y="84" width="6" height="12" rx="3"/>
+    <rect x="34" y="76" width="6" height="28" rx="3"/>
+    <rect x="46" y="68" width="6" height="44" rx="3"/>
+    <rect x="58" y="78" width="6" height="24" rx="3"/>
+    <rect x="70" y="72" width="6" height="36" rx="3"/>
+    <rect x="82" y="82" width="6" height="16" rx="3"/>
+    <rect x="232" y="82" width="6" height="16" rx="3"/>
+    <rect x="244" y="72" width="6" height="36" rx="3"/>
+    <rect x="256" y="78" width="6" height="24" rx="3"/>
+    <rect x="268" y="68" width="6" height="44" rx="3"/>
+    <rect x="280" y="76" width="6" height="28" rx="3"/>
+    <rect x="292" y="84" width="6" height="12" rx="3"/>
+  </g>
+  <g fill="none" stroke="#8b9bb0" stroke-width="8" stroke-linecap="round">
+    <path d="M124 110 V96 a36 36 0 0 1 72 0 V110"/>
+  </g>
+  <g fill="#8b9bb0">
+    <rect x="112" y="100" width="22" height="38" rx="8"/>
+    <rect x="186" y="100" width="22" height="38" rx="8"/>
+  </g>
+</svg>
