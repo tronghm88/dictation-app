@@ -102,7 +102,7 @@ describe('loadConfig', () => {
 
   it('has the sign-up, shared-worker and admin settings, with both switches off (spec 003 R1)', () => {
     const c = loadConfig(base);
-    expect(c.signup).toEqual({ enabled: false, rateLimit: { max: 5, windowS: 900 }, dataNoteVersion: '2026-12-1' });
+    expect(c.signup).toEqual({ enabled: false, rateLimit: { max: 5, windowS: 900 }, dataNoteVersion: '2026-12-2' });
     expect(c.sharedWorker).toEqual({ enabled: false });
     expect(c.admin).toEqual({ idleTimeoutMin: 30, maxSessionH: 8 });
     expect(c.defaults.videos).toEqual({ maxWaitingPerUser: 3 });

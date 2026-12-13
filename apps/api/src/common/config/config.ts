@@ -186,7 +186,7 @@ export function loadConfig(env: Env = process.env): AppConfig {
     signup: {
       enabled: bool('SIGNUP_ENABLED', false),
       rateLimit: { max: int('SIGNUP_RATE_LIMIT_MAX', 5), windowS: int('SIGNUP_RATE_LIMIT_WINDOW_S', 900) },
-      dataNoteVersion: str('SIGNUP_DATA_NOTE_VERSION') ?? '2026-12-1',
+      dataNoteVersion: str('SIGNUP_DATA_NOTE_VERSION') ?? '2026-12-2',
     },
     sharedWorker: { enabled: bool('SHARED_WORKER_ENABLED', false) },
     admin: { idleTimeoutMin: int('ADMIN_IDLE_TIMEOUT_MIN', 30), maxSessionH: int('ADMIN_MAX_SESSION_H', 8) },
