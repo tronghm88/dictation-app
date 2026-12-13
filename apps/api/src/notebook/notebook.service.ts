@@ -37,6 +37,8 @@ export interface NotebookEntryDto {
   sentenceText: string;
   createdAt: string;
   card: { id: string; box: number; dueAt: string };
+  /** spec 004 FR-009: the source lesson was removed or is no longer readable ("This lesson was removed.") */
+  sourceRemoved: boolean;
 }
 
 /** What every entry read needs: meanings through the item, the sentence, the video title, the card. */
@@ -83,7 +85,26 @@ export class NotebookService {
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       select: ENTRY_SELECT,
     });
-    return rows.map(toEntryDto);
+    const readable = await this.readableVideoIds(
+      userId,
+      rows.map((r) => r.segment.videoId),
+    );
+    return rows.map((r) => toEntryDto(r, !readable.has(r.segment.videoId)));
+  }
+
+  /**
+   * spec 004 FR-009 (research R3): of these lessons, the ones the learner may still read. An entry
+   * of any other lesson (removed, returned to its learner, library access off) keeps its text and
+   * shows `sourceRemoved: true`.
+   */
+  private async readableVideoIds(userId: string, videoIds: string[]): Promise<Set<string>> {
+    const ids = [...new Set(videoIds)];
+    if (ids.length === 0) return new Set();
+    const rows = await this.prisma.video.findMany({
+      where: { AND: [{ id: { in: ids } }, await this.readable(userId)] },
+      select: { id: true },
+    });
+    return new Set(rows.map((r) => r.id));
   }
 
   /** Cards due now, the earliest due first (F-26). */
@@ -224,9 +245,14 @@ export class NotebookService {
   }
 }
 
-function toEntryDto(e: EntryRow): NotebookEntryDto {
+/**
+ * `sourceRemoved` defaults to false: saving needs a readable lesson, so only `list` can find
+ * entries whose lesson is gone.
+ */
+function toEntryDto(e: EntryRow, sourceRemoved = false): NotebookEntryDto {
   if (!e.card) throw new Error(`Notebook entry ${e.id} has no card`);
   return {
+    sourceRemoved,
     id: e.id,
     vocabItemId: e.vocabItemId,
     segmentId: e.segmentId,

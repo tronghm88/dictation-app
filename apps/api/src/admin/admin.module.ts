@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { AudioModule } from '../audio/audio.module';
 import { AuditModule } from '../audit/audit.module';
 import { AuthModule } from '../auth/auth.module';
 import { AdminAuthController } from './admin-auth.controller';
@@ -15,7 +16,7 @@ import { AdminUsersService } from './admin-users.service';
  * LoginRateLimiter; AuthModule never imports this module.
  */
 @Module({
-  imports: [AuditModule, AuthModule],
+  imports: [AuditModule, AuthModule, AudioModule],
   controllers: [AdminAuthController, AdminUsersController, AdminLibraryController],
   providers: [AdminAuthService, AdminSessionGuard, AdminUsersService, AdminSessionsReaper, AdminLibraryService],
 })
