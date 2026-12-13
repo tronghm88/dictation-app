@@ -96,7 +96,7 @@ export class AudioUploadController {
       });
     }
 
-    const key = uploadKey(userId);
+    const key = uploadKey();
     let received;
     try {
       received = await receiveAudioUpload(req, this.store, key, maxFileBytes);

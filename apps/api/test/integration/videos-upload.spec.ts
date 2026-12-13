@@ -140,7 +140,7 @@ describe('POST /api/videos/audio (spec 002 US5)', () => {
       sourceName: 'talk.mp3',
       origin: 'learner',
     });
-    expect(video.uploadKey).toMatch(new RegExp(`^uploads/${me.userId}/${UUID}$`));
+    expect(video.uploadKey).toMatch(new RegExp(`^uploads/${UUID}$`)); // no account data (security review L1)
     const stored = store.objects.get(video.uploadKey!);
     expect(stored?.body.equals(file)).toBe(true);
     expect(stored?.contentType).toBe('audio/mpeg');

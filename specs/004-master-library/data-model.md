@@ -30,7 +30,7 @@ verification always fails), `library_access = false`. Login and refresh refuse
 | `cefr_level` | `cefr` | **new**, NULL | Admin-confirmed level, library rows only (FR-033, FR-042) |
 | `tags` | text[] | **new**, NOT NULL, default `'{}'` | Library rows only; ≤ 10, each 1–40 chars, normalised lower case (research R13). GIN index |
 | `level_estimate` | jsonb | **new**, NULL | Latest valid estimate: `{level, confidence, reasons[], hardWords[], metrics{wpm, meanWords, unclearShare, words}, promptVersion, model, createdAt}`; NULL = none |
-| `audio_key` | text | 002 column, **format changed** | `audio/{uuid}.m4a` (opaque). For a learner upload before preparation: `uploads/{user_id}/{uuid}` in `upload_key` (below) |
+| `audio_key` | text | 002 column, **format changed** | `audio/{uuid}.m4a` (opaque). For a learner upload before preparation: `uploads/{uuid}` in `upload_key` (below; no account data in the key, security review L1) |
 | `upload_key` | text | **new**, NULL | Original learner upload while `queued`/`processing`; deleted from the store and set NULL after the result or on cancel |
 
 Constraints (new): index `(user_id, removed_at, created_at DESC)` for list queries;
@@ -144,7 +144,7 @@ config.
 
 | Key | Content | Lifecycle |
 |---|---|---|
-| `uploads/{user_id}/{uuid}` | original learner upload | written by `POST /videos/audio`; deleted after the result, on cancel, on refusal |
+| `uploads/{uuid}` | original learner upload (older uploads: `uploads/{user_id}/{uuid}`, still accepted) | written by `POST /videos/audio`; deleted after the result, on cancel, on refusal |
 | `audio/{uuid}.m4a` | playback copy (learner, folder import, approved suggestion copy) | deleted with a learner's own lesson, on library "Delete completely"; kept on move/return |
 
 Space budget (Supabase free tier 1 GB): a 30-minute playback copy is about 14 MB (64 kbit/s),
