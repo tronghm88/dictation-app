@@ -52,7 +52,12 @@ class MlxLmClient:
         text = prompt
         if getattr(tokenizer, "chat_template", None):
             text = tokenizer.apply_chat_template(
-                [{"role": "user", "content": prompt}], add_generation_prompt=True, tokenize=False
+                [{"role": "user", "content": prompt}],
+                add_generation_prompt=True,
+                tokenize=False,
+                # Models with a reasoning mode (Gemma 4) would spend the token budget on hidden
+                # "thinking" text; mlx-lm turns it on by default. Templates without it ignore this.
+                enable_thinking=False,
             )
         return generate(model, tokenizer, prompt=text, max_tokens=self.max_tokens, verbose=False)
 

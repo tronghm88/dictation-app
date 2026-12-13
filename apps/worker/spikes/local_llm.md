@@ -79,3 +79,27 @@ Findings:
   (8 GB measured for the vocabulary step alone). If it is too tight, use gemma-2-9b.
 - Read more than one video; the vocabulary Vietnamese meanings still have some errors.
 - Tune `LEVEL_MAX_ZIPF` thresholds on real lessons.
+
+
+## Gemma 4 12B on the new 16 GB MacBook (2026-12-13)
+
+Model `mlx-community/gemma-4-12B-it-4bit` (6.8 GB on disk), mlx-lm 0.32.2, whisper
+large-v3-turbo loaded in the same process. Script: `spikes/llm_compare.py` (24 spoken-English
+sentences written for the spike, including the earlier failure cases, plus two short texts
+for the level prompt). gemma-3-12b was not run again on this machine (it is not installed);
+the comparison is with the notes above.
+
+| Run | Thinking mode | Translated | Translation time | Level answers valid | Peak memory |
+|---|---|---|---|---|---|
+| 1 | on (mlx-lm default) | 19/24 | 692 s | 0/6 | 8.9 GB |
+| 2 | off (`enable_thinking=False`) | 24/24 | 86 s | 6/6, same level on every repeat | 8.9 GB |
+
+Quality (run 2, read by hand): natural Vietnamese, no spelling errors seen, the old failure
+cases are right ("Well," → "Chà,", "Stay curious" → "Hãy luôn tò mò nhé", "funny" →
+"buồn cười", idioms such as "a piece of cake" → "dễ như ăn bánh"). Minor: "Yeah." → "Ừa."
+(colloquial), "pretty tricky" → "khá lắt léo".
+
+Decision: `llmModel` = `mlx-community/gemma-4-12B-it-4bit` (MOVE-TO-NEW-MACHINE.md updated).
+The worker passes `enable_thinking=False` to the chat template (`MlxLmClient`). T013 still
+needs one run on a real video through the whole pipeline (translation + vocabulary) on the
+worker machine before it is closed.

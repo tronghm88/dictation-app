@@ -287,6 +287,16 @@ changed here directly where 004 needs it (R14).
 - **Verify (spike)**: time and peak memory of one `level-v1` call on a 30-minute (≈ 4,500
   words) and a 90-minute transcript on the Mac mini (SC-014 budget 2 minutes); JSON validity
   on 20 lessons. If over budget: lower `maxWords`.
+- **First result (2026-12-13, 16 GB MacBook, `apps/worker/spikes/llm_compare.py`, model
+  `mlx-community/gemma-4-12B-it-4bit`, mlx-lm 0.32.2, whisper loaded in the same process)**:
+  on two short written texts (70 and 120 words) the draft prompt gave valid JSON 6/6 times,
+  the same level on all 3 repeats (easy text A1, hard text C1), 13–20 s per call, peak memory
+  8.9 GB. One hard phrase was not an exact copy of the transcript ("call into question" for
+  "called … into question"), so the exact-copy check of `hardWords` is needed. Gemma 4 has a
+  reasoning mode that mlx-lm turns on by default: with it on, 0/6 answers were valid (the
+  hidden reasoning used the token budget); the worker now passes `enable_thinking=False`.
+  **Still open**: time and memory on real 30- and 90-minute transcripts and JSON validity on
+  20 real lessons (T002 stays open until then).
 
 ## R13. Categories, tags and confirmed level — Chosen
 

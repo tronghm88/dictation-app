@@ -49,7 +49,7 @@ Then put the model names in `~/Library/Application Support/dictation-worker/conf
 {
   "apiUrl": "http://localhost:3000",
   "asrModel": "mlx-community/whisper-large-v3-turbo",
-  "llmModel": "mlx-community/gemma-3-12b-it-4bit",
+  "llmModel": "mlx-community/gemma-4-12B-it-4bit",
   "dailyVideoLimit": 10
 }
 ```
@@ -57,7 +57,7 @@ Then put the model names in `~/Library/Application Support/dictation-worker/conf
 | Model | Name | Downloaded |
 |---|---|---|
 | Speech to text (mlx-whisper) | `mlx-community/whisper-large-v3-turbo` | automatically from Hugging Face on the first job |
-| Translation and vocabulary (mlx-lm) | `mlx-community/gemma-3-12b-it-4bit` | automatically from Hugging Face on the first job (several GB) |
+| Translation and vocabulary (mlx-lm) | `mlx-community/gemma-4-12B-it-4bit` | automatically from Hugging Face on the first job (several GB) |
 | Word timing (whisperx align) | whisperx default English wav2vec2 (`alignModel` not set) | automatically on the first job |
 | Grammar / proper nouns (spaCy) | `en_core_web_sm` | by the `spacy download` command above |
 
@@ -65,7 +65,7 @@ To download the two Hugging Face models before the first job:
 
 ```bash
 cd apps/worker
-uv run python -c "from huggingface_hub import snapshot_download as d; d('mlx-community/whisper-large-v3-turbo'); d('mlx-community/gemma-3-12b-it-4bit')"
+uv run python -c "from huggingface_hub import snapshot_download as d; d('mlx-community/whisper-large-v3-turbo'); d('mlx-community/gemma-4-12B-it-4bit')"
 ```
 
 The worker device token lives in the macOS Keychain, so it is not copied: run `register` again.
