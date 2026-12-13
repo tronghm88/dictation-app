@@ -63,7 +63,22 @@ export class QuotaService {
    */
   async assertAndUse(tx: Prisma.TransactionClient, userId: string, videoId: string): Promise<void> {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${userId}))`;
-    const user = await tx.user.findUniqueOrThrow({
+    const day = await this.assertNotReached(tx, userId);
+    await userScoped(tx.lessonQuotaUse, userId).create({ data: { id: uuidv7(), videoId, day } });
+  }
+
+  /**
+   * Read-only pre-check with the same `409 quota_reached` answer, without a lock or a use. The
+   * audio upload calls it before reading the body (spec 002 FR-014, T062); `assertAndUse` in
+   * the final transaction stays the real check.
+   */
+  async check(userId: string): Promise<void> {
+    await this.assertNotReached(this.prisma, userId);
+  }
+
+  /** Throws `409 quota_reached` when today's unreleased uses reach the quota; returns today's quota day. */
+  private async assertNotReached(db: Prisma.TransactionClient, userId: string): Promise<Date> {
+    const user = await db.user.findUniqueOrThrow({
       where: { id: userId },
       select: { dailyLessonQuota: true, dailyLessonQuotaUnlimited: true },
     });
@@ -71,7 +86,7 @@ export class QuotaService {
     const now = this.clock.now();
     const day = quotaDayDate(now, this.config.quota.timeZone);
     if (quota !== null) {
-      const used = await userScoped(tx.lessonQuotaUse, userId).count({ where: { day, releasedAt: null } });
+      const used = await userScoped(db.lessonQuotaUse, userId).count({ where: { day, releasedAt: null } });
       if (used >= quota) {
         throw new ProblemException(409, {
           code: 'quota_reached',
@@ -81,7 +96,7 @@ export class QuotaService {
         });
       }
     }
-    await userScoped(tx.lessonQuotaUse, userId).create({ data: { id: uuidv7(), videoId, day } });
+    return day;
   }
 
   release(tx: Prisma.TransactionClient, userId: string, videoId: string): Promise<void> {

@@ -91,6 +91,23 @@ export type VideoOriginFilter = 'mine' | 'library';
 /** Job types that prepare a lesson (not `estimate_level`). */
 const LESSON_JOB_TYPES: JobType[] = ['transcribe', 'transcribe_audio'];
 
+/** A learner upload already in the store, ready to be queued (`addUpload`). */
+export interface AudioUploadIn {
+  /** lower-case hex SHA-256 of the original file */
+  sha256: string;
+  /** `uploads/{userId}/{uuid}` */
+  uploadKey: string;
+  title: string;
+  sourceName: string | null;
+}
+
+const duplicateAudio = (videoId: string): ProblemException =>
+  new ProblemException(409, {
+    code: 'duplicate_audio',
+    detail: 'You already have this audio as a lesson.',
+    videoId,
+  });
+
 const notFound = (): ProblemException => new ProblemException(404, { code: 'not_found', detail: 'Lesson not found' });
 const alreadyStarted = (): ProblemException =>
   new ProblemException(409, {
@@ -150,6 +167,74 @@ export class VideosService {
         if (video) return { video, created: false };
       }
       throw err;
+    }
+  }
+
+  /**
+   * Checks of `POST /videos/audio` that run before the body is read (spec 002 FR-014): the daily
+   * quota (`409 quota_reached`, read-only) and the 003 waiting limit (`409 too_many_waiting`).
+   * `addUpload` repeats both in its transaction.
+   */
+  async precheckUpload(userId: string): Promise<void> {
+    await this.quota.check(userId);
+    await this.assertWaitingLimit(this.prisma, userId);
+  }
+
+  /**
+   * Queues a learner upload that is already in the store under `upload.uploadKey` (spec 002 US5,
+   * 004 research R10): in one transaction the duplicate check (`409 duplicate_audio` with the
+   * learner's existing `videoId`), the waiting limit, the `videos` row (`source=audio`,
+   * `status=queued`, `upload_key`), one `transcribe_audio` job and the quota use. Any refusal
+   * rolls everything back; the caller then deletes the stored object.
+   */
+  async addUpload(userId: string, upload: AudioUploadIn): Promise<Video> {
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${userId}))`;
+        const duplicate = await userScoped(tx.video, userId).findFirst({
+          where: { audioSha256: upload.sha256 },
+          select: { id: true },
+        });
+        if (duplicate) throw duplicateAudio(duplicate.id);
+        await this.assertWaitingLimit(tx, userId);
+        const v = await userScoped(tx.video, userId).create({
+          data: {
+            id: uuidv7(),
+            source: 'audio',
+            status: 'queued',
+            audioSha256: upload.sha256,
+            uploadKey: upload.uploadKey,
+            title: upload.title,
+            sourceName: upload.sourceName,
+          },
+        });
+        await userScoped(tx.job, userId).create({ data: { id: uuidv7(), type: 'transcribe_audio', refId: v.id } });
+        await this.quota.assertAndUse(tx, userId, v.id);
+        return v;
+      });
+    } catch (err) {
+      // A parallel upload of the same content: the unique (user_id, audio_sha256) keeps one.
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+        const winner = await userScoped(this.prisma.video, userId).findFirst({
+          where: { audioSha256: upload.sha256 },
+          select: { id: true },
+        });
+        if (winner) throw duplicateAudio(winner.id);
+      }
+      throw err;
+    }
+  }
+
+  /** spec 003 FR-043 for uploads: at most N lessons waiting (queued or processing) per learner. */
+  private async assertWaitingLimit(db: Prisma.TransactionClient, userId: string): Promise<void> {
+    const limit = this.config.defaults.videos.maxWaitingPerUser;
+    const waiting = await userScoped(db.video, userId).count({ where: { status: { in: ['queued', 'processing'] } } });
+    if (waiting >= limit) {
+      throw new ProblemException(409, {
+        code: 'too_many_waiting',
+        detail: `At most ${limit} videos can wait for preparation. Try again when one is ready.`,
+        limit,
+      });
     }
   }
 

@@ -30,7 +30,8 @@ export class JobStatusService {
   async syncVideo(tx: Prisma.TransactionClient, job: JobState): Promise<void> {
     // spec 004 research R6: a lesson that fails for good gives its quota slot back (FR-023)
     if (job.status === 'failed' && job.type !== 'estimate_level') await releaseQuotaUse(tx, job.userId, job.refId);
-    if (job.type !== 'transcribe') return;
+    // Lesson jobs only: a YouTube link (`transcribe`) or a learner upload (`transcribe_audio`, spec 002 US5)
+    if (job.type !== 'transcribe' && job.type !== 'transcribe_audio') return;
     await userScoped(tx.video, job.userId).updateMany({
       where: { id: job.refId },
       data: { status: VIDEO_STATUS[job.status], lastError: job.status === 'done' ? null : job.error },
