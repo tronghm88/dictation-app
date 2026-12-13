@@ -230,7 +230,7 @@ lesson route. Requires 002 Phase 2 (audio columns, `AudioStore`, fake store).
 - [X] T086 Security review of the diff: every learner read path uses `readableVideoWhere`; admin DTOs have no practice data (counts only) and masked emails; no store keys, presigned URLs or tokens in code, logs or tests; job payloads have no account data; uploads never buffered in memory (`apps/api/src/`, `apps/worker/src/worker/`)
 - [X] T087 Run `npm run lint`, `npm run typecheck`, `npm test` (all workspaces), `npm run test:e2e -w apps/web`, `uv run ruff check` and `uv run pytest` in `apps/worker`; fix findings in this feature's files
 - [ ] T088 Walk through `specs/004-master-library/quickstart.md` §1–§8 on a local stack (owner runs the migration on their dev database) and record the result in the PR description
-- [ ] T089 Update the PRD (`PRD – YouTube Dictation App.md`) with a short "Master library" note pointing to spec 004 (owner to review)
+- [X] T089 Update the PRD (`PRD – YouTube Dictation App.md`) with a short "Master library" note pointing to spec 004 (owner to review)
 - [ ] T090 Level check set (SC-011–SC-013, owner + developer): the owner sets the level of 20–30 library lessons by hand; run `npm run level:eval -w apps/api` twice; record exact rate, within-one rate (goal ≥ 80%), repeat agreement (goal ≥ 90%) and valid-estimate rate (goal ≥ 95%) in `specs/004-master-library/research.md` R12. If a goal is missed, keep showing estimates to the admin only and raise `LEVEL_ESTIMATE_RUNS` or change the prompt version before trusting them
 
 ---

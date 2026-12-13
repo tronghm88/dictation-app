@@ -81,6 +81,24 @@ A lesson can also come from an audio file, not only from YouTube. Details are in
 - The sign-up data note says that uploaded audio is stored with a third-party storage provider
   and is not sent to any AI service (note version `2026-12-2`).
 
+### 4.1b Master library and limits (note, owner to review)
+
+A shared library of lessons for a private group of learners. Details are in
+`specs/004-master-library/spec.md`. It is off by default (`LIBRARY_ENABLED=false`); legal
+advice is needed before it is opened to everyone.
+
+- The admin adds and removes library lessons (YouTube links, folder import), gives library
+  access per learner, sets each lesson's category, CEFR level and tags, and approves or rejects
+  learners' suggestions (approval copies the lesson into the library).
+- Lesson content is shared; each learner's progress, notebook and statistics stay private.
+- The lesson list shows "Library" and "Mine", with filters by category, level and tag.
+- Limits (all in env): a daily quota of new lessons per learner (default 1, the admin can change
+  it per learner), a worker cap of 50 jobs per day, YouTube up to 30 minutes, learner audio up to
+  50 MB and 30 minutes, library lessons up to 90 minutes. A day starts at midnight Vietnam time.
+- Learners see their lesson's stage and queue position, and can cancel while it is waiting.
+- The worker estimates a CEFR level with the local model (code measures speed and sentence
+  length, the AI judges word difficulty). The admin confirms the level of library lessons.
+
 ### 4.2 Player và phát lại
 
 - F-04: Phát video bằng YouTube IFrame Player API (không phát từ file tải về).
