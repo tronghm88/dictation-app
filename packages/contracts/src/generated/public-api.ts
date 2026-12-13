@@ -457,7 +457,7 @@ export interface paths {
         put?: never;
         /**
          * Add a lesson from one audio file (spec 002 US5, spec 004 public-api-delta)
-         * @description Checks in this order: quota_reached (409, before the body is read), file_too_large (413, Content-Length over LEARNER_AUDIO_MAX_MB, before the body is read), not_audio (422, the first bytes are not a supported format), duplicate_audio (409 with `videoId`), audio_store_not_configured / upload_unavailable (503). A broken upload leaves no object, no lesson and no quota use (FR-019).
+         * @description Checks in this order: upload_in_progress (409, the learner already has an upload in progress) and upload_busy (503 with `Retry-After`, LEARNER_UPLOAD_MAX_CONCURRENT uploads are in progress), both before the body is read; quota_reached (409, before the body is read), file_too_large (413, Content-Length over LEARNER_AUDIO_MAX_MB, before the body is read), not_audio (422, the first bytes are not a supported format), duplicate_audio (409 with `videoId`), audio_store_not_configured / upload_unavailable (503). A broken upload leaves no object, no lesson and no quota use (FR-019).
          */
         post: {
             parameters: {
@@ -484,7 +484,7 @@ export interface paths {
                         "application/json": components["schemas"]["Video"];
                     };
                 };
-                /** @description Code quota_reached (with `quota`, `resetsAt`) or duplicate_audio (with `videoId` of the learner's existing lesson) */
+                /** @description Code quota_reached (with `quota`, `resetsAt`), duplicate_audio (with `videoId` of the learner's existing lesson) or upload_in_progress (another upload of the learner is still running) */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -514,9 +514,11 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description Code audio_store_not_configured or upload_unavailable (store full or down) */
+                /** @description Code audio_store_not_configured, upload_unavailable (store full or down) or upload_busy (too many uploads in progress; try again after `Retry-After` seconds) */
                 503: {
                     headers: {
+                        /** @description Seconds to wait (upload_busy only) */
+                        "Retry-After"?: number;
                         [name: string]: unknown;
                     };
                     content: {

@@ -47,6 +47,7 @@ export function setTestEnv(overrides: Record<string, string> = {}): void {
     'LEARNER_AUDIO_MAX_MB',
     'LEARNER_AUDIO_MAX_DURATION_MIN',
     'LIBRARY_MAX_DURATION_MIN',
+    'LEARNER_UPLOAD_MAX_CONCURRENT',
     'QUOTA_TIME_ZONE',
     'LEVEL_ESTIMATE_ENABLED',
     'LEVEL_ESTIMATE_RUNS',

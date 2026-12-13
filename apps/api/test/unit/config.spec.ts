@@ -33,6 +33,7 @@ describe('loadConfig', () => {
       expect(c.library).toEqual({ enabled: false });
       expect(c.quota).toEqual({ dailyDefault: 1, timeZone: 'Asia/Ho_Chi_Minh' });
       expect(c.worker).toEqual({ dailyJobCap: 50 });
+      expect(c.uploads).toEqual({ maxConcurrent: 4 });
       expect(c.limits).toEqual({
         youtubeMaxDurationMin: 30,
         learnerAudioMaxMb: 50,
@@ -56,10 +57,12 @@ describe('loadConfig', () => {
         LEVEL_ESTIMATE_ENABLED: 'false',
         LEVEL_ESTIMATE_RUNS: '5',
         LEVEL_ESTIMATE_MAX_WORDS: '500',
+        LEARNER_UPLOAD_MAX_CONCURRENT: '2',
       });
       expect(c.library).toEqual({ enabled: true });
       expect(c.quota).toEqual({ dailyDefault: 3, timeZone: 'Europe/Berlin' });
       expect(c.worker).toEqual({ dailyJobCap: 20 });
+      expect(c.uploads).toEqual({ maxConcurrent: 2 });
       expect(c.limits).toEqual({
         youtubeMaxDurationMin: 45,
         learnerAudioMaxMb: 40,
@@ -85,6 +88,7 @@ describe('loadConfig', () => {
       ['LEARNER_AUDIO_MAX_MB', '1.5'],
       ['LIBRARY_ENABLED', 'yes'],
       ['QUOTA_TIME_ZONE', 'Mars/Base'],
+      ['LEARNER_UPLOAD_MAX_CONCURRENT', '0'],
     ])('stops start-up for %s=%s, naming the variable and not the value', (name, value) => {
       let error: unknown;
       try {

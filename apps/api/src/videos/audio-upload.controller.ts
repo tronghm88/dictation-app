@@ -8,6 +8,7 @@ import type { AppConfig } from '../common/config/config';
 import { APP_CONFIG } from '../common/config/config.module';
 import { ProblemException } from '../common/http/problem';
 import { receiveAudioUpload, UploadAborted, UploadRefused } from './audio-upload-receiver';
+import { UploadSlots } from './upload-slots';
 import { toVideoDto, type VideoDto, VideosService } from './videos.service';
 
 const MIB = 1024 * 1024;
@@ -15,6 +16,8 @@ const MIB = 1024 * 1024;
 const MULTIPART_ALLOWANCE_BYTES = MIB;
 /** Title when the file name gives none (FR-020 takes the name without its extension). */
 const FALLBACK_TITLE = 'Audio';
+/** Seconds a learner is asked to wait when all upload slots are taken (`503 upload_busy`). */
+const BUSY_RETRY_AFTER_S = 60;
 
 /** Title (≤ 200 chars) and source name (≤ 255 chars) from the browser's file name (spec 002 data-model §1). */
 export function namesFromFile(fileName: string): { title: string; sourceName: string | null } {
@@ -38,12 +41,16 @@ export function namesFromFile(fileName: string): { title: string; sourceName: st
 @UseGuards(JwtAuthGuard)
 export class AudioUploadController {
   private readonly logger = new Logger(AudioUploadController.name);
+  /** In memory: the api is one process (see UploadSlots). */
+  private readonly slots: UploadSlots;
 
   constructor(
     private readonly videos: VideosService,
     @Inject(AUDIO_STORE) private readonly store: AudioStore,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
-  ) {}
+  ) {
+    this.slots = new UploadSlots(config.uploads.maxConcurrent);
+  }
 
   @Post('audio')
   @HttpCode(201)
@@ -52,12 +59,28 @@ export class AudioUploadController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ): Promise<VideoDto> {
+    let acquired = false;
     try {
+      // before the body is read: a refused upload holds no memory (security review M1)
+      const slot = this.slots.acquire(userId);
+      if (slot === 'learner_busy') {
+        throw new ProblemException(409, {
+          code: 'upload_in_progress',
+          detail: 'Another upload of this account is still in progress. Wait until it has finished.',
+        });
+      }
+      if (slot === 'full') {
+        res.setHeader('Retry-After', String(BUSY_RETRY_AFTER_S));
+        throw new ProblemException(503, { code: 'upload_busy', detail: 'The server is busy. Try again in a few minutes.' });
+      }
+      acquired = true;
       return await this.receive(userId, req);
     } catch (err) {
       // The rest of an unread body is not drained: the connection is closed after the answer.
       if (!req.complete) res.setHeader('Connection', 'close');
       throw err;
+    } finally {
+      if (acquired) this.slots.release(userId);
     }
   }
 
