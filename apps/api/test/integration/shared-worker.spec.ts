@@ -71,7 +71,7 @@ describe('shared worker (spec 003 US5)', () => {
       const first = await next(shared.token);
       expect(first.status).toBe(200);
       expect(Object.keys(first.body).sort()).toEqual(['attempt', 'jobId', 'payload', 'type']);
-      expect(Object.keys(first.body.payload).sort()).toEqual(['config', 'limits', 'youtubeId']);
+      expect(Object.keys(first.body.payload).sort()).toEqual(['config', 'levelEstimate', 'limits', 'youtubeId']);
       expect(first.body.payload.youtubeId).toBe('aaaaaaaaaaa');
       // a repeated call returns the held job
       expect((await next(shared.token)).body.jobId).toBe(first.body.jobId);

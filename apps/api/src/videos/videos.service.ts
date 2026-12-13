@@ -11,6 +11,7 @@ import { ProblemException } from '../common/http/problem';
 import { userScoped } from '../common/db/user-scoped';
 import { CLOCK, type Clock } from '../common/time/clock';
 import { quotaDayDate } from '../common/time/quota-day';
+import { type LevelEstimateSummary, levelEstimateSummary } from '../ingest/level-estimate-check';
 import { QuotaService, releaseQuotaUse } from './quota.service';
 
 /** `Video` of the public contract; a lesson built from a YouTube video or an audio file (spec 002). */
@@ -34,6 +35,10 @@ export interface VideoDto {
   progress: VideoProgress | null;
   /** spec 004 FR-028a: true only while queued and the lesson is mine */
   cancellable: boolean;
+  /** spec 004 FR-042: library lessons: the admin-confirmed level only; own lessons: null */
+  level: Video['cefrLevel'];
+  /** spec 004 FR-043: own lessons only (an AI estimate); never sent for library lessons */
+  levelEstimate: LevelEstimateSummary | null;
 }
 
 /** `waiting` while the job is queued, else the stage the worker reported (research R8). */
@@ -74,6 +79,8 @@ export function toVideoDto(v: Video, viewerId: string, state: LessonState = NO_L
     errorCode: state.errorCode,
     progress: state.progress,
     cancellable: state.cancellable,
+    level: mine ? null : v.cefrLevel,
+    levelEstimate: mine ? levelEstimateSummary(v.levelEstimate) : null,
   };
 }
 
