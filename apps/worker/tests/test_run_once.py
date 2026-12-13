@@ -573,3 +573,91 @@ def test_longer_sentence_limits_by_default():
 def test_no_cut_after_words_from_config_are_lower_cased():
     seg = WorkerConfig.model_validate({"segmentation": {"noCutAfter": ["The", "OF"]}}).segmentation
     assert seg.to_config().no_cut_after == frozenset({"the", "of"})
+
+
+# ---- 004 US2: length limit, api cap, stages, default limit (T038) ------------------------
+
+
+def limited_job(max_duration_s: float) -> dict:
+    data = job()
+    data["payload"]["limits"] = {"maxDurationS": max_duration_s}
+    return data
+
+
+def test_job_limit_reaches_the_downloader(tmp_path):
+    h = Harness(tmp_path, jobs=[limited_job(1800)])
+    h.runner().run_once()
+    assert h.steps.downloader.max_durations == [1800]
+    assert len(h.client.results) == 1
+
+
+def test_too_long_youtube_video_fails_with_code_too_long_before_download(tmp_path):
+    import subprocess
+
+    from worker.pipeline.download import YtDlpDownloader
+
+    calls: list[list[str]] = []
+
+    def tools(args, timeout):
+        calls.append(list(args))
+        assert "--skip-download" in args, "only the metadata call is allowed"
+        return subprocess.CompletedProcess(list(args), 0, json.dumps({"title": "Long", "duration": 2700}), "")
+
+    h = Harness(tmp_path, jobs=[limited_job(1800)])
+    h.steps.downloader = YtDlpDownloader(runner=tools)
+    h.runner().run_once()
+    assert len(calls) == 1
+    assert h.client.results == []
+    assert h.client.fails[0][2] is False
+    assert h.client.fail_codes == ["too_long"]
+    assert h.audio_left() == []
+
+
+def test_no_speech_fails_with_code_no_speech(tmp_path):
+    h = Harness(tmp_path, words=[])
+    h.runner().run_once()
+    assert h.client.fail_codes == ["no_speech"]
+
+
+def test_other_failures_send_no_code(tmp_path):
+    h = Harness(tmp_path, download_error=PipelineError("network down", retryable=True))
+    h.runner().run_once()
+    assert h.client.fail_codes == [None]
+
+
+def test_204_with_the_cap_header_ends_the_run(tmp_path):
+    h = Harness(tmp_path, jobs=[job(), job(), job()], limit=5)
+    h.client.cap_after = 1
+    summary = h.runner().run_once()
+    assert summary.processed == 1 and summary.cap_reached is True
+    assert h.client.next_calls == 2  # no more claims after the cap answer
+    assert len(h.client.jobs) == 2
+
+
+def test_stage_calls_are_made_in_order(tmp_path):
+    h = Harness(tmp_path)
+    h.runner().run_once()
+    job_ids = {job_id for job_id, _ in h.client.stages}
+    assert len(job_ids) == 1
+    assert [stage for _, stage in h.client.stages] == [
+        "checking",
+        "downloading",
+        "transcribing",
+        "aligning",
+        "splitting",
+        "translating",
+        "vocabulary",
+    ]
+
+
+@pytest.mark.parametrize("error", [ApiUnavailable("down"), Conflict("not held", 409), RuntimeError("boom")])
+def test_a_failing_stage_call_does_not_fail_the_job(tmp_path, error):
+    h = Harness(tmp_path)
+    h.client.stage_error = error
+    h.runner().run_once()
+    assert len(h.client.results) == 1 and h.client.fails == []
+    assert len(h.client.stages) == 7
+
+
+def test_daily_video_limit_default_is_50():
+    assert WorkerConfig().dailyVideoLimit == 50
