@@ -270,7 +270,9 @@ as JSON; the backend renders the text (spec Clarifications, FR-066a–c).
   The report is `ready` as soon as rule insights exist (no waiting for the AI).
 - **Pairs sent to the AI (decision 2026-12-16)**: only pairs repeated at least
   `reports.minPairCount` (2) times whose words are made of letters (with `'`, `-` or a space
-  between them, at most 40 characters), so an email or a number typed by mistake is never sent.
+  between them, at most 40 characters), so a password or a long number is not sent. An answer with an
+  email address gives no word errors at all. Known limit: a name typed as a plain word, or a number
+  below a million (stored as words), can be sent when the same mistake is repeated.
 - **Step 3 — AI insights (async)**: if `AI_REPORTS_ENABLED`, a scheduled task (every minute)
   sends **only the aggregates and the error pairs** (no sentences, no IDs except local `ref`
   numbers) with a JSON Schema. The schema allows only `ai` codes, `pairRefs` that exist in the

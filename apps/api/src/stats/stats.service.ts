@@ -31,6 +31,7 @@ export interface StatsDto extends StatsWindow {
   sentences: number;
   avgScore: number | null;
   avgFirstSubmitAccuracy: number | null;
+  sentencesWithoutErrorDetails: number;
   errorTypeShares: ErrorTypeShare[];
   hardestSentences: HardSentenceDto[];
   weeklyTrend: WeekDto[];
@@ -72,6 +73,7 @@ export class StatsService {
       sentences: totals.sentences,
       avgScore: totals.avgScore,
       avgFirstSubmitAccuracy: totals.avgFirstSubmitAccuracy,
+      sentencesWithoutErrorDetails: totals.unclassified,
       errorTypeShares: totals.errorTypes,
       hardestSentences,
       weeklyTrend: allWeeks({ from, to }, weeks),

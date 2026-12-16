@@ -81,6 +81,18 @@ describe('finish records word errors, daily activity and the first completion', 
     ]);
   });
 
+  it('parallel finishes of the last sentences record the completion, and the report has all of them', async () => {
+    const { segmentIds, post } = await setup();
+    const { body: session } = await post('/sessions', { videoId: (await prisma.video.findFirstOrThrow()).id });
+    const ids: string[] = [];
+    for (const segmentId of segmentIds) ids.push((await post('/attempts', { sessionId: session.id, segmentId })).body.id);
+    const results = await Promise.all(ids.map((id) => post(`/attempts/${id}/finish`, { outcome: 'completed' })));
+    expect(results.map((r) => r.status)).toEqual(ids.map(() => 200));
+    expect(await prisma.lessonCompletion.count()).toBe(1);
+    const report = await prisma.report.findFirstOrThrow({ where: { scope: 'lesson' } });
+    expect(report.input).toMatchObject({ current: { sentences: segmentIds.length } });
+  });
+
   it('counts reviewed flashcards', async () => {
     const { userId, segmentIds, post } = await setup();
     const entry = await post('/notebook', { segmentId: segmentIds[0]!, text: 'I am' });
@@ -120,6 +132,7 @@ describe('finish records word errors, daily activity and the first completion', 
         { score: 90, acc: 0.8, at: '2026-12-10T01:00:00Z', rate: 2, errors: [['there', 'their', 'spelling']] },
         { score: 40, acc: 0.4, at: '2026-12-11T01:00:00Z', rate: 4, errors: [['there', 'their', 'spelling'], ['', 'fat', 'extra']] },
         { score: 70, acc: null, at: '2026-12-11T02:00:00Z', rate: 3 },
+        { score: 80, acc: 0.6, at: '2026-12-11T03:00:00Z', rate: 2 }, // old practice: no word errors
         { score: 10, acc: 0, at: '2026-12-12T00:00:00Z', rate: 4 }, // end of the window is not included
         { score: 0, acc: 0, at: '', rate: 4, open: true },
       ]);
@@ -128,20 +141,21 @@ describe('finish records word errors, daily activity and the first completion', 
       const window = { from: new Date('2026-12-10T00:00:00Z'), to: new Date('2026-12-12T00:00:00Z') };
       const a = await practiceAggregates(prisma, userId, window, defaults);
       expect(a).toEqual({
-        sentences: 3,
-        completed: 3,
+        sentences: 4,
+        completed: 4,
         skipped: 0,
         revealed: 0,
-        avgScore: 66.7,
+        avgScore: 70,
         avgFirstSubmitAccuracy: 0.6,
         errorTotal: 3,
+        unclassified: 1,
         errorTypes: [
           { errorType: 'spelling', count: 2, share: 0.6667 },
           { errorType: 'extra', count: 1, share: 0.3333 },
         ],
-        speech: { normal: { sentences: 1, accuracy: 0.8 }, fast: { sentences: 1, accuracy: 0.4 } },
+        speech: { normal: { sentences: 2, accuracy: 0.7 }, fast: { sentences: 1, accuracy: 0.4 } },
         errorPairs: [{ expected: 'there', typed: 'their', errorType: 'spelling', count: 2 }],
-        hardestSegmentIds: [mine.segmentIds[1], mine.segmentIds[2], mine.segmentIds[0]],
+        hardestSegmentIds: [1, 2, 3, 0].map((i) => mine.segmentIds[i]),
       });
 
       const empty = await practiceAggregates(prisma, userId, { ...window, videoId: uuidv7() }, defaults);

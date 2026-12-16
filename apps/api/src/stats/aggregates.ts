@@ -48,6 +48,11 @@ export interface PracticeAggregates {
   /** 0–1, 4 decimals. */
   avgFirstSubmitAccuracy: number | null;
   errorTotal: number;
+  /**
+   * Sentences with a wrong first check but no stored word errors: practised before word errors
+   * were stored (2026-12-16), or not classified. Their mistakes are in no error number.
+   */
+  unclassified: number;
   /** Most frequent first. */
   errorTypes: ErrorTypeShare[];
   /** `fast` = more words per second than `reports.insightThresholds.fastSpeechRate`. */
@@ -87,11 +92,27 @@ interface TotalsRow {
   revealed: number;
   avgScore: number | null;
   accuracy: number | null;
+  unclassified: number;
   normalN: number;
   normalAcc: number | null;
   fastN: number;
   fastAcc: number | null;
 }
+
+const noPractice = (): PracticeAggregates => ({
+  sentences: 0,
+  completed: 0,
+  skipped: 0,
+  revealed: 0,
+  avgScore: null,
+  avgFirstSubmitAccuracy: null,
+  errorTotal: 0,
+  unclassified: 0,
+  errorTypes: [],
+  speech: { normal: { sentences: 0, accuracy: null }, fast: { sentences: 0, accuracy: null } },
+  errorPairs: [],
+  hardestSegmentIds: [],
+});
 
 export async function practiceAggregates(
   db: Db,
@@ -111,11 +132,15 @@ export async function practiceAggregates(
            (count(*) FILTER (WHERE f.status = 'revealed'))::int AS revealed,
            avg(f.score)::float8 AS "avgScore",
            avg(f.first_submit_accuracy)::float8 AS accuracy,
+           (count(*) FILTER (WHERE f.first_submit_accuracy < 1
+             AND NOT EXISTS (SELECT 1 FROM word_errors e WHERE e.attempt_id = f.id)))::int AS unclassified,
            (count(f.first_submit_accuracy) FILTER (WHERE NOT ${fast}))::int AS "normalN",
            (avg(f.first_submit_accuracy) FILTER (WHERE NOT ${fast}))::float8 AS "normalAcc",
            (count(f.first_submit_accuracy) FILTER (WHERE ${fast}))::int AS "fastN",
            (avg(f.first_submit_accuracy) FILTER (WHERE ${fast}))::float8 AS "fastAcc"
     FROM ${attempts} f`;
+  // the report scheduler often asks for periods without practice
+  if (!t || t.sentences === 0) return noPractice();
   const types = await db.$queryRaw<Array<{ errorType: WordErrorType; count: number }>>`
     SELECT e.error_type::text AS "errorType", count(*)::int AS count
     FROM ${attempts} f JOIN word_errors e ON e.attempt_id = f.id
@@ -134,17 +159,18 @@ export async function practiceAggregates(
 
   const errorTotal = types.reduce((sum, e) => sum + e.count, 0);
   return {
-    sentences: t?.sentences ?? 0,
-    completed: t?.completed ?? 0,
-    skipped: t?.skipped ?? 0,
-    revealed: t?.revealed ?? 0,
-    avgScore: round(t?.avgScore ?? null, 1),
-    avgFirstSubmitAccuracy: round(t?.accuracy ?? null, 4),
+    sentences: t.sentences,
+    completed: t.completed,
+    skipped: t.skipped,
+    revealed: t.revealed,
+    avgScore: round(t.avgScore, 1),
+    avgFirstSubmitAccuracy: round(t.accuracy, 4),
     errorTotal,
+    unclassified: t.unclassified,
     errorTypes: types.map((e) => ({ ...e, share: round(e.count / errorTotal, 4) ?? 0 })),
     speech: {
-      normal: { sentences: t?.normalN ?? 0, accuracy: round(t?.normalAcc ?? null, 4) },
-      fast: { sentences: t?.fastN ?? 0, accuracy: round(t?.fastAcc ?? null, 4) },
+      normal: { sentences: t.normalN, accuracy: round(t.normalAcc, 4) },
+      fast: { sentences: t.fastN, accuracy: round(t.fastAcc, 4) },
     },
     errorPairs,
     hardestSegmentIds: hardest.map((h) => h.id),

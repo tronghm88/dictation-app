@@ -1392,13 +1392,14 @@ components:
       type: object
       additionalProperties: false
       description: Finished attempts (completed, skipped, revealed) of the local days from..to. Shares, scores and accuracies of no data are null or an empty list.
-      required: [from, to, sentences, avgScore, avgFirstSubmitAccuracy, errorTypeShares, hardestSentences, weeklyTrend]
+      required: [from, to, sentences, avgScore, avgFirstSubmitAccuracy, sentencesWithoutErrorDetails, errorTypeShares, hardestSentences, weeklyTrend]
       properties:
         from: { type: string, format: date }
         to: { type: string, format: date }
         sentences: { type: integer, minimum: 0, description: Finished attempts }
         avgScore: { type: [number, 'null'], description: 0-100 }
         avgFirstSubmitAccuracy: { type: [number, 'null'], description: 0-1 }
+        sentencesWithoutErrorDetails: { type: integer, minimum: 0, description: 'Sentences with a wrong first check but no stored word errors (practised before 2026-12-16); they are not in errorTypeShares' }
         errorTypeShares:
           type: array
           description: Most frequent first; the shares add up to 1

@@ -7,7 +7,7 @@ export const REPORT_V1_PROMPT = `You help a Vietnamese learner of English who pr
 
 The user message is one JSON object:
 - "scope": the report covers one lesson, one week or one month. "periodStart" and "periodEnd" are its first and last day.
-- "current": practice numbers of the period. "sentences" is the number of finished sentences. "avgScore" is 0-100. Accuracy and share values are 0-1. "speech" compares sentences at normal and at fast speed.
+- "current": practice numbers of the period. "sentences" is the number of finished sentences. "avgScore" is 0-100. Accuracy and share values are 0-1. "unclassified" is the number of sentences with mistakes that are missing in the error numbers. "speech" compares sentences at normal and at fast speed.
 - "previous": the same numbers for the period before, or null.
 - "qualifiedDays": days with enough study, or null.
 - "errorPairs": words the learner got wrong more than once. "expected" is what was said, "typed" is what the learner typed, "count" is how often, "ref" is the number of the pair.

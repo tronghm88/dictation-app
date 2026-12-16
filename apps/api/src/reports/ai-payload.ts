@@ -10,7 +10,11 @@ export type AiPayload = Pick<
 const WORDS = /^\p{L}+(?:[' -]\p{L}+)*$/u;
 const MAX_WORD_LENGTH = 40;
 
-/** False for an email, a number or a long text typed by mistake: those never leave the server. */
+/**
+ * False for mixed text such as a password, a long number or a very long word. Emails are stopped
+ * earlier (`firstCheckErrors`), because stored words are already split at `@` and `.`. A number
+ * below a million is stored as words and may be sent.
+ */
 const isSendable = (word: string): boolean => word.length <= MAX_WORD_LENGTH && WORDS.test(word);
 
 /**
@@ -31,6 +35,7 @@ export function buildAiPayload(input: ReportInput): AiPayload {
       avgScore: current.avgScore,
       avgFirstSubmitAccuracy: current.avgFirstSubmitAccuracy,
       errorTotal: current.errorTotal,
+      unclassified: current.unclassified,
       errorTypes: current.errorTypes.map(({ errorType, count, share }) => ({ errorType, count, share })),
       speech: {
         normal: { sentences: current.speech.normal.sentences, accuracy: current.speech.normal.accuracy },

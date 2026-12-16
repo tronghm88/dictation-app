@@ -3607,6 +3607,8 @@ export interface components {
             avgScore: number | null;
             /** @description 0-1 */
             avgFirstSubmitAccuracy: number | null;
+            /** @description Sentences with a wrong first check but no stored word errors (practised before 2026-12-16); they are not in errorTypeShares */
+            sentencesWithoutErrorDetails: number;
             /** @description Most frequent first; the shares add up to 1 */
             errorTypeShares: {
                 /** @enum {string} */

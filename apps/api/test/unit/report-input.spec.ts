@@ -34,6 +34,7 @@ describe('buildReportInput', () => {
         avgScore: 81.3,
         avgFirstSubmitAccuracy: 0.7124,
         errorTotal: 7,
+        unclassified: 0,
         errorTypes: [{ errorType: 'spelling', count: 7, share: 1 }],
         speech: { normal: { sentences: 12, accuracy: 0.7124 }, fast: { sentences: 0, accuracy: null } },
       },

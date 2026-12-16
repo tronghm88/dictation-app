@@ -48,12 +48,12 @@ function Totals({ stats }: { stats: Stats }) {
   );
 }
 
-function ErrorShares({ shares }: { shares: Stats['errorTypeShares'] }) {
+function ErrorShares({ shares, missing }: { shares: Stats['errorTypeShares']; missing: number }) {
   return (
     <section className={styles.panel}>
       <h2 id="error-shares">Tỉ lệ các loại lỗi</h2>
       {shares.length === 0 ? (
-        <p className="hint">Không có lỗi nào trong thời gian này.</p>
+        missing === 0 && <p className="hint">Không có lỗi nào trong thời gian này.</p>
       ) : (
         <ul className={styles.shares} aria-labelledby="error-shares">
           {shares.map(({ errorType, count, share }) => (
@@ -71,6 +71,12 @@ function ErrorShares({ shares }: { shares: Stats['errorTypeShares'] }) {
             </li>
           ))}
         </ul>
+      )}
+      {missing > 0 && (
+        <p className="hint">
+          {formatNumber(missing)} câu có lỗi nhưng không có chi tiết loại lỗi, ví dụ các câu bạn luyện trước khi có tính
+          năng này.
+        </p>
       )}
     </section>
   );
@@ -184,7 +190,7 @@ export function StatsPage() {
       {stats && stats.sentences > 0 && (
         <>
           <Totals stats={stats} />
-          <ErrorShares shares={stats.errorTypeShares} />
+          <ErrorShares shares={stats.errorTypeShares} missing={stats.sentencesWithoutErrorDetails} />
           <WeeklyTrend weeks={stats.weeklyTrend} />
           <HardestSentences sentences={stats.hardestSentences} />
         </>

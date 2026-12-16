@@ -28,6 +28,7 @@ function input(overrides: Partial<ReportInput> = {}): ReportInput {
       avgScore: 81.5,
       avgFirstSubmitAccuracy: 0.7421,
       errorTotal: 60,
+      unclassified: 0,
       errorTypes: [{ errorType: 'wrong_word', count: 30, share: 0.5 }],
       speech: { normal: { sentences: 30, accuracy: 0.8 }, fast: { sentences: 10, accuracy: 0.6 } },
     },

@@ -116,6 +116,7 @@ describe('GET /stats', () => {
       from: '2026-11-23',
       to: '2026-12-16',
       sentences: 5,
+      sentencesWithoutErrorDetails: 0,
       avgScore: 67.5,
       avgFirstSubmitAccuracy: 0.8,
       errorTypeShares: [

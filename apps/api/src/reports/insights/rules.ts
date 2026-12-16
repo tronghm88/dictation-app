@@ -16,8 +16,8 @@ type Rule = (input: ReportInput, config: ReportDefaults) => Params | null;
 /** Pairs named in one sentence; the report input keeps all of them. */
 const MAX_SHOWN_PAIRS = 5;
 
-/** 0–1 → percentage with 1 decimal. */
-const percent = (share: number): number => Math.round(share * 1000) / 10;
+/** 0–1 (4 decimals) → percentage with 1 decimal, rounded like the statistics page: 0.5005 is 50.1. */
+const percent = (share: number): number => Math.round(Math.round(share * 10_000) / 10) / 10;
 /** The inputs have 4 decimals; without this, 0.85 - 0.8 is below 0.05. */
 const difference = (a: number, b: number): number => Math.round((a - b) * 10_000) / 10_000;
 
@@ -43,7 +43,8 @@ const RULES: Record<RuleCode, Rule> = {
   SENTENCES_COMPLETED: ({ current: { completed, avgScore } }) =>
     completed > 0 && avgScore !== null ? { count: completed, score: avgScore } : null,
   NO_REPEATED_MISTAKES: ({ current, errorPairs }, { minPairCount }) =>
-    current.avgFirstSubmitAccuracy !== null && errorPairs.length === 0 ? { count: minPairCount } : null,
+    // a sentence without stored word errors may hold a repeated mistake
+    current.avgFirstSubmitAccuracy !== null && errorPairs.length === 0 && current.unclassified === 0 ? { count: minPairCount } : null,
   CONSISTENT_STUDY: ({ qualifiedDays, periodStart, periodEnd }, { insightThresholds }) => {
     if (qualifiedDays === null) return null;
     // the same rate for a month: 5 days a week are 23 days of a 31-day month

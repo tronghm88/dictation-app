@@ -10,6 +10,7 @@ const stats = (over: Partial<Stats> = {}): Stats => ({
   sentences: 42,
   avgScore: 67.5,
   avgFirstSubmitAccuracy: 0.8123,
+  sentencesWithoutErrorDetails: 0,
   errorTypeShares: [
     { errorType: 'missing_function_word', count: 6, share: 0.6667 },
     { errorType: 'spelling', count: 3, share: 0.3333 },
@@ -89,6 +90,12 @@ describe('StatsPage (T108, US5)', () => {
     renderApp('/stats', backend(json(200, stats({ errorTypeShares: [], hardestSentences: [] }))));
     expect(await screen.findByText('Không có lỗi nào trong thời gian này.')).toBeInTheDocument();
     expect(screen.getByText('Chưa có câu nào bị trừ điểm.')).toBeInTheDocument();
+  });
+
+  it('does not say "no errors" when old sentences have no error details', async () => {
+    renderApp('/stats', backend(json(200, stats({ errorTypeShares: [], sentencesWithoutErrorDetails: 7 }))));
+    expect(await screen.findByText(/7 câu có lỗi nhưng không có chi tiết/)).toBeInTheDocument();
+    expect(screen.queryByText('Không có lỗi nào trong thời gian này.')).not.toBeInTheDocument();
   });
 
   it('shows an empty state before the first practice', async () => {

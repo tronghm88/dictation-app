@@ -91,6 +91,11 @@ describe('rule insights', () => {
     });
   });
 
+  it('rounds a share like the statistics page', () => {
+    const input = reportInput({}, { errorTotal: 1999, errorTypes: [{ errorType: 'inflection', count: 1000, share: 0.5005 }] });
+    expect(find(input, 'ENDING_ERRORS')?.params).toEqual({ count: 1000, percent: 50.1 });
+  });
+
   it('PRACTICE_SENTENCES counts the hard sentences', () => {
     expect(codes(reportInput())).not.toContain('PRACTICE_SENTENCES');
     expect(find(reportInput({ hardestSegmentIds: ['a'] }), 'PRACTICE_SENTENCES')?.params).toEqual({ count: 1 });
@@ -123,6 +128,8 @@ describe('rule insights', () => {
       expect(find(reportInput({}, { avgFirstSubmitAccuracy: 0.7 }), 'NO_REPEATED_MISTAKES')?.params).toEqual({ count: 2 });
       expect(codes(reportInput({ errorPairs: [pair(1)] }, { avgFirstSubmitAccuracy: 0.7 }))).not.toContain('NO_REPEATED_MISTAKES');
       expect(codes(reportInput())).not.toContain('NO_REPEATED_MISTAKES');
+      // practice from before word errors were stored
+      expect(codes(reportInput({}, { avgFirstSubmitAccuracy: 0.7, unclassified: 1 }))).not.toContain('NO_REPEATED_MISTAKES');
     });
     it('SENTENCES_COMPLETED needs a completed sentence and a score', () => {
       expect(find(reportInput({}, { completed: 1, avgScore: 84.5 }), 'SENTENCES_COMPLETED')?.params).toEqual({ count: 1, score: 84.5 });
