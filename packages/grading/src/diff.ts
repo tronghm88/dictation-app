@@ -164,6 +164,27 @@ function distanceTable(a: readonly string[], b: readonly string[]): number[][] {
   return d;
 }
 
+/** Levenshtein distance in characters. */
+export function editDistance(a: string, b: string): number {
+  const x = [...a];
+  const y = [...b];
+  return distanceTable(x, y)[x.length]?.[y.length] ?? 0;
+}
+
+/**
+ * Pairs the unmatched tokens between two matched words in order, the most similar ones together
+ * (same rule as the hint slots, `pairWrong`). Indexes point into the two given lists.
+ */
+export function pairTokens(expected: readonly string[], typed: readonly string[]): { ei?: number; ti?: number }[] {
+  return pairWrong(
+    expected.map((_, i) => i),
+    typed.map((_, i) => i),
+    expected,
+    typed,
+    expected.map(() => true),
+  );
+}
+
 /**
  * True when `typed` is a near-miss of `expected` (H-06): 1 ≤ edit distance ≤ the limit for the
  * length of the expected word, and at least one letter in common (distance below the longer
