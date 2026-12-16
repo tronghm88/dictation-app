@@ -55,11 +55,12 @@ const RULES: Record<RuleCode, Rule> = {
   MISSES_FUNCTION_WORDS: errorShare('missing_function_word', 'functionWordShare'),
   ENDING_ERRORS: errorShare('inflection', 'inflectionShare'),
   WORD_BOUNDARY_ERRORS: errorShare('word_boundary', 'boundaryShare'),
-  FAST_SPEECH_HARDER: ({ current: { speech } }, { insightThresholds: { fastSpeechRate, fastSpeechDelta } }) => {
+  FAST_SPEECH_HARDER: ({ current: { speech } }, { insightThresholds: t }) => {
+    if (Math.min(speech.fast.sentences, speech.normal.sentences) < t.fastSpeechMinSentences) return null;
     const fast = speech.fast.accuracy;
     const normal = speech.normal.accuracy;
-    if (fast === null || normal === null || difference(normal, fast) < fastSpeechDelta) return null;
-    return { fast: percent(fast), normal: percent(normal), rate: fastSpeechRate };
+    if (fast === null || normal === null || difference(normal, fast) < t.fastSpeechDelta) return null;
+    return { fast: percent(fast), normal: percent(normal), rate: t.fastSpeechRate };
   },
 
   ACCURACY_IMPROVED: accuracyChange((change, threshold) => change >= threshold),

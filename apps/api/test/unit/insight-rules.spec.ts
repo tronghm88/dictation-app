@@ -78,6 +78,13 @@ describe('rule insights', () => {
       expect(codes(speech(0.8, 0.3))).toContain('FAST_SPEECH_HARDER');
       expect(codes(speech(0.3, 0.8))).not.toContain('FAST_SPEECH_HARDER');
     });
+    it('needs at least 3 sentences of each kind', () => {
+      const counts = (normal: number, fast: number) =>
+        reportInput({}, { speech: { normal: { sentences: normal, accuracy: 0.9 }, fast: { sentences: fast, accuracy: 0.1 } } });
+      expect(codes(counts(3, 3))).toContain('FAST_SPEECH_HARDER');
+      expect(codes(counts(2, 9))).not.toContain('FAST_SPEECH_HARDER');
+      expect(codes(counts(9, 2))).not.toContain('FAST_SPEECH_HARDER');
+    });
     it('needs both kinds of sentences', () => {
       expect(codes(speech(0.8, null))).not.toContain('FAST_SPEECH_HARDER');
       expect(codes(speech(null, 0))).not.toContain('FAST_SPEECH_HARDER');

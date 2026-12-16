@@ -1,7 +1,8 @@
 import en from '../../src/reports/i18n/en.json';
 import vi from '../../src/reports/i18n/vi.json';
 import { INSIGHT_CATALOG, type InsightCode } from '../../src/reports/insights/catalog';
-import { type Locale, renderInsights, reportLocale, type StoredReport } from '../../src/reports/render';
+import { renderInsights, type StoredReport } from '../../src/reports/render';
+import { type Locale, localeOf } from '../../src/settings/locale';
 import { AI_VIDEO_TYPES, type AiInsight, type RuleInsight } from '../../src/reports/report-types';
 import { reportInput } from './report-fakes';
 
@@ -130,6 +131,6 @@ describe('report rendering', () => {
   });
 
   it('reads the language from the settings, Vietnamese by default', () => {
-    expect([{ locale: 'en' }, { locale: 'vi' }, {}, { locale: 'fr' }, null].map(reportLocale)).toEqual(['en', 'vi', 'vi', 'vi', 'vi']);
+    expect([{ locale: 'en' }, { locale: 'vi' }, {}, { locale: 'fr' }, null].map(localeOf)).toEqual(['en', 'vi', 'vi', 'vi', 'vi']);
   });
 });

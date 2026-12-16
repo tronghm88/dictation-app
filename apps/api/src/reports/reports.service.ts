@@ -10,7 +10,8 @@ import { CLOCK, type Clock } from '../common/time/clock';
 import { dateToDay, dayToDate, userTimeZone } from '../common/time/local-day';
 import { buildReportInput, type ReportPeriod } from './input-builder';
 import { ruleInsights } from './insights/rules';
-import { type Locale, type RenderedInsight, renderInsights, reportLocale } from './render';
+import { type Locale, localeOf } from '../settings/locale';
+import { type RenderedInsight, renderInsights } from './render';
 import type { AiInsight, ReportInput, RuleInsight } from './report-types';
 
 /** Most reports one request returns; older ones stay stored. */
@@ -116,7 +117,7 @@ export class ReportsService {
         take: LIST_LIMIT,
       }) as Promise<Report[]>,
     ]);
-    const locale = reportLocale(user.settings);
+    const locale = localeOf(user.settings);
     const inputs = new Map(reports.map((r) => [r.id, r.input as unknown as ReportInput]));
     const { titles, sentences } = await this.readableLessons(
       id,

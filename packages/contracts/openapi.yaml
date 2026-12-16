@@ -413,9 +413,11 @@ paths:
     get:
       summary: Error type shares, hardest sentences, weekly trend (F-33)
       parameters:
-        - { name: from, in: query, schema: { type: string, format: date } }
-        - { name: to, in: query, schema: { type: string, format: date } }
-      responses: { '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Stats' } } } } }
+        - { name: from, in: query, schema: { type: string, format: date }, description: 'First local day; default 84 days ending on `to`. At most 366 days' }
+        - { name: to, in: query, schema: { type: string, format: date }, description: 'Last local day (included); default today' }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Stats' } } } }
+        '400': { description: Invalid query, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
   /streak:
     get:
       summary: Current streak, longest streak, heatmap (F-40)
@@ -424,7 +426,9 @@ paths:
     get:
       summary: List reports (F-34)
       parameters: [ { name: scope, in: query, schema: { type: string, enum: [lesson, week, month] } } ]
-      responses: { '200': { description: OK, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Report' } } } } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: array, maxItems: 50, items: { $ref: '#/components/schemas/Report' } } } } }
+        '400': { description: Invalid query, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
 
   /admin/login:
     post:

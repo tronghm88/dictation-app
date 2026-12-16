@@ -1626,7 +1626,9 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
+                    /** @description First local day; default 84 days ending on `to`. At most 366 days */
                     from?: string;
+                    /** @description Last local day (included); default today */
                     to?: string;
                 };
                 header?: never;
@@ -1642,6 +1644,15 @@ export interface paths {
                     };
                     content: {
                         "application/json": components["schemas"]["Stats"];
+                    };
+                };
+                /** @description Invalid query */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
             };
@@ -1716,6 +1727,15 @@ export interface paths {
                     };
                     content: {
                         "application/json": components["schemas"]["Report"][];
+                    };
+                };
+                /** @description Invalid query */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
             };

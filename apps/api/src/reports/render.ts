@@ -2,6 +2,7 @@
  * Report text in the learner's language (FR-066c): templates of `i18n/` filled with the stored
  * input and insight params. Rendered on every read, so a language change needs no AI call.
  */
+import type { Locale } from '../settings/locale';
 import en from './i18n/en.json';
 import vi from './i18n/vi.json';
 import { INSIGHT_CATALOG, type InsightCode, type InsightSection, type InsightSource, isInsightCode } from './insights/catalog';
@@ -19,15 +20,7 @@ interface Templates {
 }
 
 /** Typed, so a catalogue code without a template is a build error. */
-const TEMPLATES = { vi, en } satisfies Record<string, Templates>;
-
-export type Locale = keyof typeof TEMPLATES;
-
-/** `locale` of the raw `users.settings` JSON; default Vietnamese. */
-export function reportLocale(settings: unknown): Locale {
-  const locale = settings !== null && typeof settings === 'object' && 'locale' in settings ? settings.locale : undefined;
-  return locale === 'en' ? 'en' : 'vi';
-}
+const TEMPLATES = { vi, en } satisfies Record<Locale, Templates>;
 
 export interface StoredReport {
   input: ReportInput;

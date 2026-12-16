@@ -28,6 +28,8 @@ export interface ServerDefaults {
       /** Words per second; a faster sentence is "fast speech". */
       fastSpeechRate: number;
       fastSpeechDelta: number;
+      /** Fast and other sentences needed each, so one sentence is not a pattern. */
+      fastSpeechMinSentences: number;
       consistentDaysPerWeek: number;
     };
     /** AI step (FR-069): tries, wait before the next try, and how often it looks for work. */
@@ -70,6 +72,7 @@ export const SERVER_DEFAULTS: Readonly<ServerDefaults> = Object.freeze({
       boundaryShare: 0.1,
       fastSpeechRate: 3,
       fastSpeechDelta: 0.15,
+      fastSpeechMinSentences: 3,
       consistentDaysPerWeek: 5,
     }),
     ai: Object.freeze({ maxAttempts: 3, backoffMin: Object.freeze([1, 5]), intervalS: 60 }),
