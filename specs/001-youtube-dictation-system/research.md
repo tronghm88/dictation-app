@@ -262,6 +262,11 @@ as JSON; the backend renders the text (spec Clarifications, FR-066a–c).
   | `LINKING_SOUND_ERRORS` | ai | pairs caused by connected speech, e.g. "gonna"/"going to" (`pairRefs`) |
   | `SUGGEST_VIDEO_TYPE` | ai | one of `slower_speech`, `clear_accent`, `conversation`, `lecture`, `news` |
 
+  Added 2026-12-16 so that no section of FR-066 is empty: `SENTENCES_COMPLETED` and
+  `NO_REPEATED_MISTAKES` (strengths), `REPEATED_MISTAKES` (top 5 repeated pairs) and
+  `ACCURACY_STEADY` (change below the threshold). A lesson report covers all practice of the
+  lesson up to its first completion.
+
   The report is `ready` as soon as rule insights exist (no waiting for the AI).
 - **Pairs sent to the AI (decision 2026-12-16)**: only pairs repeated at least
   `reports.minPairCount` (2) times whose words are made of letters (with `'`, `-` or a space
