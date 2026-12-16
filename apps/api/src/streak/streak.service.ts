@@ -31,12 +31,10 @@ export class StreakService {
     const { timezone } = await this.prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { timezone: true } });
     const today = localDay(this.clock.now(), userTimeZone(timezone, this.config.quota.timeZone));
 
-    // the longest streak needs every study day, the heatmap only the last year
-    const studyDays = (
-      await this.prisma.dailyActivity.findMany({ where: { userId, qualified: true }, select: { date: true } })
-    ).map((r) => dateToDay(r.date));
+    // One read, so "today counts" and today's minutes never disagree. The longest streak needs
+    // every study day, the heatmap only the last year.
     const rows = await this.prisma.dailyActivity.findMany({
-      where: { userId, date: { gte: dayToDate(heatmapStart(today, heatmapDays)) } },
+      where: { userId, OR: [{ qualified: true }, { date: { gte: dayToDate(heatmapStart(today, heatmapDays)) } }] },
       select: {
         date: true,
         activeSeconds: true,
@@ -46,6 +44,7 @@ export class StreakService {
         qualified: true,
       },
     });
+    const studyDays = rows.filter((r) => r.qualified).map((r) => dateToDay(r.date));
     return {
       today,
       current: currentStreak(studyDays, today),

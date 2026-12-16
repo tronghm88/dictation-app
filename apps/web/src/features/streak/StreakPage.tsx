@@ -3,9 +3,9 @@ import { Link } from 'react-router';
 import type { Streak } from '../../api/types';
 import { useApi } from '../../app/auth/AuthContext';
 import { Heatmap } from './Heatmap';
+import { streakQueryKey } from './streakQuery';
 import styles from './streak.module.css';
 
-export const streakQueryKey = ['streak'] as const;
 
 /** Whether today counts already, and what is missing (FR-070; the numbers come from the api). */
 function Today({ streak }: { streak: Streak }) {

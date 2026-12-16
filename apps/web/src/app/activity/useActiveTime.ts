@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import type { QueryClient } from '@tanstack/react-query';
 import type { ApiClient } from '../../api';
 import { mySettingsQueryKey } from '../../features/settings/settingsQuery';
+import { streakQueryKey } from '../../features/streak/streakQuery';
 import { useApi } from '../auth/AuthContext';
 import { ActivityCounter } from './activity-counter';
 
@@ -22,11 +24,15 @@ const INTERACTIONS = ['pointerdown', 'pointermove', 'keydown', 'touchstart', 'to
 /** Only the window the learner works in counts, so two open tabs never count the same time. */
 const inUse = () => document.visibilityState !== 'hidden' && document.hasFocus();
 
-const createCounter = (api: ApiClient, kind: ActivityKind) =>
+const createCounter = (api: ApiClient, client: QueryClient, kind: ActivityKind) =>
   new ActivityCounter({
     now: () => performance.now(),
     // keepalive: the call must survive leaving the page
-    send: (activeSeconds) => api.post('/activity', { body: { activeSeconds, kind }, keepalive: true }),
+    send: async (activeSeconds) => {
+      await api.post('/activity', { body: { activeSeconds, kind }, keepalive: true });
+      // the streak page may be open already and have read today's minutes before this call
+      void client.invalidateQueries({ queryKey: streakQueryKey });
+    },
   });
 
 /**
@@ -35,7 +41,8 @@ const createCounter = (api: ApiClient, kind: ActivityKind) =>
  */
 export function useActiveTime(kind: ActivityKind, { enabled = true, playing = false }: ActiveTimeOptions = {}) {
   const api = useApi();
-  const [counter] = useState(() => createCounter(api, kind));
+  const client = useQueryClient();
+  const [counter] = useState(() => createCounter(api, client, kind));
   const settings = useQuery({
     queryKey: mySettingsQueryKey,
     queryFn: () => api.get('/me/settings'),
