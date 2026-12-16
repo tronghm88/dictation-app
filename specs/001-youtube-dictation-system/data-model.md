@@ -239,6 +239,9 @@ Errors are computed from the **first** submit of the attempt, matching `first_su
 | completed_at | timestamptz | time of the last sentence |
 | local_date | date | in the user's time zone |
 
+The migration fills both tables from practice done before it (owner decision 2026-12-16): a lesson
+is completed when every sentence had a finished attempt; active time was not measured, so it is 0.
+
 ### `daily_activity`
 | Column | Type | Rules |
 |---|---|---|
@@ -260,7 +263,7 @@ Errors are computed from the **first** submit of the attempt, matching `first_su
 | user_id | uuid FK users | |
 | scope | enum `lesson, week, month` | |
 | ref_id | uuid null | video id for lesson reports |
-| period_start, period_end | date **[new]** | for week/month |
+| period_start, period_end | date **[new]** | first and last local day; the completion day for a lesson report |
 | input | jsonb | aggregates, hardest segment IDs and top error pairs `{ref, expected, typed, errorType, count}` (F-35, FR-065a) |
 | rule_insights | jsonb **[new]** | `[{code, params}]` chosen by code rules (FR-066a) |
 | ai_insights | jsonb null **[new]** | `[{code, pairRefs?, value?}]` validated AI codes (FR-066b) |
@@ -272,7 +275,7 @@ Errors are computed from the **first** submit of the attempt, matching `first_su
 | ai_attempts | smallint default 0 **[new]** | max 3 |
 | ai_error | text null **[new]** | last provider/validation error, API key redacted |
 | ai_next_attempt_at | timestamptz null **[new]** | backoff |
-| created_at, updated_at | timestamptz | unique (user_id, scope, ref_id, period_start) |
+| created_at, updated_at | timestamptz | unique (user_id, scope, ref_id, period_start), NULLS NOT DISTINCT |
 
 ---
 

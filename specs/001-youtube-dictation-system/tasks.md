@@ -245,13 +245,13 @@ sentences and weekly trend.
 
 ### Tests for User Story 5 (write first, must fail) ⚠️
 
-- [ ] T103 [P] [US5] Write failing Vitest tests for `classifyErrors` (rules in order: word_boundary, missing_function_word, missing/extra, inflection, spelling, wrong_word; `recieve/receive` spelling; "go store" for "go to the store" → 2× missing_function_word; `want/wanted` inflection; `alot/a lot` word_boundary; `their/there` spelling; `cat/house` wrong_word) in `packages/grading/test/errors.test.ts`
+- [x] T103 [P] [US5] Write failing Vitest tests for `classifyErrors` (rules in order: word_boundary, missing_function_word, missing/extra, inflection, spelling, wrong_word; `recieve/receive` spelling; "go store" for "go to the store" → 2× missing_function_word; `want/wanted` inflection; `alot/a lot` word_boundary; `their/there` spelling; `cat/house` wrong_word) in `packages/grading/test/errors.test.ts`
 - [ ] T104 [P] [US5] Write failing integration tests: finish stores `word_errors` from the first submit and `first_submit_accuracy`; `GET /stats` returns error-type shares, hardest sentences with speech rate, weekly trend, user-scoped, in `apps/api/test/integration/stats.spec.ts`
 
 ### Implementation for User Story 5
 
-- [ ] T105 [US5] Implement `classifyErrors` with `packages/grading/data/function-words.json` and suffix rules in `packages/grading/src/errors.ts`
-- [ ] T106 [US5] Store `word_errors` and `first_submit_accuracy` in attempt finish using `classifyErrors` in `apps/api/src/practice/finish.service.ts`
+- [x] T105 [US5] Implement `classifyErrors` with `packages/grading/data/function-words.json` and suffix rules in `packages/grading/src/errors.ts`
+- [x] T106 [US5] Store `word_errors` and `first_submit_accuracy` in attempt finish using `classifyErrors` in `apps/api/src/practice/practice.service.ts`
 - [ ] T107 [US5] Implement `GET /stats` aggregation queries in `apps/api/src/stats/`
 - [ ] T108 [P] [US5] Implement statistics page (error-type chart, hardest sentences list with speech rate, weekly trend chart; responsive) in `apps/web/src/features/stats/`
 
@@ -307,7 +307,7 @@ configurable provider) + text rendered in the learner's language.
 
 ### Implementation for User Story 7
 
-- [ ] T129 [US7] Add `lesson_completions` and `daily_activity` to `apps/api/prisma/schema.prisma` per data-model.md §4 and migrate
+- [x] T129 [US7] Add `lesson_completions` and `daily_activity` to `apps/api/prisma/schema.prisma` per data-model.md §4 and migrate
 - [ ] T130 [US7] Implement `POST /activity` and daily counters (sentences done on finish, cards reviewed on review, first completion insert) in `apps/api/src/streak/activity.service.ts`, called from `apps/api/src/practice/` and `apps/api/src/notebook/`
 - [ ] T131 [US7] Implement `GET /streak` (current, longest, heatmap) in `apps/api/src/streak/`
 - [ ] T132 [P] [US7] Implement the client active-time counter used by the lesson and flashcard pages (`POST /activity` every 60 s and on page hide) in `apps/web/src/app/activity/`

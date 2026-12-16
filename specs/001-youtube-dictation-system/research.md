@@ -228,7 +228,7 @@ it depends on library versions or hardware behaviour that this plan cannot confi
   - Lesson completion: when the last open sentence becomes completed/skipped, the server
     inserts into `lesson_completions` only if no row exists for `(user_id, video_id)`; only
     that first insert increments `daily_activity.lessons_completed` (clarification Q2). It also
-    creates a `pending` lesson report (R12).
+    creates the lesson report, `ready` with its rule insights (R12).
   - Streak is computed on read from `daily_activity.qualified` in the user's time zone.
 - **Rationale**: FR-032a/b, FR-070–FR-074; server-side day boundaries (F-39).
 - **Alternatives considered**: server-side heartbeats with interaction events (more traffic,
@@ -263,6 +263,9 @@ as JSON; the backend renders the text (spec Clarifications, FR-066a–c).
   | `SUGGEST_VIDEO_TYPE` | ai | one of `slower_speech`, `clear_accent`, `conversation`, `lecture`, `news` |
 
   The report is `ready` as soon as rule insights exist (no waiting for the AI).
+- **Pairs sent to the AI (decision 2026-12-16)**: only pairs repeated at least
+  `reports.minPairCount` (2) times whose words are made of letters (with `'`, `-` or a space
+  between them, at most 40 characters), so an email or a number typed by mistake is never sent.
 - **Step 3 — AI insights (async)**: if `AI_REPORTS_ENABLED`, a scheduled task (every minute)
   sends **only the aggregates and the error pairs** (no sentences, no IDs except local `ref`
   numbers) with a JSON Schema. The schema allows only `ai` codes, `pairRefs` that exist in the
@@ -301,7 +304,7 @@ as JSON; the backend renders the text (spec Clarifications, FR-066a–c).
 
   | Variable | Example | Notes |
   |---|---|---|
-  | `AI_REPORTS_ENABLED` | `true` | `false` → reports are not generated; stats still work |
+  | `AI_REPORTS_ENABLED` | `true` | `false` (default) → reports have only their rule insights, `ai_status = disabled` (FR-069; corrected 2026-12-16) |
   | `AI_PROVIDER` | `anthropic` \| `openai` \| `gemini` | |
   | `AI_MODEL` | free text, e.g. `claude-opus-5-5` | not validated against a list, so new models need no code change |
   | `AI_API_KEY` | (secret) | never logged; redacted from errors |
