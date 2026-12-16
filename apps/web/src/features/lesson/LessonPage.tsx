@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router';
 import { isApiError } from '../../api';
 import type { Lesson, VocabItem } from '../../api';
+import { useActiveTime } from '../../app/activity/useActiveTime';
 import { useApi } from '../../app/auth/AuthContext';
 import { usePlayer } from '../../player/usePlayer';
 import type { PlayerSource } from '../../player/usePlayer';
@@ -146,6 +147,7 @@ function LessonView({ data, onRestart }: { data: LessonData; onRestart(): Promis
 
   const playerSource = useMemo(() => playerSourceOf(data), [data]);
   const { attachHost, ...player } = usePlayer(playerSource, data.player);
+  useActiveTime('dictation', { playing: player.playing });
   const isAudio = data.source === 'audio';
   const playerText = PLAYER_TEXT[data.source];
   const navigate = useNavigate();
