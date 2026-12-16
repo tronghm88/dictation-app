@@ -98,7 +98,7 @@ function formatDate(value: string | undefined): string | null {
 }
 
 /** 605 → "10:05", 3725 → "1:02:05". */
-function formatDuration(seconds: number | null | undefined): string | null {
+export function formatDuration(seconds: number | null | undefined): string | null {
   if (seconds === null || seconds === undefined || !Number.isFinite(seconds) || seconds < 0) return null;
   const total = Math.round(seconds);
   const h = Math.floor(total / 3600);
@@ -108,7 +108,7 @@ function formatDuration(seconds: number | null | undefined): string | null {
 }
 
 /** Title, else the YouTube id; audio lessons (no YouTube id) fall back to "Bài học" (spec 002). */
-const videoTitle = (v: Video) => v.title || v.youtubeId || (v.source === 'audio' ? 'Bài học' : 'Video');
+export const videoTitle = (v: Video) => v.title || v.youtubeId || (v.source === 'audio' ? 'Bài học' : 'Video');
 
 /** Category, level and tags of a library lesson (spec 004 FR-036: "not set" values are named). */
 function libraryMeta(v: Video): string {

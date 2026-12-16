@@ -28,7 +28,7 @@ const LIST_QUERY_SCHEMA = {
   type: 'object',
   properties: {
     origin: { enum: ['mine', 'library'] },
-    categoryId: { type: 'string', format: 'uuid' },
+    categoryId: { anyOf: [{ type: 'string', format: 'uuid' }, { const: 'none' }] },
     level: { enum: ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'] },
     tag: {
       oneOf: [

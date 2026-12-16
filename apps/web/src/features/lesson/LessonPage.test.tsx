@@ -770,7 +770,8 @@ describe('LessonPage suggest to library (spec 004 US4, T053)', () => {
         'GET /me/limits': [json(200, limitsBody(false))],
       }),
     );
-    await waitFor(() => expect(calls(fetch, 'GET', '/me/limits')).toHaveLength(1));
+    // The layout (library nav item) and this page share the limits query; wait until it loaded.
+    await waitFor(() => expect(calls(fetch, 'GET', '/me/limits').length).toBeGreaterThanOrEqual(1));
     expect(screen.queryByRole('button', { name: ACTION })).not.toBeInTheDocument();
   });
 

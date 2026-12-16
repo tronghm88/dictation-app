@@ -168,7 +168,7 @@ class LibraryBackend {
       origin === 'mine' || !this.readable(who)
         ? []
         : this.libraryVideos()
-            .filter((l) => !categoryId || l.category?.id === categoryId)
+            .filter((l) => !categoryId || (categoryId === 'none' ? l.category === null : l.category?.id === categoryId))
             .filter((l) => !level || l.cefrLevel === level)
             .filter((l) => tags.every((t) => l.tags.includes(t)))
             .map((l) => this.asVideo(l));
@@ -196,6 +196,18 @@ class LibraryBackend {
     return { categories, levels, tags };
   }
 
+  /** `GET /library/categories` (fast 20261214-203557): ready lessons per category, admin order. */
+  private libraryCategories() {
+    const lessons = this.libraryVideos();
+    const count = (id: string | null) => lessons.filter((l) => (l.category?.id ?? null) === id).length;
+    return {
+      categories: this.categories
+        .map((c) => ({ ...c, lessonCount: count(c.id) }))
+        .filter((c) => c.lessonCount > 0),
+      uncategorizedCount: count(null),
+    };
+  }
+
   /** The worker prepared a library lesson. */
   prepared(id: string, fields: Partial<LibraryItem>) {
     const item = this.library.find((l) => l.id === id);
@@ -213,6 +225,9 @@ class LibraryBackend {
     if (method === 'GET' && path === '/library/filters') {
       who.filterRequests += 1;
       return this.readable(who) ? json(route, 200, this.filters()) : problem(route, 404, 'not_found');
+    }
+    if (method === 'GET' && path === '/library/categories') {
+      return this.readable(who) ? json(route, 200, this.libraryCategories()) : problem(route, 404, 'not_found');
     }
     if (method === 'GET' && path === '/videos') {
       who.listQueries.push(url.searchParams);
@@ -667,4 +682,46 @@ test('a learner suggests an own lesson and the admin approves it into the librar
   await expect(copy).toContainText('Small talk');
   await expect(copy.getByTestId('library-meta')).toHaveText('Du lịch · A2 · small talk');
   await anna.context.close();
+});
+
+test('@fast-20261214-203557 a learner browses library categories and chooses an audio lesson', async ({
+  browser,
+}) => {
+  const backend = new LibraryBackend();
+  backend.library.push(
+    libraryItem(1, { title: 'Morning news', category: NEWS, cefrLevel: 'B1', tags: ['news'] }),
+    libraryItem(2, { title: 'Radio weather', source: 'audio', category: NEWS, durationS: 95 }),
+    libraryItem(3, { title: 'Airport talk' }),
+    libraryItem(4, { title: 'Still preparing', category: TRAVEL, status: 'processing' }),
+  );
+  backend.learners.anna = learner(true);
+  backend.learners.binh = learner(false);
+
+  const anna = await openLearner(browser, backend, 'anna');
+  await anna.page.goto('/videos');
+  await anna.page.getByRole('navigation').getByRole('link', { name: /Thư viện/ }).click();
+  await expect(anna.page).toHaveURL(/\/library$/);
+  const categories = anna.page.getByRole('list', { name: 'Chủ đề' });
+  // Travel has only a lesson that is not ready: hidden. Lessons without a category come last.
+  await expect(categories.getByRole('link')).toHaveText(['Tin tức2 bài', 'Chưa phân loại1 bài']);
+
+  await categories.getByRole('link', { name: /Tin tức/ }).click();
+  await expect(anna.page.getByRole('heading', { name: 'Tin tức' })).toBeVisible();
+  await expect(row(anna.page, 'Morning news')).toContainText('Video');
+  const radio = row(anna.page, 'Radio weather');
+  await expect(radio).toContainText('Audio');
+  await expect(radio).toContainText('1:35 · Chưa có trình độ');
+  expect(lastQuery(anna.who)).toBe(`origin=library&categoryId=${NEWS.id}`);
+  await radio.getByRole('link', { name: 'Mở bài học: Radio weather' }).click();
+  await expect(anna.page).toHaveURL(new RegExp(`/videos/${LIB(2)}$`));
+  await anna.context.close();
+
+  // Binh has no library access: no nav item, and the page says the library is not open.
+  const binh = await openLearner(browser, backend, 'binh');
+  await binh.page.goto('/videos');
+  await expect(binh.page.getByTestId('quota-line')).toBeVisible();
+  await expect(binh.page.getByRole('navigation').getByRole('link', { name: /Thư viện/ })).toHaveCount(0);
+  await binh.page.goto('/library');
+  await expect(binh.page.getByText('Thư viện chưa mở cho tài khoản của bạn.')).toBeVisible();
+  await binh.context.close();
 });

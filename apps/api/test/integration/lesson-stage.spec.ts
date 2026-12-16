@@ -170,7 +170,9 @@ describe('lesson stage and progress (spec 004 US2)', () => {
       expect(byId.get(ready.videoId)).toMatchObject({ status: 'ready', errorCode: null, progress: null, cancellable: false });
     });
 
-    it('a readable library lesson that is still queued is shown with progress but never cancellable', async () => {
+    // Changed 2026-12-14 (fast 20261214-203557): learners see library lessons only when ready, so
+    // a queued library lesson (and its queue position) is no longer listed; it stays not deletable.
+    it('a readable library lesson that is still queued is not listed and cannot be cancelled', async () => {
       const me = await loginAs(app);
       await testPrisma().user.update({ where: { id: me.userId }, data: { libraryAccess: true } });
       const libraryId = await libraryAccountIdForTest();
@@ -178,8 +180,8 @@ describe('lesson stage and progress (spec 004 US2)', () => {
       app = await createTestApp({ LESSON_DAILY_QUOTA_DEFAULT: '100', WORKER_DAILY_JOB_CAP: '10', LIBRARY_ENABLED: 'true' });
       const lib = await queued(libraryId, 5);
       const res = await list(me.accessToken);
-      const item = (res.body as Array<{ id: string }>).find((v) => v.id === lib.videoId);
-      expect(item).toMatchObject({ progress: { stage: 'waiting', queuePosition: 1 }, cancellable: false });
+      expect(res.status).toBe(200);
+      expect((res.body as Array<{ id: string }>).map((v) => v.id)).not.toContain(lib.videoId);
       expect((await http().delete(`/api/videos/${lib.videoId}`).set('Authorization', `Bearer ${me.accessToken}`)).status).toBe(
         404,
       );

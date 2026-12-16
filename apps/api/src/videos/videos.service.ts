@@ -134,6 +134,7 @@ export type VideoOriginFilter = 'mine' | 'library';
  * is left out as soon as that filter is set.
  */
 export interface LibraryListFilter {
+  /** A category id, or `none` for library lessons without a category (fast 20261214-203557) */
   categoryId?: string;
   level?: Cefr;
   /** Normalised tags */
@@ -145,6 +146,12 @@ export interface LibraryFiltersDto {
   categories: Array<{ id: string; name: string }>;
   levels: Cefr[];
   tags: string[];
+}
+
+/** `LibraryCategories` of the public contract (fast 20261214-203557). */
+export interface LibraryCategoriesDto {
+  categories: Array<{ id: string; name: string; lessonCount: number }>;
+  uncategorizedCount: number;
 }
 
 const CEFR_ORDER: readonly Cefr[] = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'];
@@ -309,13 +316,16 @@ export class VideosService {
       origin === 'mine' ? [{ userId: viewer.userId }] : origin === 'library' ? [{ userId: { not: viewer.userId } }] : [];
     const library: Prisma.VideoWhereInput = {
       userId: { not: viewer.userId },
-      ...(filter.categoryId ? { categoryId: filter.categoryId } : {}),
+      ...(filter.categoryId ? { categoryId: filter.categoryId === 'none' ? null : filter.categoryId } : {}),
       ...(filter.level ? { cefrLevel: filter.level } : {}),
       ...(filter.tags && filter.tags.length > 0 ? { tags: { hasEvery: filter.tags } } : {}),
     };
     const filtered = Object.keys(library).length > 1 ? [{ OR: [{ userId: viewer.userId }, library] }] : [];
+    // Learners see a library lesson only once it is ready (fast 20261214-203557); own lessons in
+    // every status.
+    const readyLibrary: Prisma.VideoWhereInput = { OR: [{ userId: viewer.userId }, { status: 'ready' }] };
     return this.prisma.video.findMany({
-      where: { AND: [readableVideoWhere(viewer, this.config), ...only, ...filtered] },
+      where: { AND: [readableVideoWhere(viewer, this.config), readyLibrary, ...only, ...filtered] },
       include: videoRowInclude(viewer.userId),
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     });
@@ -353,6 +363,33 @@ export class VideosService {
       categories,
       levels: CEFR_ORDER.filter((l) => used.has(l)),
       tags: tags.map((t) => t.tag),
+    };
+  }
+
+  /**
+   * `GET /library/categories` (fast 20261214-203557): categories in the admin's order with the
+   * number of ready library lessons the learner may read; empty categories are left out.
+   * `404 not_found` when the learner cannot see the library.
+   */
+  async libraryCategories(userId: string): Promise<LibraryCategoriesDto> {
+    const viewer = await loadViewer(this.prisma, userId);
+    if (!this.config.library.enabled || !viewer.libraryAccess) {
+      throw new ProblemException(404, { code: 'not_found', detail: 'The library is not available' });
+    }
+    const ready: Prisma.VideoWhereInput = {
+      AND: [readableVideoWhere(viewer, this.config), { userId: viewer.libraryId, status: 'ready' }],
+    };
+    const [categories, uncategorizedCount] = await Promise.all([
+      this.prisma.libraryCategory.findMany({
+        where: { videos: { some: ready } },
+        select: { id: true, name: true, _count: { select: { videos: { where: ready } } } },
+        orderBy: [{ position: 'asc' }, { createdAt: 'asc' }],
+      }),
+      this.prisma.video.count({ where: { AND: [ready, { categoryId: null }] } }),
+    ]);
+    return {
+      categories: categories.map((c) => ({ id: c.id, name: c.name, lessonCount: c._count.videos })),
+      uncategorizedCount,
     };
   }
 

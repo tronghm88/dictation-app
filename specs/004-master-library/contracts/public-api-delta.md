@@ -25,8 +25,11 @@ New fields:
 
 ## `GET /api/videos` (changed)
 
-Query (all optional): `origin=mine|library`, `categoryId`, `level`, `tag` (repeatable; all must
-match). Returns own lessons + readable library lessons (research R2), newest first. Filters by
+Query (all optional): `origin=mine|library`, `categoryId` (a category id, or `none` for library
+lessons without a category; `none` added 2026-12-14, #20261214-203557), `level`, `tag`
+(repeatable; all must match). Returns own lessons (every status) + readable library lessons
+(research R2) that are `ready` (changed 2026-12-14, #20261214-203557; was: "own lessons +
+readable library lessons"), newest first. Filters by
 category/level/tag apply to library lessons only (FR-035). Library lessons without a category or
 level are included only when no category/level filter is set (FR-036).
 
@@ -34,6 +37,12 @@ level are included only when no category/level filter is set (FR-036).
 
 `200 { categories: [{ id, name }], levels: ["A1"…"C2"], tags: ["…"] }` — only values used by
 readable library lessons. `404 not_found` when the learner cannot see the library.
+
+## `GET /api/library/categories` (new, 2026-12-14, #20261214-203557)
+
+`200 { categories: [{ id, name, lessonCount }], uncategorizedCount }` — categories in the admin's
+order with the number of ready library lessons the learner may read; categories with none are
+left out. `404 not_found` when the learner cannot see the library (FR-038a, FR-038c).
 
 ## `GET /api/me/limits` (new)
 

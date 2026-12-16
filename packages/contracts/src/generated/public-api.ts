@@ -357,13 +357,14 @@ export interface paths {
         };
         /**
          * List own lessons and readable library lessons, newest first (F-03; spec 004 FR-005, FR-035, FR-036)
-         * @description Filters by category, level and tag apply to library lessons only. Library lessons without a category or level are included only when no category or level filter is set.
+         * @description Library lessons are listed only when they are ready; own lessons in every status (fast 20261214-203557). Filters by category, level and tag apply to library lessons only. Library lessons without a category or level are included only when no category or level filter is set.
          */
         get: {
             parameters: {
                 query?: {
                     origin?: "mine" | "library";
-                    categoryId?: string;
+                    /** @description A category id, or `none` for library lessons without a category (fast 20261214-203557) */
+                    categoryId?: string | "none";
                     level?: components["schemas"]["Cefr"];
                     /** @description Repeatable; every tag must match */
                     tag?: string[];
@@ -738,6 +739,46 @@ export interface paths {
                     };
                     content: {
                         "application/json": components["schemas"]["LibraryFilters"];
+                    };
+                };
+                404: components["responses"]["Problem"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/library/categories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Library categories with their number of ready lessons, in the admin's order (fast 20261214-203557)
+         * @description Only categories with at least one ready library lesson the learner may read. `uncategorizedCount` counts ready library lessons without a category. 404 when the learner cannot see the library (switch off or no access).
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LibraryCategories"];
                     };
                 };
                 404: components["responses"]["Problem"];
@@ -3271,6 +3312,15 @@ export interface components {
             categories: components["schemas"]["Category"][];
             levels: components["schemas"]["Cefr"][];
             tags: string[];
+        };
+        LibraryCategories: {
+            categories: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+                lessonCount: number;
+            }[];
+            uncategorizedCount: number;
         };
         MyLimits: {
             /** @description null = unlimited */

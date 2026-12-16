@@ -278,6 +278,20 @@ the matching lesson.
    opens, **Then** the admin sets category, level and tags in the same step.
 7. **Given** a learner's own lesson ("Mine"), **When** the learner views it, **Then** it has no
    category or tags (only library lessons have them).
+8. **Given** categories "Business English" (2 ready lessons) and "Travel" (1 ready lesson) and 1
+   ready lesson without a category, **When** a learner with library access opens "Thư viện" from
+   the main navigation, **Then** they see "Business English — 2 bài", "Travel — 1 bài" and
+   "Chưa phân loại — 1 bài", in the admin's order with "Chưa phân loại" last; a category whose
+   lessons are all still being prepared is not shown. *(added 2026-12-14, #20261214-203557)*
+9. **Given** the learner opens "Business English", **When** it has one ready YouTube lesson and one
+   ready audio lesson, **Then** both are listed with type ("Video" / "Audio"), length, level and
+   tags, and "Mở bài học" opens the chosen lesson for practice. *(added 2026-12-14, #20261214-203557)*
+10. **Given** a learner without library access, or the library switch is off, **When** they use
+    the app, **Then** there is no "Thư viện" navigation item, and opening `/library` directly
+    shows "Thư viện chưa mở cho tài khoản của bạn." *(added 2026-12-14, #20261214-203557)*
+11. **Given** the admin added a library lesson that is waiting, being prepared or failed, **When**
+    a learner with access opens any lesson list, **Then** the lesson is not shown; it appears once
+    it is ready. *(added 2026-12-14, #20261214-203557)*
 
 ---
 
@@ -499,6 +513,24 @@ the learner sees "Estimated level" on their own lesson.
   "Uncategorized" / "Level not set".
 - **FR-037**: Category, level and tag changes MUST be saved in the audit log.
 - **FR-038**: Learners' own lessons MUST NOT have categories or tags.
+- **FR-038a**: A learner who can see the library (FR-004) MUST have a "Thư viện" page, reached
+  from the main navigation, that lists the library categories in the admin's order, each with
+  its name and number of ready library lessons. Categories without a ready lesson MUST NOT be
+  shown; when ready lessons without a category exist, a "Chưa phân loại" entry with their number
+  MUST be shown last. An empty library shows "Thư viện chưa có bài nào." *(added 2026-12-14,
+  #20261214-203557)*
+- **FR-038b**: Opening a category (or "Chưa phân loại") MUST show its ready library lessons,
+  newest first, YouTube and audio together, each with title, type, length, confirmed level (or
+  "Level not set") and tags, and an action that opens the lesson for practice; the page MUST
+  link back to the category list, and an empty category shows "Chủ đề này chưa có bài nào."
+  *(added 2026-12-14, #20261214-203557)*
+- **FR-038c**: The "Thư viện" navigation item MUST be shown only to a learner who can see the
+  library; for any other learner the category list MUST answer "not found" and the page MUST show
+  "Thư viện chưa mở cho tài khoản của bạn." *(added 2026-12-14, #20261214-203557)*
+- **FR-038d**: In a learner's lesson lists, a library lesson MUST be shown only when it is ready;
+  library lessons that are waiting, being prepared or failed, and their queue position or error,
+  MUST NOT be shown to learners. A learner's own lessons are shown in every status.
+  *(added 2026-12-14, #20261214-203557)*
 
 **Estimated CEFR level (all new lessons)**
 

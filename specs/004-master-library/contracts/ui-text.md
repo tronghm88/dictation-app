@@ -8,6 +8,8 @@ the spec; the Vietnamese text is a draft the owner reviews before release.
 | Route | Change |
 |---|---|
 | `/` (lesson list) | "Library" / "Mine" labels and filter; library filters (category, level, tag); live stage, queue position, "Cancel"; quota line |
+| `/library` (new, 2026-12-14, #20261214-203557) | Category cards with ready-lesson counts, "Chưa phân loại" last; nav item "Thư viện" only when the library is visible |
+| `/library/:categoryId` (new, 2026-12-14, #20261214-203557) | Ready lessons of the category (`none` = without category): type, length, level, tags, "Mở bài học"; back link |
 | `/videos/new` (add) | Tabs "YouTube link" / "Audio file" (one file); quota and limits shown before adding |
 | `/lessons/:id` | No "correct" action on library lessons; "Suggest to library" on own ready lessons; "Estimated level" panel on own lessons |
 
@@ -50,6 +52,14 @@ daily quota, "Move lessons to library").
 | level.notSet | Level not set | Chưa có trình độ |
 | category.none | Uncategorized | Chưa phân loại |
 | library.readOnly | Library lessons cannot be corrected. Use "Report wrong answer". | Không sửa được câu trong bài thư viện. Hãy dùng "Báo đáp án sai". |
+| library.nav | Library | Thư viện |
+| library.lessonCount | {n} lessons | {n} bài |
+| library.empty | The library has no lessons yet. | Thư viện chưa có bài nào. |
+| library.closed | The library is not open for your account. | Thư viện chưa mở cho tài khoản của bạn. |
+| library.categoryEmpty | This category has no lessons yet. | Chủ đề này chưa có bài nào. |
+| library.back | ← Library | ← Thư viện |
+| library.loadError | The library could not be loaded. Try again. | Không tải được thư viện. Hãy thử lại. |
+| library.lessonsLoadError | The lessons could not be loaded. Try again. | Không tải được danh sách bài. Hãy thử lại. |
 | admin.categoryInUse | {n} lessons use this category. Move them first. | {n} bài đang dùng mục này. Hãy chuyển chúng trước. |
 
 ## Sign-up data note (spec 003, version bump)
