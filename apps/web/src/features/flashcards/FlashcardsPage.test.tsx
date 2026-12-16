@@ -1,8 +1,8 @@
-import { screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { Card } from '../../api';
-import { json, mockBackend, problem, renderApp } from '../../test/renderApp';
+import { json, mockBackend, noContent, problem, renderApp } from '../../test/renderApp';
 
 const card = (n: number, over: Partial<Card> = {}): Card => ({
   id: `c-${n}`,
@@ -127,5 +127,31 @@ describe('FlashcardsPage (T102, US4)', () => {
     await user.click(await screen.findByRole('button', { name: 'Kiểm tra thẻ đến hạn' }));
     expect(await screen.findByText('word 3')).toBeInTheDocument();
     await waitFor(() => expect(screen.getByText('1/1')).toBeInTheDocument());
+  });
+});
+
+describe('active study time (001 US7, T132)', () => {
+  it('reports the review time, and stops when no card is left', async () => {
+    let now = 1000;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    try {
+      const fetch = backend([card(1)], { 'POST /activity': [noContent()] });
+      const { unmount } = renderApp('/flashcards', fetch);
+      fireEvent.pointerDown(await screen.findByRole('button', { name: 'Lật thẻ' }));
+      now += 20_000;
+      fireEvent.click(screen.getByRole('button', { name: 'Lật thẻ' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Nhớ' }));
+      await screen.findByText(/Bạn đã ôn xong/);
+      fireEvent.pointerDown(document.body);
+      now += 50_000;
+      unmount();
+      const sent = fetch.mock.calls.filter(([u]) => u === '/api/activity');
+      expect(sent.map(([, init]) => JSON.parse(String(init.body)) as unknown)).toEqual([
+        { activeSeconds: 20, kind: 'flashcards' },
+      ]);
+    } finally {
+      vi.restoreAllMocks();
+    }
   });
 });
