@@ -4,6 +4,7 @@ import { uuidv7 } from 'uuidv7';
 import { NotConfiguredAudioStore } from '../audio/audio.module';
 import { AUDIO_STORE, type AudioStore, importAudioKey, PLAYBACK_CONTENT_TYPE } from '../audio/audio-store';
 import { storeCall } from '../audio/store-call';
+import { auditDetail, AuditService } from '../audit/audit.service';
 import type { AppConfig } from '../common/config/config';
 import { APP_CONFIG } from '../common/config/config.module';
 import { libraryAccountId } from '../common/db/lesson-access';
@@ -12,6 +13,7 @@ import { userScoped } from '../common/db/user-scoped';
 import { ProblemException } from '../common/http/problem';
 import { validateBody } from '../common/http/validate';
 import type { ClaimingDevice } from '../jobs/jobs.service';
+import { findOrCreateCategory } from '../library/categories';
 import {
   AUDIO_INGEST_SCHEMAS,
   type AudioLessonInBody,
@@ -66,6 +68,7 @@ export class AudioIngestService {
     private readonly prisma: PrismaService,
     @Inject(AUDIO_STORE) private readonly store: AudioStore,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
+    private readonly audit: AuditService,
   ) {}
 
   /** Which fingerprints the library already has, and the settings for this import. */
@@ -130,6 +133,8 @@ export class AudioIngestService {
     const issues = checkTranscribeResult(lesson.result);
     const title = cleanTitle(lesson.title);
     if (!title) issues.push({ path: '/title', message: 'must have 1-200 characters after removing control characters' });
+    const category = lesson.category?.trim();
+    if (category === '') issues.push({ path: '/category', message: 'must have 1-60 characters after trimming' });
     // only the key `upload-url` gave for this file: no other object can be attached (checked before any store call)
     if (lesson.audioKey !== importAudioKey(sha256)) {
       issues.push({ path: '/audioKey', message: 'must be the key from upload-url for this sha256' });
@@ -175,12 +180,13 @@ export class AudioIngestService {
       throw tooLarge(maxBytes);
     }
 
-    // 5. one transaction: the library row and its content
+    // 5. one transaction: the category when it is new, the library row and its content
     const libraryId = await libraryAccountId(this.prisma);
     const videoId = uuidv7();
     try {
       await this.prisma.$transaction(
         async (tx) => {
+          const categoryId = category ? await this.categoryId(tx, category, device) : null;
           await userScoped(tx.video, libraryId).create({
             data: {
               id: videoId,
@@ -194,6 +200,7 @@ export class AudioIngestService {
               audioSha256: sha256,
               audioKey: lesson.audioKey,
               audioBytes: BigInt(object.bytes),
+              categoryId,
             },
           });
           await storeLessonData(tx, libraryId, videoId, lesson.result);
@@ -217,6 +224,18 @@ export class AudioIngestService {
       throw err;
     }
     return { videoId, created: true };
+  }
+
+  /** Category of a `--category` import; a new one is created with its audit row (spec 004 FR-037). */
+  private async categoryId(tx: Prisma.TransactionClient, name: string, device: ClaimingDevice): Promise<string> {
+    const { id, created } = await findOrCreateCategory(tx, name);
+    if (created) {
+      await this.audit.record(
+        { kind: 'category_add', outcome: 'success', detail: auditDetail.categoryAddByWorker(id, name, device.id) },
+        tx,
+      );
+    }
+    return id;
   }
 
   /** `serves_library` device (004 research R11) and a configured store, in this order. */

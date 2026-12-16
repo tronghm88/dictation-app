@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { AudioModule } from '../audio/audio.module';
+import { AuditModule } from '../audit/audit.module';
 import { DevicesModule } from '../devices/devices.module';
 import { JobsModule } from '../jobs/jobs.module';
 import { AudioIngestController } from './audio-ingest.controller';
@@ -9,7 +10,7 @@ import { IngestController } from './ingest.controller';
 import { IngestService } from './ingest.service';
 
 @Module({
-  imports: [DevicesModule, JobsModule, AudioModule],
+  imports: [DevicesModule, JobsModule, AudioModule, AuditModule],
   controllers: [IngestController, AudioIngestController],
   providers: [IngestService, IngestRateLimitGuard, AudioIngestService],
 })

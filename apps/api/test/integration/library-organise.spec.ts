@@ -245,6 +245,92 @@ describe('organise and filter the library (spec 004 US6)', () => {
     });
   });
 
+  describe('PUT /admin/library/category (fast 20261216-212457)', () => {
+    const putCategory = (body: object) =>
+      http().put('/api/admin/library/category').set('Origin', TEST_ORIGIN).set('Cookie', cookie).send(body);
+    const metaOf = (id: string) =>
+      prisma.video.findUniqueOrThrow({ where: { id }, select: { categoryId: true, cefrLevel: true, tags: true } });
+    const metaAudit = () => prisma.auditEvent.findMany({ where: { kind: 'library_meta_set' }, orderBy: { id: 'asc' } });
+
+    async function audioLesson(): Promise<string> {
+      const id = await libraryLesson('libVideo009');
+      await prisma.video.update({
+        where: { id },
+        data: { source: 'audio', youtubeId: null, audioSha256: 'c'.repeat(64), audioKey: `audio/${uuidv7()}.m4a` },
+      });
+      return id;
+    }
+
+    it('sets the category of a YouTube and an audio lesson; level and tags stay; one audit row per changed lesson', async () => {
+      const video = await libraryLesson('libVideo001');
+      const audio = await audioLesson();
+      const already = await libraryLesson('libVideo002');
+      const other = await libraryLesson('libVideo003');
+      const business = await category('Business', 1);
+      await prisma.video.update({ where: { id: video }, data: { cefrLevel: 'B1', tags: ['office'] } });
+      await prisma.video.update({ where: { id: already }, data: { categoryId: business } });
+
+      const res = await putCategory({ videoIds: [video, audio, already], categoryId: business });
+      expect(res.status).toBe(200);
+      expectMatchesContract(res, 'PUT', '/admin/library/category');
+      expect(res.body).toEqual({ updated: 2 });
+      expect(await metaOf(video)).toEqual({ categoryId: business, cefrLevel: 'B1', tags: ['office'] });
+      expect((await metaOf(audio)).categoryId).toBe(business);
+      expect((await metaOf(other)).categoryId).toBeNull();
+      const audit = await metaAudit();
+      expect(audit).toHaveLength(2);
+      expect(audit.map((a) => a.detail)).toEqual(
+        expect.arrayContaining([
+          { videoId: video, categoryId: business },
+          { videoId: audio, categoryId: business },
+        ]),
+      );
+      expect(audit.every((a) => a.adminId !== null)).toBe(true);
+
+      const cleared = await putCategory({ videoIds: [video, audio], categoryId: null });
+      expect(cleared.body).toEqual({ updated: 2 });
+      expect(await metaOf(video)).toEqual({ categoryId: null, cefrLevel: 'B1', tags: ['office'] });
+    });
+
+    it('changes nothing when one lesson is a learner’s own, removed or unknown, or the category is unknown', async () => {
+      const good = await libraryLesson('libVideo001');
+      const business = await category('Business', 1);
+      const removed = await libraryLesson('libVideo002');
+      await prisma.video.update({ where: { id: removed }, data: { removedAt: new Date() } });
+      const learner = await loginAs(app, 'anna@example.com');
+      const own = (await seedFixtureLesson(prisma, learner.userId, 'ownVideo001')).videoId;
+
+      for (const bad of [own, removed, uuidv7()]) {
+        const res = await putCategory({ videoIds: [good, bad], categoryId: business });
+        expect(res.status).toBe(404);
+        expect(res.body.code).toBe('not_found');
+      }
+      const noCategory = await putCategory({ videoIds: [good], categoryId: uuidv7() });
+      expect(noCategory.status).toBe(404);
+      expectMatchesContract(noCategory, 'PUT', '/admin/library/category');
+      expect(noCategory.body.code).toBe('category_not_found');
+      expect((await metaOf(good)).categoryId).toBeNull();
+      expect(await metaAudit()).toHaveLength(0);
+    });
+
+    it('validates the body (422) and needs an admin session (401)', async () => {
+      const id = await libraryLesson('libVideo001');
+      for (const body of [
+        { videoIds: [], categoryId: null },
+        { videoIds: [id] },
+        { videoIds: ['nope'], categoryId: null },
+        { videoIds: Array.from({ length: 101 }, () => uuidv7()), categoryId: null },
+      ]) {
+        expect((await putCategory(body)).status).toBe(422);
+      }
+      const anonymous = await http()
+        .put('/api/admin/library/category')
+        .set('Origin', TEST_ORIGIN)
+        .send({ videoIds: [id], categoryId: null });
+      expect(anonymous.status).toBe(401);
+    });
+  });
+
   it('GET /library/filters answers 404 while the library is switched off', async () => {
     const off = await createTestApp();
     try {

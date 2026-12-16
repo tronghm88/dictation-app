@@ -63,6 +63,12 @@ already_in_library` with the existing id. No quota (FR-006). Audit `library_add_
 Body `{ "categoryId": "uuid|null", "cefrLevel": "A1…C2|null", "tags": ["…"] }` → `200` item.
 `422 invalid_tags` (> 10, length), `404 category_not_found`. Audit `library_meta_set`.
 
+### `PUT /api/admin/library/category` (new, 2026-12-16, #20261216-212457)
+Body `{ "videoIds": ["uuid", …], "categoryId": "uuid|null" }` (1–100 ids) → `200 { updated: n }`,
+the number of lessons whose category changed. Level and tags stay. All or nothing: `404
+not_found` when a lesson is not in the library (or was removed), `404 category_not_found`. Audit:
+one `library_meta_set` per changed lesson (FR-038f).
+
 ### `POST /api/admin/library/{id}/estimate-level`
 → `202 { jobId }`. Creates an `estimate_level` job (counts toward the worker cap, no quota,
 FR-044). `409 not_ready` unless `ready`. Audit `level_estimate_request`.

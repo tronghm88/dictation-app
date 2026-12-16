@@ -292,6 +292,15 @@ the matching lesson.
 11. **Given** the admin added a library lesson that is waiting, being prepared or failed, **When**
     a learner with access opens any lesson list, **Then** the lesson is not shown; it appears once
     it is ready. *(added 2026-12-14, #20261214-203557)*
+12. **Given** there is no category "Business", **When** the operator runs the folder import with
+    `--category "Business"` and two files are imported, **Then** "Business" exists once, last in
+    the list, and both lessons have it; a file that was already in the library keeps its category.
+    *(added 2026-12-16, #20261216-212457)*
+13. **Given** a YouTube lesson and an audio lesson on the admin library page, **When** the admin
+    selects both, chooses "Business" and presses "Đặt chủ đề cho 2 bài", **Then** both have this
+    category and their level and tags are unchanged. *(added 2026-12-16, #20261216-212457)*
+14. **Given** one of the selected lessons was removed meanwhile, **When** the admin sets the
+    category, **Then** no lesson is changed and the admin is told. *(added 2026-12-16, #20261216-212457)*
 
 ---
 
@@ -503,7 +512,8 @@ the learner sees "Estimated level" on their own lesson.
   order, and remove a category that no lesson uses. Removing a used category MUST be refused
   with the number of lessons that use it.
 - **FR-033**: Each library lesson MUST have at most one category, at most one confirmed CEFR
-  level (A1, A2, B1, B2, C1, C2) and zero or more tags, all set by the admin.
+  level (A1, A2, B1, B2, C1, C2) and zero or more tags, all set by the admin. *(changed
+  2026-12-16, #20261216-212457: the operator can also set the category in the folder import, FR-038e)*
 - **FR-034**: Tags MUST be free text of at most 40 characters, compared without letter case
   and leading or trailing spaces; a lesson MUST have at most 10 tags. When the admin types a
   tag, existing matching tags MUST be offered.
@@ -531,6 +541,15 @@ the learner sees "Estimated level" on their own lesson.
   library lessons that are waiting, being prepared or failed, and their queue position or error,
   MUST NOT be shown to learners. A learner's own lessons are shown in every status.
   *(added 2026-12-14, #20261214-203557)*
+- **FR-038e**: The folder import MUST accept an optional category name for the lessons it adds.
+  The name is 1 to 60 characters, compared without letter case and spaces at both ends. An
+  unknown category MUST be created at the end of the list together with the first stored lesson,
+  and saved in the audit log; a run that adds no lesson MUST NOT create one. Lessons that are
+  already in the library MUST NOT be changed. *(added 2026-12-16, #20261216-212457)*
+- **FR-038f**: The admin MUST be able to select several library lessons of the shown page (YouTube
+  and audio together, or all of them) and set one existing category, or none, for all of them in
+  one step. The change MUST be all or nothing, MUST NOT change levels or tags, and MUST be saved
+  in the audit log per changed lesson. *(added 2026-12-16, #20261216-212457)*
 
 **Estimated CEFR level (all new lessons)**
 

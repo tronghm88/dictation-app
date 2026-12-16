@@ -522,5 +522,9 @@ export interface AudioLessonIn {
   title: string;
   sourceName: string;
   audioKey: AudioKey;
+  /**
+   * Library category name (--category); letter case ignored, created when new
+   */
+  category?: string;
   result: TranscribeResult;
 }

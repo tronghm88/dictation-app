@@ -33,6 +33,8 @@ export interface AudioLessonInBody {
   sourceName: string;
   /** Key from `upload-url` (`audio/{uuid}.m4a`, `importAudioKey(sha256)`). */
   audioKey: string;
+  /** Library category name of `import-audio --category`; created when new. */
+  category?: string;
   /** `TranscribeResult`; may carry `levelEstimate` (stored once spec 004 US7 is built). */
   result: TranscribeResultIn & { levelEstimate?: unknown; audioKey?: string };
 }

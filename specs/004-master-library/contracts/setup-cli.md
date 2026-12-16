@@ -31,6 +31,9 @@ when made, at the end of the progress line:
 `[4/25] <name> … imported (3m12s, 142 sentences, level B1, estimate)`. Without an estimate the
 line has no level part: `[4/25] <name> … imported (3m12s, 142 sentences)`.
 
+`--category "<name>"` (added 2026-12-16, #20261216-212457) sets the library category of the
+lessons this run adds; see `import-audio-cli.md`.
+
 ## `worker run-once` (changed)
 
 - Ends the run when the api answers `204` with `X-Daily-Cap-Reached`.

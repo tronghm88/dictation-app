@@ -319,6 +319,12 @@ class LibraryBackend {
       const { sentences: _sentences, ...rest } = item;
       return json(route, 201, rest);
     }
+    if (method === 'PUT' && path === '/library/category') {
+      const { videoIds, categoryId } = body as { videoIds: string[]; categoryId: string | null };
+      const category = this.categories.find((c) => c.id === categoryId) ?? null;
+      for (const item of this.library) if (videoIds.includes(item.id)) item.category = category;
+      return json(route, 200, { updated: videoIds.length });
+    }
     const detail = /^\/library\/([^/]+)$/.exec(path);
     if (method === 'GET' && detail) {
       const item = this.library.find((l) => l.id === detail[1]);
@@ -724,4 +730,25 @@ test('@fast-20261214-203557 a learner browses library categories and chooses an 
   await binh.page.goto('/library');
   await expect(binh.page.getByText('Thư viện chưa mở cho tài khoản của bạn.')).toBeVisible();
   await binh.context.close();
+});
+
+test('@fast-20261216-212457 the admin sets one category for a video and an audio file', async ({ browser }) => {
+  const backend = new LibraryBackend();
+  backend.library.push(
+    libraryItem(1, { title: 'City life', cefrLevel: 'B1' }),
+    libraryItem(2, { title: 'Episode 12', source: 'audio', origin: 'folder_import' }),
+    libraryItem(3, { title: 'Weather report' }),
+  );
+  const admin = await openAdmin(browser, backend);
+  await admin.page.goto('/admin/library');
+  await admin.page.getByRole('checkbox', { name: 'Chọn City life' }).check();
+  await admin.page.getByRole('checkbox', { name: 'Chọn Episode 12' }).check();
+  await admin.page.getByLabel('Chủ đề cho các bài đã chọn').selectOption({ label: 'Tin tức' });
+  await admin.page.getByRole('button', { name: 'Đặt chủ đề cho 2 bài' }).click();
+  await expect(admin.page.getByRole('status')).toHaveText('Đã đặt chủ đề “Tin tức” cho 2 bài.');
+  await expect(admin.page.getByRole('row', { name: /City life/ })).toContainText('Tin tức');
+  await expect(admin.page.getByRole('row', { name: /City life/ })).toContainText('B1');
+  await expect(admin.page.getByRole('row', { name: /Episode 12/ })).toContainText('Tin tức');
+  await expect(admin.page.getByRole('row', { name: /Weather report/ })).toContainText('Chưa phân loại');
+  await admin.context.close();
 });

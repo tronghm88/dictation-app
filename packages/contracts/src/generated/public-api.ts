@@ -2426,6 +2426,67 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/library/category": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set or clear the category of many library lessons, all or nothing (fast 20261216-212457); audit library_meta_set per changed lesson */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        videoIds: string[];
+                        /**
+                         * Format: uuid
+                         * @description null clears the category
+                         */
+                        categoryId: string | null;
+                    };
+                };
+            };
+            responses: {
+                /** @description Number of lessons whose category changed */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            updated: number;
+                        };
+                    };
+                };
+                401: components["responses"]["Problem"];
+                403: components["responses"]["Problem"];
+                /** @description Code not_found (a lesson is not in the library) or category_not_found; nothing changed */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                422: components["responses"]["Problem"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/library/{id}": {
         parameters: {
             query?: never;

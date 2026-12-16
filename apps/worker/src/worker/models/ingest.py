@@ -317,4 +317,12 @@ class AudioLessonIn(BaseModel):
     title: Annotated[str, Field(max_length=200, min_length=1)]
     sourceName: Annotated[str, Field(max_length=255, min_length=1)]
     audioKey: AudioKey
+    category: Annotated[
+        str | None,
+        Field(
+            description="Library category name (--category); letter case ignored, created when new",
+            max_length=60,
+            min_length=1,
+        ),
+    ] = None
     result: TranscribeResult

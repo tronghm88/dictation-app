@@ -17,6 +17,9 @@ Per run:
    an older api without them → the R15 defaults (`level.DEFAULT_SETTINGS`: on, 1 run, 6,000
    words). The file line shows the level when one was made.
 
+With `--category` its name goes with every lesson; the api finds or creates the category (fast
+20261216-212457). Files that are already imported are not changed.
+
 The daily counter of `run-once` (`state.json`) is not touched (spec 002 FR-012). Upload URLs,
 tokens and transcripts are never printed or logged.
 """
@@ -168,6 +171,7 @@ class FileOutcome:
 class ImportSummary:
     folder: Path
     dry_run: bool = False
+    category: str | None = None  # library category for the new lessons (`--category`)
     files: list[FileOutcome] = field(default_factory=list)
     exit_code: int = EXIT_OK
     error: str | None = None  # stop message for stderr (exit 1, 3, 5, or a stop mid-run)
@@ -235,6 +239,7 @@ class _RunContext:
     max_duration_s: float
     max_bytes: int
     dry_run: bool
+    category: str | None = None
     level: LevelEstimateSettings = field(default_factory=lambda: DEFAULT_LEVEL_SETTINGS)
     seen: dict[str, FileOutcome] = field(default_factory=dict)
 
@@ -259,9 +264,9 @@ class Importer:
         self._out = out
         self._clock = clock
 
-    def run(self, folder: Path, *, dry_run: bool = False) -> ImportSummary:
+    def run(self, folder: Path, *, dry_run: bool = False, category: str | None = None) -> ImportSummary:
         started = self._clock()
-        summary = ImportSummary(folder=folder, dry_run=dry_run)
+        summary = ImportSummary(folder=folder, dry_run=dry_run, category=category)
         try:
             entries = scan_folder(folder, self.config.audioExtensions)
         except FolderError as exc:
@@ -297,6 +302,8 @@ class Importer:
         ctx = self._start(list(hashes.values()), summary) if hashes else None
         if hashes and ctx is None:
             return  # lookup refused or failed; summary.error is set
+        if summary.category:
+            self._report(f'Category: "{summary.category}" (created when it is new)')
 
         total = len(entries)
         stop: _Stop | None = None
@@ -356,6 +363,7 @@ class Importer:
             max_duration_s=lookup.limits.maxDurationS,
             max_bytes=lookup.config.audio.maxBytes,
             dry_run=summary.dry_run,
+            category=summary.category,
             level=lookup.levelEstimate or DEFAULT_LEVEL_SETTINGS,
         )
 
@@ -458,6 +466,7 @@ class Importer:
                 "title": title,
                 "sourceName": clean_text(path.name, MAX_SOURCE_NAME) or title,
                 "audioKey": target.key,
+                **({"category": ctx.category} if ctx.category else {}),
                 "result": result,
             }
         )

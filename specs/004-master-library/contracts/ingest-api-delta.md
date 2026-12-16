@@ -48,6 +48,12 @@ others get `403 not_library_device`. The worker `import-audio` command prints th
 "This worker is not allowed to add to the library. Ask the operator to run device:library."
 The lesson body may include `levelEstimate` (same rules).
 
+The lesson body may include `category` (added 2026-12-16, #20261216-212457): a library category
+name, 1–60 characters, trimmed, letter case ignored. The api finds or creates it in the lesson's
+transaction (audit `category_add`, detail `actor: worker` and the device id). Not used when the
+answer is `200 created:false`. An empty name → `422 validation_error`. An api without this field
+refuses it with `422`, so update the api before using `--category`.
+
 Folder import playback key (security review follow-up; wire format unchanged): `upload-url`
 answers `key` = `audio/{uuid}.m4a` where the uuid is derived from the request's `sha256` (a
 hash of it, version 8), so every retry of the same file gets the same key and overwrites the

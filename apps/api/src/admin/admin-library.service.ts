@@ -471,6 +471,54 @@ export class AdminLibraryService {
   }
 
   /**
+   * `PUT /admin/library/category` (fast 20261216-212457): one category, or none, for many library
+   * lessons; level and tags stay. All or nothing: `404` when an id is not a library lesson (or was
+   * removed), `404 category_not_found`. One `library_meta_set` audit row per changed lesson, in the
+   * same transaction.
+   */
+  async setCategory(
+    videoIds: readonly string[],
+    categoryId: string | null,
+    actor: Actor,
+  ): Promise<{ updated: number }> {
+    const libraryId = await libraryAccountId(this.prisma);
+    if (categoryId !== null && !(await categoryExists(this.prisma, categoryId))) throw categoryNotFound();
+    const ids = [...new Set(videoIds)];
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        const rows = await tx.$queryRaw<Array<{ id: string; categoryId: string | null }>>`
+          SELECT id::text, category_id::text AS "categoryId"
+          FROM videos
+          WHERE id = ANY(${ids}::uuid[]) AND user_id = ${libraryId}::uuid AND removed_at IS NULL
+          ORDER BY id
+          FOR UPDATE`;
+        if (rows.length !== ids.length) {
+          throw new ProblemException(404, { code: 'not_found', detail: 'Some lessons are not in the library' });
+        }
+        const changed = rows.filter((r) => r.categoryId !== categoryId).map((r) => r.id);
+        await userScoped(tx.video, libraryId).updateMany({ where: { id: { in: changed } }, data: { categoryId } });
+        for (const id of changed) {
+          await this.audit.record(
+            {
+              kind: 'library_meta_set',
+              outcome: 'success',
+              adminId: actor.adminId,
+              ip: actor.ip,
+              detail: auditDetail.libraryMetaSet(id, { categoryId }),
+            },
+            tx,
+          );
+        }
+        return { updated: changed.length };
+      });
+    } catch (err) {
+      // the category was deleted meanwhile (foreign key)
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2003') throw categoryNotFound();
+      throw err;
+    }
+  }
+
+  /**
    * `GET /admin/tags?prefix=` (FR-034): tags of library lessons (not removed) that start with the
    * normalised prefix, alphabetical, at most 20 (research R13: `DISTINCT unnest(tags)`).
    */

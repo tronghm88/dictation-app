@@ -6,7 +6,7 @@ import { isApiError, problemCode, problemMember } from '../api';
 import { useAdminAuth } from './AdminAuthContext';
 import type { AdminLibraryItem, AdminLibraryPage } from './adminClient';
 import { LIBRARY_STATUS_LABEL, SOURCE_LABEL, formatLength, libraryTitle } from './libraryFormat';
-import { CATEGORY_NONE, LEVEL_NOT_SET } from './MetaFields';
+import { CATEGORY_NONE, LEVEL_NOT_SET, categoriesQueryKey, useCategories } from './MetaFields';
 import styles from './admin.module.css';
 
 export const libraryQueryKey = ['admin', 'library'] as const;
@@ -109,18 +109,130 @@ function AddLibraryLinkForm() {
   );
 }
 
+/** Select value for "no category"; category ids are UUIDs. */
+const NO_CATEGORY = 'none';
+
+interface BulkCategoryProps {
+  videoIds: string[];
+  /** Called after a successful change. */
+  onDone(): void;
+}
+
+/** One category, or none, for all selected lessons (fast 20261216-212457). */
+function BulkCategoryForm({ videoIds, onDone }: BulkCategoryProps) {
+  const { client } = useAdminAuth();
+  const queryClient = useQueryClient();
+  const categories = useCategories();
+  const [choice, setChoice] = useState('');
+  const [message, setMessage] = useState<Message | null>(null);
+  const options = categories.data?.items ?? [];
+
+  const save = useMutation({
+    mutationFn: (body: { videoIds: string[]; categoryId: string | null }) =>
+      client.put<{ updated: number }>('/library/category', body),
+    onSuccess: (_res, { videoIds: ids, categoryId }) => {
+      const name = options.find((c) => c.id === categoryId)?.name ?? CATEGORY_NONE;
+      setMessage({ kind: 'success', text: `Đã đặt chủ đề “${name}” cho ${ids.length} bài.` });
+      onDone();
+    },
+    onError: (err) => {
+      const code = problemCode(err);
+      if (code === 'category_not_found') setChoice('');
+      setMessage({
+        kind: 'error',
+        text:
+          code === 'category_not_found'
+            ? 'Chủ đề này không còn nữa. Hãy chọn chủ đề khác.'
+            : code === 'not_found'
+              ? 'Có bài không còn trong thư viện. Chưa có gì thay đổi; hãy chọn lại.'
+              : 'Không đặt được chủ đề. Hãy thử lại.',
+      });
+    },
+    // also after an error: the list or the categories may be old
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: libraryQueryKey });
+      void queryClient.invalidateQueries({ queryKey: categoriesQueryKey });
+    },
+  });
+
+  function onSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!choice) {
+      setMessage({ kind: 'error', text: 'Hãy chọn chủ đề.' });
+      return;
+    }
+    setMessage(null);
+    save.mutate({ videoIds, categoryId: choice === NO_CATEGORY ? null : choice });
+  }
+
+  return (
+    <form onSubmit={onSubmit} noValidate aria-label="Đặt chủ đề cho nhiều bài">
+      {message && (
+        <p
+          role={message.kind === 'error' ? 'alert' : 'status'}
+          className={message.kind === 'error' ? 'alert-error' : 'alert-success'}
+        >
+          {message.text}
+        </p>
+      )}
+      {categories.isError && (
+        <p role="alert" className="alert-error">
+          Không tải được danh sách chủ đề. Hãy thử lại.
+        </p>
+      )}
+      <div className={styles.toolbar}>
+        <div className="field">
+          <label className="field-label" htmlFor="library-bulk-category">
+            Chủ đề cho các bài đã chọn
+          </label>
+          <select
+            id="library-bulk-category"
+            className="input"
+            value={choice}
+            onChange={(e) => {
+              setChoice(e.target.value);
+              setMessage(null);
+            }}
+          >
+            <option value="">Chọn chủ đề…</option>
+            <option value={NO_CATEGORY}>{CATEGORY_NONE}</option>
+            {options.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        </div>
+        <button type="submit" className="btn" disabled={videoIds.length === 0 || save.isPending}>
+          Đặt chủ đề cho {videoIds.length} bài
+        </button>
+      </div>
+    </form>
+  );
+}
+
 /** Library lessons for the admin (spec 004 US1, FR-008): title, type, length, status, learners. */
 export function LibraryPage() {
   const { client } = useAdminAuth();
   const location = useLocation();
   const notice = (location.state as { notice?: string } | null)?.notice;
   const [page, setPage] = useState(1);
+  const [selected, setSelected] = useState<string[]>([]);
   const library = useQuery({
     queryKey: [...libraryQueryKey, page],
     queryFn: () => client.get<AdminLibraryPage>('/library', { page }),
     placeholderData: keepPreviousData,
   });
   const data = library.data;
+  // only lessons the admin can see: one that left the list is not selected any more
+  const chosen = (data?.items ?? []).filter((i) => selected.includes(i.id)).map((i) => i.id);
+  const allChosen = data !== undefined && data.items.length > 0 && chosen.length === data.items.length;
+  const toggle = (id: string) =>
+    setSelected(chosen.includes(id) ? chosen.filter((x) => x !== id) : [...chosen, id]);
+  const openPage = (next: number) => {
+    setSelected([]);
+    setPage(next);
+  };
   const pages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
 
   return (
@@ -144,10 +256,19 @@ export function LibraryPage() {
         </p>
       )}
       {data && data.items.length === 0 && <p>Thư viện chưa có bài nào.</p>}
+      {data && data.items.length > 0 && <BulkCategoryForm videoIds={chosen} onDone={() => setSelected([])} />}
       {data && data.items.length > 0 && (
         <table className={styles.table}>
           <thead>
             <tr>
+              <th scope="col">
+                <input
+                  type="checkbox"
+                  aria-label="Chọn tất cả bài trong trang này"
+                  checked={allChosen}
+                  onChange={() => setSelected(allChosen ? [] : data.items.map((i) => i.id))}
+                />
+              </th>
               <th scope="col">Tiêu đề</th>
               <th scope="col">Loại</th>
               <th scope="col">Độ dài</th>
@@ -161,6 +282,14 @@ export function LibraryPage() {
           <tbody>
             {data.items.map((item) => (
               <tr key={item.id}>
+                <td>
+                  <input
+                    type="checkbox"
+                    aria-label={`Chọn ${libraryTitle(item)}`}
+                    checked={chosen.includes(item.id)}
+                    onChange={() => toggle(item.id)}
+                  />
+                </td>
                 <td>
                   <Link to={`/admin/library/${encodeURIComponent(item.id)}`}>{libraryTitle(item)}</Link>
                 </td>
@@ -189,7 +318,7 @@ export function LibraryPage() {
             type="button"
             className="btn btn-secondary"
             disabled={page <= 1}
-            onClick={() => setPage(page - 1)}
+            onClick={() => openPage(page - 1)}
           >
             Trang trước
           </button>
@@ -200,7 +329,7 @@ export function LibraryPage() {
             type="button"
             className="btn btn-secondary"
             disabled={page >= pages}
-            onClick={() => setPage(page + 1)}
+            onClick={() => openPage(page + 1)}
           >
             Trang sau
           </button>

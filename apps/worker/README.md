@@ -155,7 +155,12 @@ cap counts the jobs of all workers, so the lower of the two limits applies.
 ```bash
 uv run worker import-audio "<folder>" --dry-run   # list what would be imported, skipped or rejected
 uv run worker import-audio "<folder>"             # transcribe, upload and add the lessons
+uv run worker import-audio "<folder>" --category "Business"   # the same, in this library category
 ```
+
+`--category` is optional. The name is 1 to 60 characters and letter case does not matter. A new
+category is created with the first lesson that is stored. Files that are already imported keep
+their category; change it on the admin library page. Update the api before you use this option.
 
 Before the first import, the operator must let this device serve the library, on the server:
 

@@ -247,8 +247,8 @@ class Run:
             clock=Clock(),
         )
 
-    def run(self, dry_run: bool = False) -> ImportSummary:
-        return self.importer().run(self.folder, dry_run=dry_run)
+    def run(self, dry_run: bool = False, **kwargs) -> ImportSummary:
+        return self.importer().run(self.folder, dry_run=dry_run, **kwargs)
 
     def work_left(self) -> list[Path]:
         return list(self.work_root.rglob("*")) if self.work_root.exists() else []
@@ -710,3 +710,32 @@ def test_the_lookup_level_settings_set_the_number_of_runs(tmp_path):
     r.add("Episode 12.mp3")
     r.run()
     assert len(r.steps.llm.level_prompts) == 3
+
+
+# ---- --category (fast 20261216-212457) -----------------------------------------------------
+
+
+def test_the_category_goes_with_every_imported_lesson(tmp_path):
+    r = Run(tmp_path)
+    r.add("a.mp3")
+    r.add("b.mp3")
+    summary = r.run(category="Business")
+    assert summary.exit_code == EXIT_OK
+    assert [body["category"] for _, body in r.api.puts] == ["Business", "Business"]
+    assert r.lines[0] == 'Category: "Business" (created when it is new)'
+
+
+def test_without_a_category_the_body_has_no_category_field(tmp_path):
+    r = Run(tmp_path)
+    r.add("a.mp3")
+    r.run()
+    assert "category" not in r.api.puts[0][1]
+    assert r.lines[0].startswith("[1/1] a.mp3")
+
+
+def test_dry_run_names_the_category_and_stores_nothing(tmp_path):
+    r = Run(tmp_path)
+    r.add("a.mp3")
+    r.run(dry_run=True, category="Business")
+    assert r.lines[0] == 'Category: "Business" (created when it is new)'
+    assert r.api.calls == ["lookup"]
