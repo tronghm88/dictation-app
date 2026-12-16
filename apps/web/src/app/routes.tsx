@@ -2,6 +2,7 @@ import { Navigate } from 'react-router';
 import type { RouteObject } from 'react-router';
 import { LoginPage } from '../features/settings/LoginPage';
 import { SignupPage } from '../features/signup/SignupPage';
+import { LanguagePage } from '../features/settings/LanguagePage';
 import { SettingsLayout } from '../features/settings/SettingsLayout';
 import { WorkersPage } from '../features/settings/WorkersPage';
 import { LessonPage } from '../features/lesson/LessonPage';
@@ -82,6 +83,7 @@ export const routes: RouteObject[] = [
             children: [
               { index: true, element: <Navigate to="workers" replace /> },
               { path: 'workers', element: <WorkersPage /> },
+              { path: 'language', element: <LanguagePage /> },
             ],
           },
           { path: '*', element: <NotFoundPage /> },
