@@ -1,5 +1,7 @@
+import { useQuery } from '@tanstack/react-query';
 import { NavLink, Outlet } from 'react-router';
-import { useAuth } from '../auth/AuthContext';
+import { limitsQueryKey } from '../../features/videos/videosQuery';
+import { useApi, useAuth } from '../auth/AuthContext';
 import { NAV_ITEMS } from './navItems';
 import styles from './AppLayout.module.css';
 
@@ -12,6 +14,11 @@ const linkClass = ({ isActive }: { isActive: boolean }) =>
  */
 export function AppLayout() {
   const { logout } = useAuth();
+  const api = useApi();
+  // The library item needs the library switch on and access for this learner (spec 004 FR-004).
+  const limits = useQuery({ queryKey: limitsQueryKey, queryFn: () => api.getLimits() });
+  const libraryVisible = Boolean(limits.data?.libraryEnabled && limits.data.libraryAccess);
+  const items = NAV_ITEMS.filter((item) => !item.libraryOnly || libraryVisible);
 
   return (
     <div className={styles.shell}>
@@ -26,7 +33,7 @@ export function AppLayout() {
       </header>
       <nav className={styles.nav} aria-label="Điều hướng chính">
         <ul className={styles.list}>
-          {NAV_ITEMS.map((item) => (
+          {items.map((item) => (
             <li key={item.to}>
               <NavLink to={item.to} className={linkClass}>
                 <span className={styles.icon} aria-hidden="true">

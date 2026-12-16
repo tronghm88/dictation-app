@@ -75,6 +75,7 @@ export type MyLimits = components['schemas']['MyLimits'];
 export type JobStage = components['schemas']['JobStage'];
 export type LessonSource = components['schemas']['LessonSource'];
 export type LibraryFilters = components['schemas']['LibraryFilters'];
+export type LibraryCategories = components['schemas']['LibraryCategories'];
 export type Cefr = components['schemas']['Cefr'];
 export type Category = components['schemas']['Category'];
 export type SuggestionStatus = components['schemas']['SuggestionStatus'];

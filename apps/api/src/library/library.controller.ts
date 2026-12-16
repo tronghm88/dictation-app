@@ -1,7 +1,7 @@
 import { Controller, Get, UseGuards } from '@nestjs/common';
 import { CurrentUserId, JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { type MyLimitsDto, QuotaService } from '../videos/quota.service';
-import { type LibraryFiltersDto, VideosService } from '../videos/videos.service';
+import { type LibraryCategoriesDto, type LibraryFiltersDto, VideosService } from '../videos/videos.service';
 
 /** Learner routes of spec 004 (contracts/public-api-delta.md). */
 @Controller()
@@ -22,5 +22,11 @@ export class LibraryController {
   @Get('library/filters')
   filters(@CurrentUserId() userId: string): Promise<LibraryFiltersDto> {
     return this.videos.libraryFilters(userId);
+  }
+
+  /** Categories with their ready-lesson counts, for browsing the library (fast 20261214-203557). */
+  @Get('library/categories')
+  categories(@CurrentUserId() userId: string): Promise<LibraryCategoriesDto> {
+    return this.videos.libraryCategories(userId);
   }
 }

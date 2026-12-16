@@ -23,6 +23,7 @@ export type {
   JobStage,
   LessonSource,
   LibraryFilters,
+  LibraryCategories,
   Cefr,
   Category,
   SuggestionStatus,

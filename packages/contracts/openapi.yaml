@@ -112,11 +112,15 @@ paths:
         List own lessons and readable library lessons, newest first (F-03; spec 004 FR-005,
         FR-035, FR-036)
       description: >-
-        Filters by category, level and tag apply to library lessons only. Library lessons
+        Library lessons are listed only when they are ready; own lessons in every status (fast
+        20261214-203557). Filters by category, level and tag apply to library lessons only. Library lessons
         without a category or level are included only when no category or level filter is set.
       parameters:
         - { name: origin, in: query, schema: { type: string, enum: [mine, library] } }
-        - { name: categoryId, in: query, schema: { type: string, format: uuid } }
+        - name: categoryId
+          in: query
+          description: A category id, or `none` for library lessons without a category (fast 20261214-203557)
+          schema: { anyOf: [ { type: string, format: uuid }, { type: string, enum: [none] } ] }
         - { name: level, in: query, schema: { $ref: '#/components/schemas/Cefr' } }
         - { name: tag, in: query, description: Repeatable; every tag must match, style: form, explode: true, schema: { type: array, maxItems: 10, items: { type: string, minLength: 1, maxLength: 40 } } }
       responses:
@@ -201,6 +205,16 @@ paths:
       summary: Filter values used by readable library lessons (spec 004 FR-035)
       responses:
         '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/LibraryFilters' } } } }
+        '404': { $ref: '#/components/responses/Problem' }
+  /library/categories:
+    get:
+      summary: Library categories with their number of ready lessons, in the admin's order (fast 20261214-203557)
+      description: >-
+        Only categories with at least one ready library lesson the learner may read.
+        `uncategorizedCount` counts ready library lessons without a category. 404 when the learner
+        cannot see the library (switch off or no access).
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/LibraryCategories' } } } }
         '404': { $ref: '#/components/responses/Problem' }
   /me/limits:
     get:
@@ -1171,6 +1185,22 @@ components:
         categories: { type: array, items: { $ref: '#/components/schemas/Category' } }
         levels: { type: array, items: { $ref: '#/components/schemas/Cefr' } }
         tags: { type: array, items: { type: string } }
+    LibraryCategories:
+      type: object
+      additionalProperties: false
+      required: [categories, uncategorizedCount]
+      properties:
+        categories:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, name, lessonCount]
+            properties:
+              id: { type: string, format: uuid }
+              name: { type: string, minLength: 1, maxLength: 60 }
+              lessonCount: { type: integer, minimum: 1 }
+        uncategorizedCount: { type: integer, minimum: 0 }
     MyLimits:
       type: object
       additionalProperties: false
