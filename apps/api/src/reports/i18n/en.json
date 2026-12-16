@@ -1,0 +1,49 @@
+{
+  "previous": { "lesson": "the lesson before", "week": "the week before", "month": "the month before" },
+  "pair": { "one": "{expected} → {typed} ({count} time)", "other": "{expected} → {typed} ({count} times)" },
+  "videoTypes": {
+    "slower_speech": "videos with slower speech",
+    "clear_accent": "videos with a clear accent",
+    "conversation": "everyday conversations",
+    "lecture": "lectures",
+    "news": "news videos"
+  },
+  "insights": {
+    "SENTENCES_COMPLETED": {
+      "one": "You completed {count} sentence. Average score of all the sentences you did: {score}/100.",
+      "other": "You completed {count} sentences. Average score of all the sentences you did: {score}/100."
+    },
+    "NO_REPEATED_MISTAKES": {
+      "one": "You did not mistype any word.",
+      "other": "You did not mistype any word in the same way {count} times or more."
+    },
+    "CONSISTENT_STUDY": {
+      "one": "You study regularly: you reached your study goal on {count} day.",
+      "other": "You study regularly: you reached your study goal on {count} days."
+    },
+    "REPEATED_MISTAKES": "Repeated mistakes (correct word → what you typed): {pairs}.",
+    "MISSES_FUNCTION_WORDS": {
+      "one": "You often miss small words like a, the, to, of: {count} small word, {percent}% of your mistakes.",
+      "other": "You often miss small words like a, the, to, of: {count} small words, {percent}% of your mistakes."
+    },
+    "ENDING_ERRORS": {
+      "one": "You often mix up word endings (-s, -es, -ed, -ing): {count} wrong word ending, {percent}% of your mistakes.",
+      "other": "You often mix up word endings (-s, -es, -ed, -ing): {count} wrong word endings, {percent}% of your mistakes."
+    },
+    "WORD_BOUNDARY_ERRORS": {
+      "one": "You often join or split words in the wrong place: {count} time, {percent}% of your mistakes.",
+      "other": "You often join or split words in the wrong place: {count} times, {percent}% of your mistakes."
+    },
+    "FAST_SPEECH_HARDER": "Fast sentences (speech rate above {rate} words/s) are harder for you: your first-check accuracy is {fast}%, and {normal}% on the other sentences.",
+    "ACCURACY_IMPROVED": "Your first-check accuracy went up from {before}% to {now}% (compared with {previous}).",
+    "ACCURACY_DROPPED": "Your first-check accuracy went down from {before}% to {now}% (compared with {previous}).",
+    "ACCURACY_STEADY": "Your first-check accuracy stayed about the same: {before}% before, {now}% now (compared with {previous}).",
+    "PRACTICE_SENTENCES": {
+      "one": "Practise {count} sentence again: it has the lowest score.",
+      "other": "Practise {count} sentences again: they have the lowest scores."
+    },
+    "CONFUSES_SOUND_ALIKE": "You mix up words that sound alike: {pairs}.",
+    "LINKING_SOUND_ERRORS": "You mishear words that are spoken together without a pause: {pairs}.",
+    "SUGGEST_VIDEO_TYPE": "A good type of video to practise next: {value}."
+  }
+}

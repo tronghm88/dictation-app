@@ -1,0 +1,28 @@
+{
+  "previous": { "lesson": "bài trước", "week": "tuần trước", "month": "tháng trước" },
+  "pair": "{expected} → {typed} ({count} lần)",
+  "videoTypes": {
+    "slower_speech": "video nói chậm",
+    "clear_accent": "video có giọng nói rõ, dễ nghe",
+    "conversation": "video hội thoại hằng ngày",
+    "lecture": "video bài giảng",
+    "news": "video tin tức"
+  },
+  "insights": {
+    "SENTENCES_COMPLETED": "Bạn đã gõ xong {count} câu. Điểm trung bình của tất cả các câu đã làm: {score}/100.",
+    "NO_REPEATED_MISTAKES": "Bạn không gõ sai từ nào theo cùng một cách từ {count} lần trở lên.",
+    "CONSISTENT_STUDY": "Bạn học rất đều: {count} ngày đạt mục tiêu học.",
+    "REPEATED_MISTAKES": "Lỗi lặp lại (từ đúng → từ bạn gõ): {pairs}.",
+    "MISSES_FUNCTION_WORDS": "Bạn hay bỏ sót từ chức năng như a, the, to, of: {count} từ, chiếm {percent}% số lỗi.",
+    "ENDING_ERRORS": "Bạn hay sai đuôi từ (-s, -es, -ed, -ing): {count} lỗi, chiếm {percent}% số lỗi.",
+    "WORD_BOUNDARY_ERRORS": "Bạn hay viết liền hoặc tách từ sai: {count} lần, chiếm {percent}% số lỗi.",
+    "FAST_SPEECH_HARDER": "Câu nói nhanh (hơn {rate} từ mỗi giây) khó hơn với bạn: độ chính xác lần kiểm tra đầu là {fast}%, các câu khác là {normal}%.",
+    "ACCURACY_IMPROVED": "Độ chính xác lần kiểm tra đầu tăng từ {before}% lên {now}% (so với {previous}).",
+    "ACCURACY_DROPPED": "Độ chính xác lần kiểm tra đầu giảm từ {before}% xuống {now}% (so với {previous}).",
+    "ACCURACY_STEADY": "Độ chính xác lần kiểm tra đầu gần như không đổi: trước là {before}%, nay là {now}% (so với {previous}).",
+    "PRACTICE_SENTENCES": "Hãy luyện lại {count} câu có điểm thấp nhất.",
+    "CONFUSES_SOUND_ALIKE": "Bạn nhầm các từ nghe giống nhau: {pairs}.",
+    "LINKING_SOUND_ERRORS": "Bạn nghe nhầm khi các từ được nói nối liền nhau: {pairs}.",
+    "SUGGEST_VIDEO_TYPE": "Loại video nên luyện tiếp theo: {value}."
+  }
+}
