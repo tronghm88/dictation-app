@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { ApiClient } from '../../api';
+import { mySettingsQueryKey } from '../../features/settings/settingsQuery';
 import { useApi } from '../auth/AuthContext';
 import { ActivityCounter } from './activity-counter';
 
@@ -12,8 +13,6 @@ export interface ActiveTimeOptions {
   /** Media is playing: its start counts as an interaction (the learner may only listen). */
   playing?: boolean;
 }
-
-export const mySettingsQueryKey = ['me', 'settings'] as const;
 
 /** Used while the settings load or when they cannot be loaded. */
 const DEFAULT_SETTINGS = { idleGapS: 120, flushS: 60 };
