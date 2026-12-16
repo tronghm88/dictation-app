@@ -284,6 +284,8 @@ export class PracticeService {
             )
           : null;
 
+      // one instant for the sentence, its day and the completion: the lesson report ends at it
+      const now = this.clock.now();
       await tx.segmentAttempt.update({
         where: { id: attempt.id },
         data: {
@@ -291,7 +293,7 @@ export class PracticeService {
           status: input.outcome,
           score,
           firstSubmitAccuracy,
-          endedAt: new Date(),
+          endedAt: now,
         },
       });
       if (typeof input.firstSubmitText === 'string') {
@@ -300,7 +302,7 @@ export class PracticeService {
       }
 
       const activity: ActivityContext = {
-        now: this.clock.now(),
+        now,
         timeZone: userTimeZone(user.timezone, this.config.quota.timeZone),
         streak: this.config.defaults.streak,
       };
