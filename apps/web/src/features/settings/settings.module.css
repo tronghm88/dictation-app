@@ -157,3 +157,24 @@
     width: 100%;
   }
 }
+
+/* Language of the reports */
+.languages {
+  margin: 0 0 8px;
+  padding: 0;
+  border: 0;
+}
+
+.language {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  width: fit-content;
+  cursor: pointer;
+}
+
+.languages ~ :global(.alert-success),
+.languages ~ :global(.alert-error) {
+  margin-top: 12px;
+}

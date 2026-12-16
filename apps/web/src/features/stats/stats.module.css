@@ -1,0 +1,272 @@
+/* One series per chart, so one mark colour; text never uses it. */
+.page {
+  --mark: var(--color-focus);
+  max-width: 900px;
+}
+
+.empty {
+  margin: 12px 0 0;
+}
+
+.panel {
+  margin-top: 16px;
+  padding: 16px;
+  background: var(--color-panel);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius);
+  min-width: 0;
+}
+
+.panel h2 {
+  margin-top: 0;
+}
+
+.muted {
+  color: var(--color-muted);
+}
+
+/* Totals */
+.totals {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 12px;
+  margin: 16px 0 0;
+}
+
+.tile {
+  padding: 12px 16px;
+  background: var(--color-panel);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius);
+}
+
+.tile dt {
+  font-size: 0.875rem;
+  color: var(--color-muted);
+}
+
+.tile dd {
+  margin: 0;
+  font-size: 1.5rem;
+  font-weight: 600;
+}
+
+/* Error types */
+.shares {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.shareRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.track {
+  flex: 1;
+  height: 12px;
+  min-width: 0;
+}
+
+.bar {
+  display: block;
+  height: 100%;
+  min-width: 2px;
+  background: var(--mark);
+  border-radius: 0 4px 4px 0;
+  forced-color-adjust: none;
+}
+
+.shareValue {
+  width: 4em;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Weekly trend */
+.charts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 24px;
+}
+
+.chart {
+  margin: 0;
+  min-width: 0;
+}
+
+.chartTitle {
+  font-size: 0.875rem;
+  margin-bottom: 16px;
+}
+
+.plot {
+  --plot-height: 140px;
+  display: flex;
+  gap: 8px;
+  padding-bottom: 24px; /* week labels */
+  font-size: 0.75rem;
+  color: var(--color-muted);
+}
+
+.axis {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  height: var(--plot-height);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* the tick text is centred on its line */
+.axis span {
+  height: 0;
+  line-height: 0;
+}
+
+.columns {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  height: var(--plot-height);
+  border-bottom: 1px solid var(--color-line);
+  background: linear-gradient(var(--color-line) 1px, transparent 1px) 0 0 / 100% 50%;
+}
+
+.slot {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+.slot:hover {
+  background: var(--color-hover);
+}
+
+.column {
+  width: calc(100% - 4px);
+  max-width: 24px;
+  background: var(--mark);
+  border-radius: 4px 4px 0 0;
+  forced-color-adjust: none;
+}
+
+.weekLabel {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+/* The newest week is at the right edge: keep its label and hover text inside the panel. */
+.slot:last-child .weekLabel {
+  left: auto;
+  right: 0;
+  transform: none;
+}
+
+.tooltip {
+  display: none;
+  position: absolute;
+  z-index: 1;
+  bottom: 100%;
+  left: 0;
+  padding: 4px 8px;
+  background: var(--color-panel);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.tooltip strong {
+  color: var(--color-text);
+}
+
+.slot:nth-child(n + 4) .tooltip {
+  left: auto;
+  right: 0;
+}
+
+.slot:hover .tooltip {
+  display: block;
+}
+
+.details {
+  margin-top: 8px;
+}
+
+.details summary {
+  padding: 10px 0;
+  color: var(--color-primary);
+  cursor: pointer;
+}
+
+.table {
+  border-collapse: collapse;
+  width: 100%;
+  max-width: 480px;
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.table th,
+.table td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--color-line);
+  text-align: right;
+  font-weight: 400;
+}
+
+.table thead th {
+  font-weight: 600;
+}
+
+.table th:first-child {
+  text-align: left;
+}
+
+/* Hardest sentences */
+.sentences {
+  margin: 0;
+  padding-left: 1.5em;
+}
+
+.sentences li + li {
+  margin-top: 12px;
+}
+
+.sentence {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  margin: 2px 0 0;
+  font-size: 0.875rem;
+  color: var(--color-muted);
+}
+
+.facts a {
+  color: var(--color-primary);
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+@media (max-width: 767px) {
+  .charts {
+    grid-template-columns: 1fr;
+  }
+}
