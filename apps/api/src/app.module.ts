@@ -15,6 +15,11 @@ import { LibraryModule } from './library/library.module';
 import { MetaModule } from './meta/meta.module';
 import { NotebookModule } from './notebook/notebook.module';
 import { PracticeModule } from './practice/practice.module';
+import { AiStepModule } from './reports/ai-step.module';
+import { ReportsModule } from './reports/reports.module';
+import { SettingsModule } from './settings/settings.module';
+import { StatsModule } from './stats/stats.module';
+import { StreakModule } from './streak/streak.module';
 import { VideosModule } from './videos/videos.module';
 
 @Module({
@@ -33,6 +38,11 @@ import { VideosModule } from './videos/videos.module';
     LessonsModule,
     PracticeModule,
     NotebookModule,
+    StatsModule,
+    StreakModule,
+    ReportsModule,
+    AiStepModule,
+    SettingsModule,
     MetaModule,
     AdminModule,
   ],

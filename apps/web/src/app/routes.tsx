@@ -12,7 +12,10 @@ import { NotebookPage } from '../features/notebook/NotebookPage';
 import { FlashcardsPage } from '../features/flashcards/FlashcardsPage';
 import { RequireAuth } from './auth/RequireAuth';
 import { AppLayout } from './layout/AppLayout';
-import { NotFoundPage, PlaceholderPage } from './pages/PlaceholderPage';
+import { ReportsPage } from '../features/reports/ReportsPage';
+import { StatsPage } from '../features/stats/StatsPage';
+import { StreakPage } from '../features/streak/StreakPage';
+import { NotFoundPage } from './pages/PlaceholderPage';
 
 const admin = () => import('../admin');
 
@@ -70,9 +73,9 @@ export const routes: RouteObject[] = [
           { path: 'library/:categoryId', element: <LibraryCategoryPage /> },
           { path: 'notebook', element: <NotebookPage /> },
           { path: 'flashcards', element: <FlashcardsPage /> },
-          { path: 'stats', element: <PlaceholderPage title="Thống kê" /> },
-          { path: 'streak', element: <PlaceholderPage title="Chuỗi ngày học" /> },
-          { path: 'reports', element: <PlaceholderPage title="Báo cáo" /> },
+          { path: 'stats', element: <StatsPage /> },
+          { path: 'streak', element: <StreakPage /> },
+          { path: 'reports', element: <ReportsPage /> },
           {
             path: 'settings',
             element: <SettingsLayout />,
