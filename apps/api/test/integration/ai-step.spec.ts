@@ -55,6 +55,7 @@ function reportInput(overrides: Partial<ReportInput> = {}): ReportInput {
       avgScore: 80,
       avgFirstSubmitAccuracy: 0.7,
       errorTotal: 9,
+      unclassified: 0,
       errorTypes: [{ errorType: 'wrong_word', count: 9, share: 1 }],
       speech: { normal: { sentences: 8, accuracy: 0.8 }, fast: { sentences: 2, accuracy: 0.5 } },
     },
@@ -297,6 +298,15 @@ describe('AI step of the reports (US6)', () => {
     expect(await step.runDueReports()).toMatchObject({ ready: 1 });
     expect(fake.requests).toHaveLength(1);
     expect(await read(idle)).toMatchObject({ aiStatus: 'ready', aiInsights: [], provider: null, model: null });
+  });
+
+  it('sends nothing of a disabled account; the report waits', async () => {
+    const id = await addReport();
+    await testPrisma().user.update({ where: { id: userId }, data: { status: 'disabled' } });
+    expect(await step.runDueReports()).toEqual({ ready: 0, failed: 0, unavailable: 0, disabled: 0 });
+    expect(await testPrisma().report.findUniqueOrThrow({ where: { id } })).toMatchObject({ aiStatus: 'pending', aiAttempts: 0 });
+    await testPrisma().user.update({ where: { id: userId }, data: { status: 'active' } });
+    expect((await step.runDueReports()).ready).toBe(1);
   });
 
   it('with AI turned off, pending reports become disabled', async () => {

@@ -37,6 +37,7 @@ export interface DueReports {
 @Injectable()
 export class ReportScheduler implements OnModuleInit {
   private readonly logger = new Logger(ReportScheduler.name);
+  private running = false;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -47,11 +48,22 @@ export class ReportScheduler implements OnModuleInit {
   ) {}
 
   onModuleInit(): void {
-    const timer = setInterval(() => {
-      this.createDueReports().catch((err: unknown) => this.logFailure('Report run', err));
-    }, EVERY_MIN * MINUTE_MS);
+    const timer = setInterval(() => void this.tick(), EVERY_MIN * MINUTE_MS);
     timer.unref();
     this.scheduler.addInterval(REPORTS_INTERVAL, timer);
+  }
+
+  /** One timer run. Never throws; skipped while the run before is not finished. */
+  async tick(): Promise<void> {
+    if (this.running) return;
+    this.running = true;
+    try {
+      await this.createDueReports();
+    } catch (err) {
+      this.logFailure('Report run', err);
+    } finally {
+      this.running = false;
+    }
   }
 
   async createDueReports(): Promise<DueReports> {

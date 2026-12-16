@@ -13,6 +13,9 @@ export class OpenAiAdapter implements AiStructuredProvider {
       // fixed, so OPENAI_BASE_URL or OPENAI_LOG cannot redirect the key or log requests
       baseURL: 'https://api.openai.com/v1',
       logLevel: 'off',
+      // only the configured key decides the account, not OPENAI_ORG_ID or OPENAI_PROJECT_ID
+      organization: null,
+      project: null,
       maxRetries: 0, // the report queue retries (FR-069)
       fetch: options.fetch,
     });

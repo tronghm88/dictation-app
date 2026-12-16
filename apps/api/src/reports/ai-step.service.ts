@@ -118,6 +118,8 @@ export class AiStepService implements OnModuleInit {
         SELECT id FROM reports
         WHERE ai_status = 'pending' AND ai_attempts < ${this.config.defaults.reports.ai.maxAttempts}
           AND (ai_next_attempt_at IS NULL OR ai_next_attempt_at <= ${now})
+          -- nothing of a disabled account is sent; the report waits until it is active again
+          AND EXISTS (SELECT 1 FROM users u WHERE u.id = reports.user_id AND u.status = 'active')
         ORDER BY ai_next_attempt_at NULLS FIRST, id
         LIMIT 1
         FOR UPDATE SKIP LOCKED)
