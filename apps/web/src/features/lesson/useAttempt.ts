@@ -259,6 +259,8 @@ class AttemptStore {
     this.partialRanges = [...(server.partialRanges ?? []), ...this.partialRanges].slice(0, MAX_RANGES);
     this.hintsUsed = [...toHintUses(server.hintsUsed), ...this.hintsUsed].slice(0, MAX_HINTS_USED);
     this.savedTimeMs = Math.max(0, server.timeSpentMs ?? 0);
+    // the first check was made earlier, so this page's one is not it
+    if ((server.submits ?? 0) > 0) this.firstSubmitText = null;
     const hadLocal = v.replaysFull + v.replaysPartial + v.submits + v.revealedWordIdx.length > 0;
     const wasNone = v.status === 'none';
     const replaysFull = v.replaysFull + (server.replaysFull ?? 0);
@@ -432,7 +434,8 @@ class AttemptStore {
     const v = this.view;
     if (isDone(v.status)) return 'done';
     if (normalizeTokens(text).length === 0) return 'empty';
-    this.firstSubmitText ??= text;
+    // only the very first check: after a reload the attempt continues with its earlier checks
+    if (v.submits === 0) this.firstSubmitText = text;
     const { segment, grading } = this.deps;
     const result = checkAnswer({
       expected: expectedText(segment),

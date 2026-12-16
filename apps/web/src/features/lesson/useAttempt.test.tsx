@@ -405,6 +405,20 @@ describe('useAttempt — check, finish, skip, redo (FR-028, FR-029, FR-032a)', (
     expect(calls(fetch, 'PATCH', '/attempts/att-1')).toHaveLength(patchesAfter);
   });
 
+  it('does not send a later check as the first one when the attempt was resumed (FR-061)', async () => {
+    const { fetch, hook } = setup({}, { initial: attempt({ submits: 1 }) });
+    act(() => void hook.result.current.check('I am 20'));
+    await settle();
+    expect(bodyOf(calls(fetch, 'POST', '/attempts/att-1/finish')[0])).toMatchObject({ outcome: 'completed', firstSubmitText: null });
+  });
+
+  it('nor when the open attempt is only found while starting one (200)', async () => {
+    const { fetch, hook } = setup({ 'POST /attempts': [json(200, attempt({ submits: 2 }))] });
+    act(() => void hook.result.current.check('I am 20'));
+    await settle();
+    expect(bodyOf(calls(fetch, 'POST', '/attempts/att-1/finish')[0])).toMatchObject({ firstSubmitText: null });
+  });
+
   it('uses the corrected answer when there is one (F-16)', () => {
     const { hook } = setup({}, { seg: { ...segment, editedText: 'She sells shells on the shore.' } });
     let outcome = '';
