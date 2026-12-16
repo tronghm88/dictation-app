@@ -245,15 +245,15 @@ sentences and weekly trend.
 
 ### Tests for User Story 5 (write first, must fail) ⚠️
 
-- [ ] T103 [P] [US5] Write failing Vitest tests for `classifyErrors` (rules in order: word_boundary, missing_function_word, missing/extra, inflection, spelling, wrong_word; `recieve/receive` spelling; "go store" for "go to the store" → 2× missing_function_word; `want/wanted` inflection; `alot/a lot` word_boundary; `their/there` spelling; `cat/house` wrong_word) in `packages/grading/test/errors.test.ts`
-- [ ] T104 [P] [US5] Write failing integration tests: finish stores `word_errors` from the first submit and `first_submit_accuracy`; `GET /stats` returns error-type shares, hardest sentences with speech rate, weekly trend, user-scoped, in `apps/api/test/integration/stats.spec.ts`
+- [x] T103 [P] [US5] Write failing Vitest tests for `classifyErrors` (rules in order: word_boundary, missing_function_word, missing/extra, inflection, spelling, wrong_word; `recieve/receive` spelling; "go store" for "go to the store" → 2× missing_function_word; `want/wanted` inflection; `alot/a lot` word_boundary; `their/there` spelling; `cat/house` wrong_word) in `packages/grading/test/errors.test.ts`
+- [x] T104 [P] [US5] Write failing integration tests: finish stores `word_errors` from the first submit and `first_submit_accuracy`; `GET /stats` returns error-type shares, hardest sentences with speech rate, weekly trend, user-scoped, in `apps/api/test/integration/stats.spec.ts`
 
 ### Implementation for User Story 5
 
-- [ ] T105 [US5] Implement `classifyErrors` with `packages/grading/data/function-words.json` and suffix rules in `packages/grading/src/errors.ts`
-- [ ] T106 [US5] Store `word_errors` and `first_submit_accuracy` in attempt finish using `classifyErrors` in `apps/api/src/practice/finish.service.ts`
-- [ ] T107 [US5] Implement `GET /stats` aggregation queries in `apps/api/src/stats/`
-- [ ] T108 [P] [US5] Implement statistics page (error-type chart, hardest sentences list with speech rate, weekly trend chart; responsive) in `apps/web/src/features/stats/`
+- [x] T105 [US5] Implement `classifyErrors` with `packages/grading/data/function-words.json` and suffix rules in `packages/grading/src/errors.ts`
+- [x] T106 [US5] Store `word_errors` and `first_submit_accuracy` in attempt finish using `classifyErrors` in `apps/api/src/practice/practice.service.ts`
+- [x] T107 [US5] Implement `GET /stats` aggregation queries in `apps/api/src/stats/`
+- [x] T108 [P] [US5] Implement statistics page (error-type chart, hardest sentences list with speech rate, weekly trend chart; responsive) in `apps/web/src/features/stats/`
 
 **Checkpoint**: statistics reflect logged practice; history is ready for reports.
 
@@ -268,26 +268,26 @@ configurable provider) + text rendered in the learner's language.
 
 ### Tests for User Story 6 (write first, must fail) ⚠️
 
-- [ ] T109 [P] [US6] Write failing unit tests for the report input builder: aggregates, top 20 error pairs with local `ref`, hardest sentences as IDs only, and an assertion that the AI payload never contains email, name, user/device IDs, sentences or transcript text (FR-065b) in `apps/api/test/unit/report-input.spec.ts`
-- [ ] T110 [P] [US6] Write failing unit tests for each rule insight and its configurable threshold (research R12 table) in `apps/api/test/unit/insight-rules.spec.ts`
-- [ ] T111 [P] [US6] Write failing unit tests for AI output validation: schema, unknown code dropped, unknown `pairRef` dropped, no text/number fields accepted (FR-066b) in `apps/api/test/unit/ai-insights-validate.spec.ts`
-- [ ] T112 [P] [US6] Write failing unit tests for rendering vi/en templates with numbers filled from input; switching locale re-renders without an AI call (FR-066c) in `apps/api/test/unit/report-render.spec.ts`
-- [ ] T113 [P] [US6] Write failing adapter contract tests with recorded fake HTTP responses for Anthropic, OpenAI and Gemini structured output (no paid calls; API key redacted from errors) in `apps/api/test/unit/ai-adapters.spec.ts`
-- [ ] T114 [P] [US6] Write failing integration tests: lesson completion creates a `ready` report with rule insights at once; AI step with a fake provider fills `ai_insights`; provider failure retries then `unavailable`; `AI_REPORTS_ENABLED=false` → `disabled`; weekly/monthly scheduling in Asia/Ho_Chi_Minh, in `apps/api/test/integration/reports.spec.ts`
+- [x] T109 [P] [US6] Write failing unit tests for the report input builder: aggregates, top 20 error pairs with local `ref`, hardest sentences as IDs only, and an assertion that the AI payload never contains email, name, user/device IDs, sentences or transcript text (FR-065b) in `apps/api/test/unit/report-input.spec.ts`
+- [x] T110 [P] [US6] Write failing unit tests for each rule insight and its configurable threshold (research R12 table) in `apps/api/test/unit/insight-rules.spec.ts`
+- [x] T111 [P] [US6] Write failing unit tests for AI output validation: schema, unknown code dropped, unknown `pairRef` dropped, no text/number fields accepted (FR-066b) in `apps/api/test/unit/ai-insights-validate.spec.ts`
+- [x] T112 [P] [US6] Write failing unit tests for rendering vi/en templates with numbers filled from input; switching locale re-renders without an AI call (FR-066c) in `apps/api/test/unit/report-render.spec.ts`
+- [x] T113 [P] [US6] Write failing adapter contract tests with recorded fake HTTP responses for Anthropic, OpenAI and Gemini structured output (no paid calls; API key redacted from errors) in `apps/api/test/unit/ai-adapters.spec.ts`
+- [x] T114 [P] [US6] Write failing integration tests: lesson completion creates a `ready` report with rule insights at once; AI step with a fake provider fills `ai_insights`; provider failure retries then `unavailable`; `AI_REPORTS_ENABLED=false` → `disabled`; weekly/monthly scheduling in Asia/Ho_Chi_Minh, in `apps/api/test/integration/reports.spec.ts`
 
 ### Implementation for User Story 6
 
-- [ ] T115 [US6] Add `reports` (input, rule_insights, ai_insights, status, ai_status, provider, model, prompt_version, ai_attempts, ai_error, ai_next_attempt_at) to `apps/api/prisma/schema.prisma` per data-model.md §5 and migrate; add `locale` to the users settings schema
-- [ ] T116 [US6] Implement the report input builder in `apps/api/src/reports/input-builder.ts`
-- [ ] T117 [US6] Implement the insight catalogue (codes, source, section, params schema) and rule functions in `apps/api/src/reports/insights/catalog.ts` and `apps/api/src/reports/insights/rules.ts`
-- [ ] T118 [P] [US6] Implement `AiStructuredProvider` interface, provider factory from env (`AI_PROVIDER`, `AI_MODEL`, `AI_API_KEY`, timeouts; only the configured SDK is loaded) in `apps/api/src/ai/provider.ts`
-- [ ] T119 [P] [US6] Implement Anthropic adapter with `@anthropic-ai/sdk` structured output in `apps/api/src/ai/anthropic.adapter.ts`
-- [ ] T120 [P] [US6] Implement OpenAI adapter with `openai` structured output (JSON Schema) in `apps/api/src/ai/openai.adapter.ts`
-- [ ] T121 [P] [US6] Implement Gemini adapter with `@google/genai` response schema in `apps/api/src/ai/gemini.adapter.ts`
-- [ ] T122 [US6] Implement the AI step: prompt template `apps/api/src/reports/prompts/report-v1.md`, JSON Schema for `ai` codes, validation, retries with backoff, scheduled task every minute, in `apps/api/src/reports/ai-step.service.ts`
-- [ ] T123 [P] [US6] Write templates `apps/api/src/reports/i18n/vi.json` and `apps/api/src/reports/i18n/en.json` for every catalogue code, and implement the renderer in `apps/api/src/reports/render.ts`
-- [ ] T124 [US6] Implement report triggers (first lesson completion; weekly Monday 00:30; monthly day 1 00:30, user time zone) and `GET /reports` with rendered insights in `apps/api/src/reports/`
-- [ ] T125 [P] [US6] Implement reports page (list by scope, sections, AI status note, language follows settings) and a language setting (vi/en) in `apps/web/src/features/reports/` and `apps/web/src/features/settings/`
+- [x] T115 [US6] Add `reports` (input, rule_insights, ai_insights, status, ai_status, provider, model, prompt_version, ai_attempts, ai_error, ai_next_attempt_at) to `apps/api/prisma/schema.prisma` per data-model.md §5 and migrate; add `locale` to the users settings schema
+- [x] T116 [US6] Implement the report input builder in `apps/api/src/reports/input-builder.ts`
+- [x] T117 [US6] Implement the insight catalogue (codes, source, section, params schema) and rule functions in `apps/api/src/reports/insights/catalog.ts` and `apps/api/src/reports/insights/rules.ts`
+- [x] T118 [P] [US6] Implement `AiStructuredProvider` interface, provider factory from env (`AI_PROVIDER`, `AI_MODEL`, `AI_API_KEY`, timeouts; only the configured SDK is loaded) in `apps/api/src/ai/provider.ts`
+- [x] T119 [P] [US6] Implement Anthropic adapter with `@anthropic-ai/sdk` structured output in `apps/api/src/ai/anthropic.adapter.ts`
+- [x] T120 [P] [US6] Implement OpenAI adapter with `openai` structured output (JSON Schema) in `apps/api/src/ai/openai.adapter.ts`
+- [x] T121 [P] [US6] Implement Gemini adapter with `@google/genai` response schema in `apps/api/src/ai/gemini.adapter.ts`
+- [x] T122 [US6] Implement the AI step: prompt template `apps/api/src/reports/prompts/report-v1.ts` (a `.ts` file, so it is part of the build), JSON Schema for `ai` codes, validation, retries with backoff, scheduled task every minute, in `apps/api/src/reports/ai-step.service.ts`
+- [x] T123 [P] [US6] Write templates `apps/api/src/reports/i18n/vi.json` and `apps/api/src/reports/i18n/en.json` for every catalogue code, and implement the renderer in `apps/api/src/reports/render.ts`
+- [x] T124 [US6] Implement report triggers (first lesson completion; weekly Monday 00:30; monthly day 1 00:30, user time zone) and `GET /reports` with rendered insights in `apps/api/src/reports/`
+- [x] T125 [P] [US6] Implement reports page (list by scope, sections, AI status note, language follows settings) and a language setting (vi/en) in `apps/web/src/features/reports/` and `apps/web/src/features/settings/`
 
 **Checkpoint**: reports work with any configured provider and with AI turned off (SC-009, FR-068, FR-069).
 
@@ -301,17 +301,17 @@ configurable provider) + text rendered in the learner's language.
 
 ### Tests for User Story 7 (write first, must fail) ⚠️
 
-- [ ] T126 [P] [US7] Write failing unit tests for the client active-time counter (counts only with interaction in the last 120 s, configurable; sends deltas ≤ 120 s) in `apps/web/src/app/activity/activity-counter.test.ts`
-- [ ] T127 [P] [US7] Write failing integration tests: `POST /activity` assigns the user's local date at receipt; first lesson completion increments `lessons_completed` once (redo does not); 23:50 local completion counts for that day; `qualified` thresholds from config; `cards_reviewed` and `sentences_done` counters, in `apps/api/test/integration/activity.spec.ts`
-- [ ] T128 [P] [US7] Write failing unit tests for current/longest streak and heatmap from `daily_activity` (gaps, today not yet qualified, time zone) in `apps/api/test/unit/streak.spec.ts`
+- [x] T126 [P] [US7] Write failing unit tests for the client active-time counter (counts only with interaction in the last 120 s, configurable; sends deltas ≤ 120 s) in `apps/web/src/app/activity/activity-counter.test.ts`
+- [x] T127 [P] [US7] Write failing integration tests: `POST /activity` assigns the user's local date at receipt; first lesson completion increments `lessons_completed` once (redo does not); 23:50 local completion counts for that day; `qualified` thresholds from config; `cards_reviewed` and `sentences_done` counters, in `apps/api/test/integration/activity.spec.ts`
+- [x] T128 [P] [US7] Write failing unit tests for current/longest streak and heatmap from `daily_activity` (gaps, today not yet qualified, time zone) in `apps/api/test/unit/streak.spec.ts`
 
 ### Implementation for User Story 7
 
-- [ ] T129 [US7] Add `lesson_completions` and `daily_activity` to `apps/api/prisma/schema.prisma` per data-model.md §4 and migrate
-- [ ] T130 [US7] Implement `POST /activity` and daily counters (sentences done on finish, cards reviewed on review, first completion insert) in `apps/api/src/streak/activity.service.ts`, called from `apps/api/src/practice/` and `apps/api/src/notebook/`
-- [ ] T131 [US7] Implement `GET /streak` (current, longest, heatmap) in `apps/api/src/streak/`
-- [ ] T132 [P] [US7] Implement the client active-time counter used by the lesson and flashcard pages (`POST /activity` every 60 s and on page hide) in `apps/web/src/app/activity/`
-- [ ] T133 [P] [US7] Implement streak card and heatmap page (desktop and phone) in `apps/web/src/features/streak/`
+- [x] T129 [US7] Add `lesson_completions` and `daily_activity` to `apps/api/prisma/schema.prisma` per data-model.md §4 and migrate
+- [x] T130 [US7] Implement `POST /activity` and daily counters (sentences done on finish, cards reviewed on review, first completion insert) in `apps/api/src/streak/activity.service.ts`, called from `apps/api/src/practice/` and `apps/api/src/notebook/`
+- [x] T131 [US7] Implement `GET /streak` (current, longest, heatmap) in `apps/api/src/streak/`
+- [x] T132 [P] [US7] Implement the client active-time counter used by the lesson and flashcard pages (`POST /activity` every 60 s and on page hide) in `apps/web/src/app/activity/`
+- [x] T133 [P] [US7] Implement streak card and heatmap page (desktop and phone) in `apps/web/src/features/streak/`
 
 **Checkpoint**: all user stories are independently functional.
 

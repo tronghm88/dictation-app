@@ -1,5 +1,5 @@
 import { checkAnswer, displayWords, sentenceScore } from '@dictation/grading';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { Prisma, SegmentAttempt, VideoStatus } from '@prisma/client';
 import { uuidv7 } from 'uuidv7';
 import type { AppConfig } from '../common/config/config';
@@ -9,6 +9,10 @@ import { loadViewer, readableVideoWhere } from '../common/db/lesson-access';
 import { PrismaService } from '../common/db/prisma.service';
 import { requireUserId, userScoped } from '../common/db/user-scoped';
 import { ProblemException } from '../common/http/problem';
+import { CLOCK, type Clock } from '../common/time/clock';
+import { userTimeZone } from '../common/time/local-day';
+import { ReportsService } from '../reports/reports.service';
+import { type ActivityContext, addDailyActivity, recordFirstCompletion } from '../streak/daily-activity';
 import {
   type HintUse,
   mergeProgress,
@@ -16,6 +20,7 @@ import {
   type StoredProgress,
   type TimeRange,
 } from './attempt-progress';
+import { firstCheckErrors } from './first-check-errors';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -23,7 +28,7 @@ export type Outcome = 'completed' | 'skipped' | 'revealed';
 
 export interface FinishInput {
   outcome: Outcome;
-  /** Typed text of the first check: used once for `firstSubmitAccuracy`, never stored. */
+  /** Typed text of the first check: used once for accuracy and word errors; never stored as a whole. */
   firstSubmitText?: string | null;
   finalProgress?: ProgressUpdate;
 }
@@ -64,9 +69,13 @@ const round4 = (n: number): number => Math.round(n * 10_000) / 10_000;
  */
 @Injectable()
 export class PracticeService {
+  private readonly logger = new Logger(PracticeService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
+    @Inject(CLOCK) private readonly clock: Clock,
+    private readonly reports: ReportsService,
   ) {}
 
   /** A lesson the learner may read (spec 004 research R2), or null. */
@@ -216,8 +225,25 @@ export class PracticeService {
    * Ends an attempt with `outcome` and computes its score and first-check accuracy with
    * `@dictation/grading` against `coalesce(edited_text, text)` and the learner's effective
    * config. A repeated call with the same outcome (client retry) returns the stored result.
+   * In the same transaction it stores the word errors of the first check (FR-061), adds the
+   * sentence to the local day and records the first completion of the lesson (FR-072). The lesson
+   * report is created after the commit, so a report error never undoes or fails practice (FR-069).
    */
   async finish(userId: string, attemptId: string, input: FinishInput): Promise<AttemptResultDto> {
+    const { result, firstCompletionOf } = await this.finishInTransaction(userId, attemptId, input);
+    if (firstCompletionOf) {
+      await this.reports.lessonCompleted(userId, firstCompletionOf).catch((err: unknown) => {
+        this.logger.error(`Lesson report failed: ${err instanceof Error ? err.name : 'unknown error'}`);
+      });
+    }
+    return result;
+  }
+
+  private finishInTransaction(
+    userId: string,
+    attemptId: string,
+    input: FinishInput,
+  ): Promise<{ result: AttemptResultDto; firstCompletionOf: string | null }> {
     return this.prisma.$transaction(async (tx) => {
       const attempt = await this.lockAttempt(tx, userId, attemptId);
       const segment = await tx.segment.findUniqueOrThrow({
@@ -228,14 +254,15 @@ export class PracticeService {
 
       if (attempt.status !== 'in_progress') {
         if (attempt.status !== input.outcome) throw attemptFinished();
-        return {
+        const result = {
           score: attempt.score ?? 0,
           firstSubmitAccuracy: attempt.firstSubmitAccuracy === null ? null : round4(attempt.firstSubmitAccuracy),
           lessonCompleted: await this.lessonCompleted(tx, userId, segment.videoId),
         };
+        return { result, firstCompletionOf: null };
       }
 
-      const user = await tx.user.findUniqueOrThrow({ where: { id: requireUserId(userId) }, select: { settings: true } });
+      const user = await tx.user.findUniqueOrThrow({ where: { id: requireUserId(userId) }, select: { settings: true, timezone: true } });
       const config = effectiveLearnerConfig(user.settings, this.config.defaults);
       const count = wordCount(segment);
       assertRevealedInRange(input.finalProgress, count);
@@ -258,6 +285,11 @@ export class PracticeService {
             )
           : null;
 
+      // Parallel finishes of one learner wait here, so the last one sees every sentence and has the
+      // latest instant: the completion and its report then include all of them.
+      await tx.$executeRaw`SELECT 1 FROM users WHERE id = ${requireUserId(userId)}::uuid FOR NO KEY UPDATE`;
+      // one instant for the sentence, its day and the completion: the lesson report ends at it
+      const now = this.clock.now();
       await tx.segmentAttempt.update({
         where: { id: attempt.id },
         data: {
@@ -265,17 +297,30 @@ export class PracticeService {
           status: input.outcome,
           score,
           firstSubmitAccuracy,
-          endedAt: new Date(),
+          endedAt: now,
         },
       });
-      return { score, firstSubmitAccuracy, lessonCompleted: await this.lessonCompleted(tx, userId, segment.videoId) };
+      if (typeof input.firstSubmitText === 'string') {
+        const errors = firstCheckErrors(segment.editedText ?? segment.text, input.firstSubmitText);
+        await tx.wordError.createMany({ data: errors.map((e) => ({ id: uuidv7(), attemptId: attempt.id, ...e })) });
+      }
+
+      const activity: ActivityContext = {
+        now,
+        timeZone: userTimeZone(user.timezone, this.config.quota.timeZone),
+        streak: this.config.defaults.streak,
+      };
+      await addDailyActivity(tx, userId, { sentencesDone: 1 }, activity);
+      const lessonCompleted = await this.lessonCompleted(tx, userId, segment.videoId);
+      const first = lessonCompleted && (await recordFirstCompletion(tx, userId, segment.videoId, activity));
+      return { result: { score, firstSubmitAccuracy, lessonCompleted }, firstCompletionOf: first ? segment.videoId : null };
     });
   }
 
   /**
    * True when, in the current pass (attempts started at or after `pass_started_at`; all when it
    * is null), the latest attempt of every sentence of the lesson is finished (completed, skipped
-   * or revealed) — FR-072. Recording the first completion (`lesson_completions`) is US7.
+   * or revealed) — FR-072.
    */
   private async lessonCompleted(tx: Prisma.TransactionClient, userId: string, videoId: string): Promise<boolean> {
     const uid = requireUserId(userId);

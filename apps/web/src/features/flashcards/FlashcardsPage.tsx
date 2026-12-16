@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import type { Card } from '../../api';
+import { useActiveTime } from '../../app/activity/useActiveTime';
 import { useApi } from '../../app/auth/AuthContext';
 import { dueCardsQueryKey, notebookQueryKey } from '../notebook/notebookQuery';
 import styles from './flashcards.module.css';
@@ -67,6 +68,8 @@ function Review({ cards, onAgain }: { cards: readonly Card[]; onAgain(): void })
   const flipRef = useRef<HTMLButtonElement>(null);
   const rememberRef = useRef<HTMLButtonElement>(null);
   const card = cards[index];
+  // No card left: the summary is not review time (FR-071).
+  useActiveTime('flashcards', { enabled: card !== undefined });
 
   const review = useMutation({
     mutationFn: (remembered: boolean) => {

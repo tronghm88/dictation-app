@@ -8,6 +8,9 @@ import { loadViewer, readableVideoWhere } from '../common/db/lesson-access';
 import { PrismaService } from '../common/db/prisma.service';
 import { requireUserId } from '../common/db/user-scoped';
 import { ProblemException } from '../common/http/problem';
+import { CLOCK, type Clock } from '../common/time/clock';
+import { userTimeZone } from '../common/time/local-day';
+import { addDailyActivity } from '../streak/daily-activity';
 import { leitnerIntervals, newCard, scheduleReview } from './leitner';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -71,6 +74,7 @@ export class NotebookService {
   constructor(
     private readonly prisma: PrismaService,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
+    @Inject(CLOCK) private readonly clock: Clock,
   ) {}
 
   /** Saves an item or a manual phrase with a new card in box 1. `created` is false when it was already saved. */
@@ -121,7 +125,7 @@ export class NotebookService {
   async review(userId: string, cardId: string, remembered: boolean): Promise<CardDto> {
     requireUserId(userId);
     if (!UUID.test(cardId)) throw notFound('card', 'Card not found');
-    const user = await this.prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { settings: true } });
+    const user = await this.prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { settings: true, timezone: true } });
     const intervals = leitnerIntervals(user.settings, this.config.defaults);
     return this.prisma.$transaction(async (tx) => {
       const locked = await tx.$queryRaw<Array<{ box: number }>>`
@@ -132,6 +136,16 @@ export class NotebookService {
       const reviewedAt = new Date();
       const next = scheduleReview(locked[0].box, remembered, reviewedAt, intervals);
       await tx.review.create({ data: { id: uuidv7(), cardId, remembered, reviewedAt } });
+      await addDailyActivity(
+        tx,
+        userId,
+        { cardsReviewed: 1 },
+        {
+          now: this.clock.now(),
+          timeZone: userTimeZone(user.timezone, this.config.quota.timeZone),
+          streak: this.config.defaults.streak,
+        },
+      );
       const card = await tx.card.update({
         where: { id: cardId },
         data: { box: next.box, dueAt: next.dueAt },

@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Lesson } from '../../api';
@@ -904,5 +904,27 @@ describe('LessonPage removed while open (spec 004 US5, T066)', () => {
     await user.click(screen.getByRole('button', { name: 'Nghe lại câu' }));
     expect(await screen.findByText('Bài học này đã bị gỡ.')).toBeInTheDocument();
     expect(screen.queryByText(/Không lưu được tiến độ/)).not.toBeInTheDocument();
+  });
+});
+
+describe('active study time (001 US7, T132)', () => {
+  it('reports the time of practice as dictation when the learner leaves the lesson', async () => {
+    let now = 1000;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    try {
+      const { fetch, unmount } = await openLesson(backend({ 'POST /activity': [noContent()] }));
+      fireEvent.click(screen.getByRole('button', { name: 'Nghe lại câu' }));
+      await screen.findByText('Câu 1 / 2');
+      fireEvent.keyDown(answerBox(), { key: 'a' });
+      now += 30_000;
+      fireEvent.keyDown(answerBox(), { key: 'b' });
+      unmount();
+      expect(calls(fetch, 'POST', '/activity').map(([, init]) => JSON.parse(String(init.body)) as unknown)).toEqual([
+        { activeSeconds: 30, kind: 'dictation' },
+      ]);
+    } finally {
+      vi.restoreAllMocks();
+    }
   });
 });

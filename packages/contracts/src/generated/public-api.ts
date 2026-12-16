@@ -828,6 +828,78 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/me/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The learner's language and the active-time settings of the client (FR-066c, FR-071) */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MySettings"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Change the learner's language; reports are shown in it at once, without a new AI call (FR-066c) */
+        patch: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        locale: "vi" | "en";
+                    };
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MySettings"];
+                    };
+                };
+                /** @description Invalid body */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        trace?: never;
+    };
     "/videos/{id}/lesson": {
         parameters: {
             query?: never;
@@ -1554,7 +1626,9 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
+                    /** @description First local day; default 84 days ending on `to`. At most 366 days */
                     from?: string;
+                    /** @description Last local day (included); default today */
                     to?: string;
                 };
                 header?: never;
@@ -1570,6 +1644,15 @@ export interface paths {
                     };
                     content: {
                         "application/json": components["schemas"]["Stats"];
+                    };
+                };
+                /** @description Invalid query */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
             };
@@ -1644,6 +1727,15 @@ export interface paths {
                     };
                     content: {
                         "application/json": components["schemas"]["Report"][];
+                    };
+                };
+                /** @description Invalid query */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
             };
@@ -3337,6 +3429,19 @@ export interface components {
             maxAudioMb: number;
             maxAudioMin: number;
         };
+        MySettings: {
+            /**
+             * @description Default vi
+             * @enum {string}
+             */
+            locale: "vi" | "en";
+            activity: {
+                /** @description Time without interaction longer than this is not active time (streak.idleGapS) */
+                idleGapS: number;
+                /** @description How often the client sends POST /activity */
+                flushS: number;
+            };
+        };
         Lesson: {
             video?: components["schemas"]["Video"];
             segments?: components["schemas"]["LessonSegment"][];
@@ -3490,64 +3595,121 @@ export interface components {
                 dueAt: string;
             };
         };
+        /** @description Finished attempts (completed, skipped, revealed) of the local days from..to. Shares, scores and accuracies of no data are null or an empty list. */
         Stats: {
-            errorTypeShares?: {
-                errorType?: string;
-                count?: number;
-                share?: number;
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            to: string;
+            /** @description Finished attempts */
+            sentences: number;
+            /** @description 0-100 */
+            avgScore: number | null;
+            /** @description 0-1 */
+            avgFirstSubmitAccuracy: number | null;
+            /** @description Sentences with a wrong first check but no stored word errors (practised before 2026-12-16); they are not in errorTypeShares */
+            sentencesWithoutErrorDetails: number;
+            /** @description Most frequent first; the shares add up to 1 */
+            errorTypeShares: {
+                /** @enum {string} */
+                errorType: "missing" | "extra" | "wrong_word" | "missing_function_word" | "inflection" | "word_boundary" | "spelling";
+                count: number;
+                share: number;
             }[];
-            hardestSentences?: {
-                segmentId?: string;
-                text?: string;
-                avgScore?: number;
-                speechRate?: number;
+            /** @description Lowest average score first; only lessons the learner may still read */
+            hardestSentences: {
+                /** Format: uuid */
+                segmentId: string;
+                /** Format: uuid */
+                videoId: string;
+                videoTitle: string | null;
+                idx: number;
+                /** @description coalesce(editedText, text) */
+                text: string;
+                avgScore: number;
+                attempts: number;
+                /** @description Words per second (FR-062) */
+                speechRate: number;
             }[];
-            weeklyTrend?: {
+            /** @description One item per local week (Monday first) of the window, oldest first; also weeks without practice */
+            weeklyTrend: {
                 /** Format: date */
-                weekStart?: string;
-                sentences?: number;
-                avgFirstSubmitAccuracy?: number;
+                weekStart: string;
+                sentences: number;
+                /** @description 0-1 */
+                avgFirstSubmitAccuracy: number | null;
             }[];
         };
         Streak: {
-            current?: number;
-            longest?: number;
-            heatmap?: {
+            /**
+             * Format: date
+             * @description The learner's local day
+             */
+            today: string;
+            /** @description Study days in a row up to today, or up to yesterday while today does not count yet */
+            current: number;
+            longest: number;
+            todayQualified: boolean;
+            minActiveMinutes: number;
+            minLessons: number;
+            /** @description Days with activity of the last year, oldest first; a day that is not listed had none */
+            heatmap: {
                 /** Format: date */
-                date?: string;
-                activeMinutes?: number;
-                lessonsCompleted?: number;
-                qualified?: boolean;
+                date: string;
+                activeMinutes: number;
+                lessonsCompleted: number;
+                sentencesDone: number;
+                cardsReviewed: number;
+                qualified: boolean;
             }[];
         };
         /** @description Text is rendered by the api from insight codes in the learner's locale (FR-066c). */
         Report: {
             /** Format: uuid */
-            id?: string;
+            id: string;
             /** @enum {string} */
-            scope?: "lesson" | "week" | "month";
+            scope: "lesson" | "week" | "month";
+            /** Format: date */
+            periodStart: string;
+            /** Format: date */
+            periodEnd: string;
+            /**
+             * Format: uuid
+             * @description Lesson reports; null when the lesson is no longer readable
+             */
+            videoId: string | null;
+            videoTitle: string | null;
             /** @enum {string} */
-            locale?: "vi" | "en";
+            locale: "vi" | "en";
             /** @enum {string} */
-            aiStatus?: "pending" | "ready" | "unavailable" | "disabled";
-            insights?: {
+            aiStatus: "pending" | "ready" | "unavailable" | "disabled";
+            insights: {
                 /** @description Catalogue code, e.g. CONFUSES_SOUND_ALIKE */
-                code?: string;
+                code: string;
                 /** @enum {string} */
-                source?: "rule" | "ai";
+                source: "rule" | "ai";
                 /** @enum {string} */
-                section?: "strengths" | "mistakes" | "comparison" | "recommendations";
+                section: "strengths" | "mistakes" | "comparison" | "recommendations";
                 /** @description Rendered sentence, numbers filled from input */
-                text?: string;
+                text: string;
+            }[];
+            /** @description Sentences to practise again, read when the report is opened; only lessons the learner may still read */
+            practiceSentences: {
+                /** Format: uuid */
+                segmentId: string;
+                /** Format: uuid */
+                videoId: string;
+                idx: number;
+                text: string;
             }[];
             /** @description Aggregates and selected error pairs computed by the api (F-35, FR-065a) */
-            input?: Record<string, never>;
+            input: Record<string, never>;
             /** @description anthropic | openai | gemini (FR-068) */
-            provider?: string | null;
-            model?: string | null;
-            promptVersion?: string | null;
+            provider: string | null;
+            model: string | null;
+            promptVersion: string | null;
             /** Format: date-time */
-            createdAt?: string;
+            createdAt: string;
         };
     };
     responses: {

@@ -80,3 +80,7 @@ export type Cefr = components['schemas']['Cefr'];
 export type Category = components['schemas']['Category'];
 export type SuggestionStatus = components['schemas']['SuggestionStatus'];
 export type LevelEstimateSummary = components['schemas']['LevelEstimateSummary'];
+export type MySettings = components['schemas']['MySettings'];
+export type Stats = components['schemas']['Stats'];
+export type Streak = components['schemas']['Streak'];
+export type Report = components['schemas']['Report'];

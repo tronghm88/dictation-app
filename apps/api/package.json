@@ -24,11 +24,13 @@
     "seed:fixture": "ts-node --transpile-only prisma/seed-fixture-lesson.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.21.0",
     "@aws-sdk/client-s3": "^3.1189.0",
     "@aws-sdk/lib-storage": "^3.1189.0",
     "@aws-sdk/s3-request-presigner": "^3.1189.0",
     "@dictation/contracts": "*",
     "@dictation/grading": "*",
+    "@google/genai": "^3.10.0",
     "@nestjs/common": "^11.1.0",
     "@nestjs/core": "^11.1.0",
     "@nestjs/platform-express": "^11.1.0",
@@ -42,6 +44,7 @@
     "cookie-parser": "^1.4.7",
     "express": "^5.1.0",
     "jsonwebtoken": "^9.0.2",
+    "openai": "^7.74.1",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.0",
     "uuidv7": "^1.0.2"

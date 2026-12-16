@@ -313,7 +313,7 @@ describe('practice: sessions, attempts and progress (US2)', () => {
       expect(row.endedAt).toBeInstanceOf(Date);
     });
 
-    it('typed text is used once and never stored', async () => {
+    it('typed text is never stored as a whole: only the word errors of the first check (FR-061)', async () => {
       const { accessToken, sessionId, segmentIds } = await setup();
       const a = await startAttempt(accessToken, sessionId, segmentIds[1]!);
       const typed = 'professor whitmann teaches mystery';
@@ -323,7 +323,13 @@ describe('practice: sessions, attempts and progress (US2)', () => {
 
       const row = await testPrisma().segmentAttempt.findUniqueOrThrow({ where: { id: a.body.id } });
       expect(JSON.stringify(row)).not.toContain('whitmann');
-      expect(await testPrisma().wordError.count()).toBe(0);
+      const errors = await testPrisma().wordError.findMany({ orderBy: { wordIndex: 'asc' }, select: { expected: true, typed: true } });
+      expect(errors).toEqual([
+        { expected: 'whitman', typed: 'whitmann' },
+        { expected: 'history', typed: 'mystery' },
+        { expected: 'at', typed: '' },
+        { expected: 'oxford', typed: '' },
+      ]);
       const hits = await testPrisma().$queryRawUnsafe<Array<{ n: bigint }>>(
         `SELECT count(*) AS n FROM segment_attempts a WHERE a::text ILIKE '%whitmann%'`,
       );

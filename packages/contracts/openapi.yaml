@@ -221,6 +221,25 @@ paths:
       summary: The learner's daily lesson quota and length limits (spec 004 FR-022)
       responses:
         '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/MyLimits' } } } }
+  /me/settings:
+    get:
+      summary: The learner's language and the active-time settings of the client (FR-066c, FR-071)
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/MySettings' } } } }
+    patch:
+      summary: Change the learner's language; reports are shown in it at once, without a new AI call (FR-066c)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [locale]
+              properties: { locale: { type: string, enum: [vi, en] } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/MySettings' } } } }
+        '400': { description: Invalid body, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
   /videos/{id}/lesson:
     get:
       summary: Everything needed to practise a ready video, in one response (R15)
@@ -394,9 +413,11 @@ paths:
     get:
       summary: Error type shares, hardest sentences, weekly trend (F-33)
       parameters:
-        - { name: from, in: query, schema: { type: string, format: date } }
-        - { name: to, in: query, schema: { type: string, format: date } }
-      responses: { '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Stats' } } } } }
+        - { name: from, in: query, schema: { type: string, format: date }, description: 'First local day; default 84 days ending on `to`. At most 366 days' }
+        - { name: to, in: query, schema: { type: string, format: date }, description: 'Last local day (included); default today' }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Stats' } } } }
+        '400': { description: Invalid query, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
   /streak:
     get:
       summary: Current streak, longest streak, heatmap (F-40)
@@ -405,7 +426,9 @@ paths:
     get:
       summary: List reports (F-34)
       parameters: [ { name: scope, in: query, schema: { type: string, enum: [lesson, week, month] } } ]
-      responses: { '200': { description: OK, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Report' } } } } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: array, maxItems: 50, items: { $ref: '#/components/schemas/Report' } } } } }
+        '400': { description: Invalid query, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
 
   /admin/login:
     post:
@@ -1214,6 +1237,19 @@ components:
         maxYoutubeMin: { type: integer, minimum: 1 }
         maxAudioMb: { type: integer, minimum: 1 }
         maxAudioMin: { type: integer, minimum: 1 }
+    MySettings:
+      type: object
+      additionalProperties: false
+      required: [locale, activity]
+      properties:
+        locale: { type: string, enum: [vi, en], description: Default vi }
+        activity:
+          type: object
+          additionalProperties: false
+          required: [idleGapS, flushS]
+          properties:
+            idleGapS: { type: integer, minimum: 1, description: 'Time without interaction longer than this is not active time (streak.idleGapS)' }
+            flushS: { type: integer, minimum: 1, maximum: 120, description: How often the client sends POST /activity }
     Lesson:
       type: object
       properties:
@@ -1354,33 +1390,116 @@ components:
             dueAt: { type: string, format: date-time }
     Stats:
       type: object
+      additionalProperties: false
+      description: Finished attempts (completed, skipped, revealed) of the local days from..to. Shares, scores and accuracies of no data are null or an empty list.
+      required: [from, to, sentences, avgScore, avgFirstSubmitAccuracy, sentencesWithoutErrorDetails, errorTypeShares, hardestSentences, weeklyTrend]
       properties:
-        errorTypeShares: { type: array, items: { type: object, properties: { errorType: { type: string }, count: { type: integer }, share: { type: number } } } }
-        hardestSentences: { type: array, items: { type: object, properties: { segmentId: { type: string }, text: { type: string }, avgScore: { type: number }, speechRate: { type: number } } } }
-        weeklyTrend: { type: array, items: { type: object, properties: { weekStart: { type: string, format: date }, sentences: { type: integer }, avgFirstSubmitAccuracy: { type: number } } } }
+        from: { type: string, format: date }
+        to: { type: string, format: date }
+        sentences: { type: integer, minimum: 0, description: Finished attempts }
+        avgScore: { type: [number, 'null'], description: 0-100 }
+        avgFirstSubmitAccuracy: { type: [number, 'null'], description: 0-1 }
+        sentencesWithoutErrorDetails: { type: integer, minimum: 0, description: 'Sentences with a wrong first check but no stored word errors (practised before 2026-12-16); they are not in errorTypeShares' }
+        errorTypeShares:
+          type: array
+          description: Most frequent first; the shares add up to 1
+          items:
+            type: object
+            additionalProperties: false
+            required: [errorType, count, share]
+            properties:
+              errorType: { type: string, enum: [missing, extra, wrong_word, missing_function_word, inflection, word_boundary, spelling] }
+              count: { type: integer, minimum: 1 }
+              share: { type: number, minimum: 0, maximum: 1 }
+        hardestSentences:
+          type: array
+          description: Lowest average score first; only lessons the learner may still read
+          items:
+            type: object
+            additionalProperties: false
+            required: [segmentId, videoId, videoTitle, idx, text, avgScore, attempts, speechRate]
+            properties:
+              segmentId: { type: string, format: uuid }
+              videoId: { type: string, format: uuid }
+              videoTitle: { type: [string, 'null'] }
+              idx: { type: integer, minimum: 0 }
+              text: { type: string, description: 'coalesce(editedText, text)' }
+              avgScore: { type: number }
+              attempts: { type: integer, minimum: 1 }
+              speechRate: { type: number, description: Words per second (FR-062) }
+        weeklyTrend:
+          type: array
+          description: One item per local week (Monday first) of the window, oldest first; also weeks without practice
+          items:
+            type: object
+            additionalProperties: false
+            required: [weekStart, sentences, avgFirstSubmitAccuracy]
+            properties:
+              weekStart: { type: string, format: date }
+              sentences: { type: integer, minimum: 0 }
+              avgFirstSubmitAccuracy: { type: [number, 'null'], description: 0-1 }
     Streak:
       type: object
+      additionalProperties: false
+      required: [today, current, longest, todayQualified, minActiveMinutes, minLessons, heatmap]
       properties:
-        current: { type: integer }
-        longest: { type: integer }
-        heatmap: { type: array, items: { type: object, properties: { date: { type: string, format: date }, activeMinutes: { type: integer }, lessonsCompleted: { type: integer }, qualified: { type: boolean } } } }
+        today: { type: string, format: date, description: "The learner's local day" }
+        current: { type: integer, minimum: 0, description: 'Study days in a row up to today, or up to yesterday while today does not count yet' }
+        longest: { type: integer, minimum: 0 }
+        todayQualified: { type: boolean }
+        minActiveMinutes: { type: integer, minimum: 1 }
+        minLessons: { type: integer, minimum: 1 }
+        heatmap:
+          type: array
+          description: Days with activity of the last year, oldest first; a day that is not listed had none
+          items:
+            type: object
+            additionalProperties: false
+            required: [date, activeMinutes, lessonsCompleted, sentencesDone, cardsReviewed, qualified]
+            properties:
+              date: { type: string, format: date }
+              activeMinutes: { type: integer, minimum: 0 }
+              lessonsCompleted: { type: integer, minimum: 0 }
+              sentencesDone: { type: integer, minimum: 0 }
+              cardsReviewed: { type: integer, minimum: 0 }
+              qualified: { type: boolean }
     Report:
       type: object
+      additionalProperties: false
       description: Text is rendered by the api from insight codes in the learner's locale (FR-066c).
+      required: [id, scope, periodStart, periodEnd, videoId, videoTitle, locale, aiStatus, insights, practiceSentences, input, provider, model, promptVersion, createdAt]
       properties:
         id: { type: string, format: uuid }
         scope: { type: string, enum: [lesson, week, month] }
+        periodStart: { type: string, format: date }
+        periodEnd: { type: string, format: date }
+        videoId: { type: [string, 'null'], format: uuid, description: Lesson reports; null when the lesson is no longer readable }
+        videoTitle: { type: [string, 'null'] }
         locale: { type: string, enum: [vi, en] }
         aiStatus: { type: string, enum: [pending, ready, unavailable, disabled] }
         insights:
           type: array
           items:
             type: object
+            additionalProperties: false
+            required: [code, source, section, text]
             properties:
               code: { type: string, description: 'Catalogue code, e.g. CONFUSES_SOUND_ALIKE' }
               source: { type: string, enum: [rule, ai] }
               section: { type: string, enum: [strengths, mistakes, comparison, recommendations] }
               text: { type: string, description: 'Rendered sentence, numbers filled from input' }
+        practiceSentences:
+          type: array
+          description: Sentences to practise again, read when the report is opened; only lessons the learner may still read
+          items:
+            type: object
+            additionalProperties: false
+            required: [segmentId, videoId, idx, text]
+            properties:
+              segmentId: { type: string, format: uuid }
+              videoId: { type: string, format: uuid }
+              idx: { type: integer, minimum: 0 }
+              text: { type: string }
         input: { type: object, description: 'Aggregates and selected error pairs computed by the api (F-35, FR-065a)' }
         provider: { type: [string, 'null'], description: 'anthropic | openai | gemini (FR-068)' }
         model: { type: [string, 'null'] }

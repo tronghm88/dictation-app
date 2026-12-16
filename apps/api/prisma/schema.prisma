@@ -226,6 +226,9 @@ model User {
   notebookEntries    NotebookEntry[]
   quotaUses          LessonQuotaUse[]
   librarySuggestions LibrarySuggestion[]
+  lessonCompletions  LessonCompletion[]
+  dailyActivity      DailyActivity[]
+  reports            Report[]
 
   @@index([status, createdAt(sort: Desc)])
   @@map("users")
@@ -338,6 +341,7 @@ model Video {
   suggestions      LibrarySuggestion[] @relation("SuggestedVideo")
   suggestionCopies LibrarySuggestion[] @relation("SuggestionCopy")
   levelEstimates   LevelEstimate[]
+  completions      LessonCompletion[]
 
   @@unique([userId, youtubeId])
   @@unique([userId, audioSha256])
@@ -523,7 +527,7 @@ model SegmentAttempt {
   @@map("segment_attempts")
 }
 
-/// Word errors of the first check of an attempt (FR-061). Filled by US5; empty for now.
+/// Word errors of the first check of an attempt (FR-061), from `classifyErrors`.
 model WordError {
   id        String        @id @db.Uuid
   attemptId String        @map("attempt_id") @db.Uuid
@@ -724,4 +728,99 @@ model LevelEstimate {
 
   @@index([videoId, createdAt])
   @@map("level_estimates")
+}
+
+/// First completion of a lesson only (FR-072); a redo never adds or changes a row.
+model LessonCompletion {
+  userId      String   @map("user_id") @db.Uuid
+  videoId     String   @map("video_id") @db.Uuid
+  /// Time of the last sentence
+  completedAt DateTime @map("completed_at") @db.Timestamptz(6)
+  /// In the learner's time zone (FR-073)
+  localDate   DateTime @map("local_date") @db.Date
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  video Video @relation(fields: [videoId], references: [id], onDelete: Cascade)
+
+  @@id([userId, videoId])
+  @@map("lesson_completions")
+}
+
+/// Counters of one local day of a learner (FR-070 to FR-074).
+model DailyActivity {
+  userId           String   @map("user_id") @db.Uuid
+  /// In the learner's time zone (FR-073)
+  date             DateTime @db.Date
+  activeSeconds    Int      @default(0) @map("active_seconds")
+  /// Incremented only by a new `lesson_completions` row
+  lessonsCompleted Int      @default(0) @map("lessons_completed")
+  sentencesDone    Int      @default(0) @map("sentences_done")
+  cardsReviewed    Int      @default(0) @map("cards_reviewed")
+  /// Study day: enough active time or enough completed lessons (`streak.*` config)
+  qualified        Boolean  @default(false)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, date])
+  @@map("daily_activity")
+}
+
+enum ReportScope {
+  lesson
+  week
+  month
+
+  @@map("report_scope")
+}
+
+enum ReportStatus {
+  ready
+
+  @@map("report_status")
+}
+
+enum ReportAiStatus {
+  pending
+  ready
+  unavailable
+  disabled
+
+  @@map("report_ai_status")
+}
+
+/// Evaluation report (FR-064 to FR-069) and the work queue of its AI step (research R12).
+model Report {
+  id              String         @id @db.Uuid
+  userId          String         @map("user_id") @db.Uuid
+  scope           ReportScope
+  /// Video id of a lesson report, NULL for week and month. No foreign key: a report outlives its lesson.
+  refId           String?        @map("ref_id") @db.Uuid
+  /// First and last local day; both are the completion day for a lesson report
+  periodStart     DateTime       @map("period_start") @db.Date
+  periodEnd       DateTime       @map("period_end") @db.Date
+  /// Everything the report is computed from (FR-065); never sentences or account data
+  input           Json
+  /// `[{code, params}]` chosen by code rules (FR-066a)
+  ruleInsights    Json           @map("rule_insights")
+  /// `[{code, pairRefs?, value?}]` validated AI codes (FR-066b)
+  aiInsights      Json?          @map("ai_insights")
+  status          ReportStatus   @default(ready)
+  aiStatus        ReportAiStatus @map("ai_status")
+  provider        String?
+  model           String?
+  promptVersion   String?        @map("prompt_version")
+  aiAttempts      Int            @default(0) @map("ai_attempts") @db.SmallInt
+  /// Last provider or validation error, never with the API key
+  aiError         String?        @map("ai_error")
+  aiNextAttemptAt DateTime?      @map("ai_next_attempt_at") @db.Timestamptz(6)
+  createdAt       DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  /// NULLS NOT DISTINCT in the migration, so there is one report per week and per month
+  @@unique([userId, scope, refId, periodStart])
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([aiStatus, aiNextAttemptAt])
+  @@map("reports")
 }
