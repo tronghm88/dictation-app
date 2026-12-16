@@ -1,4 +1,4 @@
-import { checkAnswer, classifyErrors, displayWords, sentenceScore } from '@dictation/grading';
+import { checkAnswer, displayWords, sentenceScore } from '@dictation/grading';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { Prisma, SegmentAttempt, VideoStatus } from '@prisma/client';
 import { uuidv7 } from 'uuidv7';
@@ -20,6 +20,7 @@ import {
   type StoredProgress,
   type TimeRange,
 } from './attempt-progress';
+import { firstCheckErrors } from './first-check-errors';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -284,6 +285,9 @@ export class PracticeService {
             )
           : null;
 
+      // Parallel finishes of one learner wait here, so the last one sees every sentence and has the
+      // latest instant: the completion and its report then include all of them.
+      await tx.$executeRaw`SELECT 1 FROM users WHERE id = ${requireUserId(userId)}::uuid FOR NO KEY UPDATE`;
       // one instant for the sentence, its day and the completion: the lesson report ends at it
       const now = this.clock.now();
       await tx.segmentAttempt.update({
@@ -297,7 +301,7 @@ export class PracticeService {
         },
       });
       if (typeof input.firstSubmitText === 'string') {
-        const errors = classifyErrors(segment.editedText ?? segment.text, input.firstSubmitText);
+        const errors = firstCheckErrors(segment.editedText ?? segment.text, input.firstSubmitText);
         await tx.wordError.createMany({ data: errors.map((e) => ({ id: uuidv7(), attemptId: attempt.id, ...e })) });
       }
 
