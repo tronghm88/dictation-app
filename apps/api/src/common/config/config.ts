@@ -14,7 +14,29 @@ export interface ServerDefaults {
   jobs: { stuckAfterH: number; maxAttempts: number; reaperIntervalMin: number };
   segmentation: { pauseS: number; maxWords: number; maxSeconds: number };
   asr: { lowConfidenceScore: number };
-  reports: { topErrorPairs: number; practiceSentences: number };
+  reports: {
+    topErrorPairs: number;
+    practiceSentences: number;
+    /** A word pair is a repeated mistake from this many times on (FR-065a). */
+    minPairCount: number;
+    /** Rule insights (FR-066a, research R12). Shares and accuracy differences are 0–1. */
+    insightThresholds: {
+      accuracyDelta: number;
+      functionWordShare: number;
+      inflectionShare: number;
+      boundaryShare: number;
+      /** Words per second; a faster sentence is "fast speech". */
+      fastSpeechRate: number;
+      fastSpeechDelta: number;
+      consistentDaysPerWeek: number;
+    };
+    /** AI step (FR-069): tries, wait before the next try, and how often it looks for work. */
+    ai: { maxAttempts: number; backoffMin: readonly number[]; intervalS: number };
+  };
+  /** Statistics page (FR-063): default window and length of the hardest-sentences list. */
+  stats: { defaultDays: number; hardestSentences: number };
+  /** Study days (FR-070, FR-071) and the length of the heatmap. */
+  streak: { minActiveMinutes: number; minLessons: number; idleGapS: number; flushS: number; heatmapDays: number };
   /** Days until the next review, by Leitner box 1–5 (F-26); `users.settings.leitner` may override. */
   leitner: { intervalsDays: readonly number[] };
   deviceAuth: { userCodeTtlS: number; pollIntervalS: number };
@@ -37,7 +59,23 @@ export const SERVER_DEFAULTS: Readonly<ServerDefaults> = Object.freeze({
   // about 30 words or 15 s so most spoken sentences stay whole (#20261211-165505; was 15 / 8)
   segmentation: { pauseS: 0.6, maxWords: 30, maxSeconds: 15 },
   asr: { lowConfidenceScore: 0.3 },
-  reports: { topErrorPairs: 20, practiceSentences: 5 },
+  reports: {
+    topErrorPairs: 20,
+    practiceSentences: 5,
+    minPairCount: 2,
+    insightThresholds: Object.freeze({
+      accuracyDelta: 0.05,
+      functionWordShare: 0.2,
+      inflectionShare: 0.15,
+      boundaryShare: 0.1,
+      fastSpeechRate: 3,
+      fastSpeechDelta: 0.15,
+      consistentDaysPerWeek: 5,
+    }),
+    ai: Object.freeze({ maxAttempts: 3, backoffMin: Object.freeze([1, 5]), intervalS: 60 }),
+  },
+  stats: { defaultDays: 84, hardestSentences: 10 },
+  streak: { minActiveMinutes: 30, minLessons: 1, idleGapS: 120, flushS: 60, heatmapDays: 365 },
   leitner: { intervalsDays: Object.freeze([1, 2, 4, 8, 16]) },
   // device flow (research R5): 10-minute user code, worker polls every 5 s
   deviceAuth: { userCodeTtlS: 600, pollIntervalS: 5 },

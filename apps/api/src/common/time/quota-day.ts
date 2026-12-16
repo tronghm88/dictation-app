@@ -79,6 +79,13 @@ export function nextQuotaReset(now: Date, tz: string): Date {
   return new Date(target - offsetMs(first, tz));
 }
 
+/** The instant the local day `day` (`YYYY-MM-DD`) starts in `tz`: its 00:00. */
+export function localDayStart(day: string, tz: string): Date {
+  const target = Date.parse(`${day}T00:00:00.000Z`);
+  const first = target - offsetMs(target, tz);
+  return new Date(target - offsetMs(first, tz));
+}
+
 /** `instant` as an RFC 3339 time with the offset of `tz`, e.g. `2026-12-14T00:00:00+07:00` (whole seconds). */
 export function formatInZone(instant: Date, tz: string): string {
   const p = localParts(instant.getTime(), tz);
