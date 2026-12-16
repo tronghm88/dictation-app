@@ -33,8 +33,12 @@ const SUFFIXES = ["'s", 'ing', 'ed', 'es', 's', 'd'] as const;
 const MAX_BOUNDARY_PARTS = 3;
 const SPELLING_MAX_DISTANCE = 2;
 
+/** The word without each ending it has. An "s" after "s" is not an ending: "clas" is a misspelt "class". */
 const stems = (word: string, minLen: number): string[] =>
-  SUFFIXES.filter((s) => word.endsWith(s) && word.length - s.length >= minLen).map((s) => word.slice(0, -s.length));
+  SUFFIXES.filter((s) => word.endsWith(s) && word.length - s.length >= minLen)
+    .map((s) => ({ s, stem: word.slice(0, -s.length) }))
+    .filter(({ s, stem }) => s !== 's' || !stem.endsWith('s'))
+    .map(({ stem }) => stem);
 
 /** `want` / `wanted`, or two endings of one stem: `wants` / `wanted`. */
 function differsBySuffix(a: string, b: string): boolean {
@@ -88,7 +92,7 @@ function gapErrors(expected: readonly string[], typed: readonly string[], at: nu
     ];
   }
   let before = at;
-  return pairTokens(expected, typed).map(({ ei, ti }): WordError => {
+  return pairTokens(expected, typed, differsBySuffix).map(({ ei, ti }): WordError => {
     const e = ei === undefined ? '' : (expected[ei] ?? '');
     const t = ti === undefined ? '' : (typed[ti] ?? '');
     if (ei === undefined) return { wordIndex: before, expected: '', typed: t, errorType: 'extra' };

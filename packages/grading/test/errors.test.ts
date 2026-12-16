@@ -19,6 +19,8 @@ describe('classifyErrors (FR-061, research R10)', () => {
     ["the dog's bone", 'the dog bone', "inflection dog's→dog"],
     ['we have a lot here', 'we have alot here', 'word_boundary a lot→alot'],
     ['go into it', 'go in to it', 'word_boundary into→in to'],
+    ['after class now', 'after clas now', 'spelling class→clas'],
+    ['two classes now', 'two class now', 'inflection classes→class'],
     ['over there now', 'over their now', 'spelling there→their'],
     ['my cat sleeps', 'my house sleeps', 'wrong_word cat→house'],
     ['a red big car', 'a red car', 'missing big→'],
@@ -39,6 +41,14 @@ describe('classifyErrors (FR-061, research R10)', () => {
       'missing_function_word to→',
       'missing_function_word the→',
       'inflection stores→store',
+    ]);
+  });
+
+  it('pairs two forms of one word before words that only look alike', () => {
+    expect(kinds('are going to the store', 'are go store')).toEqual([
+      'inflection going→go',
+      'missing_function_word to→',
+      'missing_function_word the→',
     ]);
   });
 
