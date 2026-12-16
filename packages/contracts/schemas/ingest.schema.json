@@ -768,6 +768,12 @@
         "audioKey": {
           "$ref": "#/$defs/AudioKey"
         },
+        "category": {
+          "description": "Library category name (--category); letter case ignored, created when new",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
         "result": {
           "$ref": "#/$defs/TranscribeResult"
         }

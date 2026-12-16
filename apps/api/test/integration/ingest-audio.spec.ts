@@ -397,6 +397,70 @@ describe('ingest audio lessons (spec 002 US1, folder import into the library)', 
       expect(store.calls).toHaveLength(0);
     });
 
+    describe('category (fast 20261216-212457)', () => {
+      const categories = () => prisma.libraryCategory.findMany({ orderBy: { position: 'asc' } });
+      const categoryOf = async (videoId: string) =>
+        (await prisma.video.findUniqueOrThrow({ where: { id: videoId } })).categoryId;
+
+      it('creates a new category once, last in the list, with one audit row; both lessons have it', async () => {
+        const d = await libraryDevice();
+        await prisma.libraryCategory.create({ data: { id: uuidv7(), name: 'Travel', position: 4 } });
+        const a = await put(d.token, SHA, lessonBody(await uploaded(d.token), { category: ' Business ' }));
+        const b = await put(d.token, SHA2, lessonBody(await uploaded(d.token, 1000, SHA2), { category: 'business' }));
+        expect([a.status, b.status]).toEqual([201, 201]);
+
+        const list = await categories();
+        expect(list.map((c) => [c.name, c.position])).toEqual([
+          ['Travel', 4],
+          ['Business', 5],
+        ]);
+        expect(await categoryOf(a.body.videoId)).toBe(list[1]!.id);
+        expect(await categoryOf(b.body.videoId)).toBe(list[1]!.id);
+        const audit = await prisma.auditEvent.findMany({ where: { kind: 'category_add' } });
+        expect(audit).toHaveLength(1);
+        expect(audit[0]).toMatchObject({
+          adminId: null,
+          detail: { actor: 'worker', deviceId: d.deviceId, categoryId: list[1]!.id, name: 'Business' },
+        });
+      });
+
+      it('two parallel lessons with the same new category create it once', async () => {
+        const d = await libraryDevice();
+        const k1 = await uploaded(d.token);
+        const k2 = await uploaded(d.token, 1000, SHA2);
+        const [a, b] = await Promise.all([
+          put(d.token, SHA, lessonBody(k1, { category: 'Business' })),
+          put(d.token, SHA2, lessonBody(k2, { category: 'Business' })),
+        ]);
+        expect([a.status, b.status]).toEqual([201, 201]);
+        expect(await categories()).toHaveLength(1);
+        expect(await prisma.auditEvent.count({ where: { kind: 'category_add' } })).toBe(1);
+      });
+
+      it('an already imported lesson keeps its category and no category is created', async () => {
+        const d = await libraryDevice();
+        const key = await uploaded(d.token);
+        const first = await put(d.token, SHA, lessonBody(key));
+        expect(await categoryOf(first.body.videoId)).toBeNull();
+        const again = await put(d.token, SHA, lessonBody(key, { category: 'Business' }));
+        expect(again.body).toEqual({ videoId: first.body.videoId, created: false });
+        expect(await categoryOf(first.body.videoId)).toBeNull();
+        expect(await categories()).toHaveLength(0);
+      });
+
+      it('an empty or too long name → 422, a refused lesson creates no category', async () => {
+        const d = await libraryDevice();
+        const key = await uploaded(d.token);
+        for (const category of ['', '   ', 'x'.repeat(61)]) {
+          expect((await put(d.token, SHA, lessonBody(key, { category }))).status).toBe(422);
+        }
+        store.objects.delete(key);
+        const missing = await put(d.token, SHA, lessonBody(key, { category: 'Business' }));
+        expect(missing.body.code).toBe('audio_not_uploaded');
+        expect(await categories()).toHaveLength(0);
+      });
+    });
+
     it('a learner token cannot call the ingest routes', async () => {
       const { accessToken } = await loginAs(app, 'learner@example.com');
       expect((await lookup(accessToken, [SHA])).status).toBe(401);

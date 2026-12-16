@@ -54,6 +54,13 @@ export const auditDetail = {
   }),
   /** `category_add` */
   categoryAdd: (categoryId: string, name: string): AuditDetail => ({ categoryId, name }),
+  /** `category_add` by a folder import with `--category` (no admin id) */
+  categoryAddByWorker: (categoryId: string, name: string, deviceId: string): AuditDetail => ({
+    actor: 'worker',
+    deviceId,
+    categoryId,
+    name,
+  }),
   /** `category_rename` */
   categoryRename: (categoryId: string, before: string, after: string): AuditDetail => ({ categoryId, before, after }),
   /** `category_reorder`: the new order */
@@ -83,8 +90,9 @@ export const auditDetail = {
 export class AuditService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async record(r: AuditRecord): Promise<void> {
-    await this.prisma.auditEvent.create({
+  /** `db`: the caller's transaction, when the row must be saved together with the change. */
+  async record(r: AuditRecord, db: Pick<Prisma.TransactionClient, 'auditEvent'> = this.prisma): Promise<void> {
+    await db.auditEvent.create({
       data: {
         id: uuidv7(),
         kind: r.kind,

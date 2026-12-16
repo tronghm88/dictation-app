@@ -207,6 +207,18 @@ The lower-case words at the top of the lesson list table are the stage names sho
 | Người học đã bắt đầu | `apps/web/src/admin/LibraryPage.tsx` |
 | Ngày thêm | `apps/web/src/admin/LibraryPage.tsx` |
 | (gợi ý {item.levelEstimate.level}) | `apps/web/src/admin/LibraryPage.tsx` |
+| Đặt chủ đề cho nhiều bài | `apps/web/src/admin/LibraryPage.tsx` |
+| Chủ đề cho các bài đã chọn | `apps/web/src/admin/LibraryPage.tsx` |
+| Chọn chủ đề… | `apps/web/src/admin/LibraryPage.tsx` |
+| Đặt chủ đề cho {n} bài | `apps/web/src/admin/LibraryPage.tsx` |
+| Đã đặt chủ đề “{name}” cho {n} bài. | `apps/web/src/admin/LibraryPage.tsx` |
+| Hãy chọn chủ đề. | `apps/web/src/admin/LibraryPage.tsx` |
+| Chủ đề này không còn nữa. Hãy chọn chủ đề khác. | `apps/web/src/admin/LibraryPage.tsx` |
+| Có bài không còn trong thư viện. Chưa có gì thay đổi; hãy chọn lại. | `apps/web/src/admin/LibraryPage.tsx` |
+| Không đặt được chủ đề. Hãy thử lại. | `apps/web/src/admin/LibraryPage.tsx` |
+| Không tải được danh sách chủ đề. Hãy thử lại. | `apps/web/src/admin/LibraryPage.tsx` |
+| Chọn tất cả bài trong trang này | `apps/web/src/admin/LibraryPage.tsx` |
+| Chọn {title} | `apps/web/src/admin/LibraryPage.tsx` |
 
 ### Admin: library lesson (`/admin/library/:id`)
 

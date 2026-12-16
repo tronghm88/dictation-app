@@ -289,3 +289,28 @@ def test_import_exit_5_when_another_run_is_active(setup, capsys):
     assert code == 5
     assert "Another worker run is active" in capsys.readouterr().err
     assert routes["lookup"].call_count == 0
+
+
+# ---- import-audio --category (fast 20261216-212457) ----------------------------------------
+
+
+def test_import_category_is_cleaned_and_sent(setup):
+    config_dir, folder = setup
+    with respx.mock(assert_all_called=False) as api:
+        routes = mock_api(api)
+        # "i" + combining dot below, as macOS gives it in a file name: sent as one composed letter
+        code = run_import(config_dir, str(folder), "--category", "  Du li\u0323ch ")
+    assert code == 0
+    assert json.loads(routes["put"].calls.last.request.content)["category"] == "Du l\u1ecbch"
+
+
+@pytest.mark.parametrize("name", ["", "   ", "x" * 61])
+def test_import_category_not_allowed_exits_2_before_anything(setup, capsys, name):
+    config_dir, folder = setup
+    with respx.mock(assert_all_called=False) as api:
+        routes = mock_api(api)
+        with pytest.raises(SystemExit) as stop:
+            run_import(config_dir, str(folder), "--category", name)
+    assert stop.value.code == 2
+    assert "the category name must be 1 to 60 characters long" in capsys.readouterr().err
+    assert routes["lookup"].call_count == 0

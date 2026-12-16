@@ -25,6 +25,13 @@ const item = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
+const BUSINESS = {
+  id: 'cccccccc-0000-4000-8000-000000000001',
+  name: 'Business',
+  position: 1,
+  lessonCount: 0,
+};
+
 const ITEMS = [
   item(),
   item({ id: ID_2, title: 'Unit 3', source: 'audio', durationS: 95, status: 'queued', learnersStarted: 0 }),
@@ -37,6 +44,7 @@ function renderAdmin(path: string, routes: Parameters<typeof mockBackend>[0] = {
     'POST /auth/refresh': [problem(401, 'Unauthorized')],
     'GET /admin/session': [json(200, SESSION)],
     'GET /admin/library': [page(ITEMS)],
+    'GET /admin/categories': [json(200, { items: [BUSINESS] })],
     ...routes,
   });
   vi.stubGlobal('fetch', fetch);
@@ -117,6 +125,84 @@ describe('LibraryPage (spec 004 US1, T023)', () => {
     await user.click(screen.getByRole('button', { name: 'Thêm vào thư viện' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Hãy dán link video YouTube.');
     expect(calls(fetch, 'POST', '/api/admin/library/youtube')).toHaveLength(0);
+  });
+});
+
+describe('category of many lessons (fast 20261216-212457)', () => {
+  const PUT = 'PUT /admin/library/category';
+  const putBodies = (fetch: ReturnType<typeof mockBackend>) =>
+    calls(fetch, 'PUT', '/api/admin/library/category').map(([, i]) =>
+      JSON.parse(String((i as RequestInit).body)),
+    );
+  const box = (name: string) => screen.getByRole('checkbox', { name });
+  const categorySelect = () => screen.getByLabelText('Chủ đề cho các bài đã chọn');
+
+  it('sets one category for a YouTube and an audio lesson, reloads the list and clears the selection', async () => {
+    const { fetch } = renderAdmin('/admin/library', { [PUT]: [json(200, { updated: 2 })] });
+    const user = userEvent.setup();
+    await row('Job interview basics');
+    expect(screen.getByRole('button', { name: 'Đặt chủ đề cho 0 bài' })).toBeDisabled();
+    await user.click(box('Chọn Job interview basics'));
+    await user.click(box('Chọn Unit 3'));
+    await screen.findByRole('option', { name: 'Business' });
+    await user.selectOptions(categorySelect(), 'Business');
+    await user.click(screen.getByRole('button', { name: 'Đặt chủ đề cho 2 bài' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('Đã đặt chủ đề “Business” cho 2 bài.');
+    expect(putBodies(fetch)).toEqual([{ videoIds: [ID_1, ID_2], categoryId: BUSINESS.id }]);
+    await waitFor(() => expect(calls(fetch, 'GET', '/api/admin/library').length).toBeGreaterThan(1));
+    expect(box('Chọn Unit 3')).not.toBeChecked();
+  });
+
+  it('selects all lessons of the page and can remove their category', async () => {
+    const { fetch } = renderAdmin('/admin/library', { [PUT]: [json(200, { updated: 0 })] });
+    const user = userEvent.setup();
+    await row('Job interview basics');
+    const all = box('Chọn tất cả bài trong trang này');
+    await user.click(all);
+    expect(box('Chọn Job interview basics')).toBeChecked();
+    expect(box('Chọn Unit 3')).toBeChecked();
+    await user.click(all);
+    expect(box('Chọn Unit 3')).not.toBeChecked();
+    await user.click(all);
+    await user.selectOptions(categorySelect(), 'Chưa phân loại');
+    await user.click(screen.getByRole('button', { name: 'Đặt chủ đề cho 2 bài' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('Đã đặt chủ đề “Chưa phân loại” cho 2 bài.');
+    expect(putBodies(fetch)).toEqual([{ videoIds: [ID_1, ID_2], categoryId: null }]);
+  });
+
+  it('asks for a category before calling the api', async () => {
+    const { fetch } = renderAdmin('/admin/library');
+    const user = userEvent.setup();
+    await row('Unit 3');
+    await user.click(box('Chọn Unit 3'));
+    await user.click(screen.getByRole('button', { name: 'Đặt chủ đề cho 1 bài' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Hãy chọn chủ đề.');
+    expect(putBodies(fetch)).toHaveLength(0);
+  });
+
+  it.each([
+    ['not_found', 'Có bài không còn trong thư viện. Chưa có gì thay đổi; hãy chọn lại.'],
+    ['category_not_found', 'Chủ đề này không còn nữa. Hãy chọn chủ đề khác.'],
+  ])('says when the api answers %s and reloads', async (code, text) => {
+    const { fetch } = renderAdmin('/admin/library', { [PUT]: [codedProblem(404, code)] });
+    const user = userEvent.setup();
+    await row('Unit 3');
+    await user.click(box('Chọn Unit 3'));
+    await user.selectOptions(categorySelect(), 'Chưa phân loại');
+    await user.click(screen.getByRole('button', { name: 'Đặt chủ đề cho 1 bài' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(text);
+    await waitFor(() => expect(calls(fetch, 'GET', '/api/admin/library').length).toBeGreaterThan(1));
+  });
+
+  it('clears the selection when another page opens', async () => {
+    renderAdmin('/admin/library', {
+      'GET /admin/library': [page(ITEMS, { total: 60 })],
+    });
+    const user = userEvent.setup();
+    await row('Unit 3');
+    await user.click(box('Chọn Unit 3'));
+    await user.click(screen.getByRole('button', { name: 'Trang sau' }));
+    await waitFor(() => expect(box('Chọn Unit 3')).not.toBeChecked());
   });
 });
 

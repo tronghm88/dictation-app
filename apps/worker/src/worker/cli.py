@@ -6,6 +6,7 @@ import argparse
 import logging
 import sys
 import time
+import unicodedata
 from collections.abc import Callable
 from pathlib import Path
 
@@ -29,11 +30,22 @@ from worker.config import (
     load_worker_config,
     save_api_url,
 )
-from worker.importer import Importer
+from worker.importer import Importer, clean_text
 from worker.logging_setup import setup_logging
 from worker.runner import PipelineSteps, Runner
 
 StepsFactory = Callable[[WorkerConfig], PipelineSteps]
+
+MAX_CATEGORY = 60  # same limit as the admin's category names
+
+
+def category_name(raw: str) -> str:
+    """`--category` value: composed letters (macOS file names use split ones), no control
+    characters, trimmed, 1-60 characters. Not allowed → argparse stops with exit code 2."""
+    name = clean_text(unicodedata.normalize("NFC", raw), len(raw))
+    if not 1 <= len(name) <= MAX_CATEGORY:
+        raise argparse.ArgumentTypeError(f"the category name must be 1 to {MAX_CATEGORY} characters long")
+    return name
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -51,6 +63,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--dry-run",
         action="store_true",
         help="list what would be imported, skipped or rejected, without transcribing or uploading",
+    )
+    imp.add_argument(
+        "--category",
+        type=category_name,
+        metavar="NAME",
+        help="library category for the lessons this run adds; created when it is new",
     )
     return parser
 
@@ -175,12 +193,14 @@ def import_audio(
     folder: str,
     *,
     dry_run: bool,
+    category: str | None = None,
     token_store: TokenStore,
     config_dir: Path | None,
     steps_factory: StepsFactory,
     sleep: Callable[[float], None] = time.sleep,
 ) -> int:
-    """`worker import-audio <folder> [--dry-run]` (spec 002 contracts/import-audio-cli.md)."""
+    """`worker import-audio <folder> [--dry-run] [--category NAME]`
+    (spec 002 contracts/import-audio-cli.md)."""
     loaded = _load_run_settings(config_dir)
     if isinstance(loaded, int):
         return loaded
@@ -198,7 +218,7 @@ def import_audio(
             work_root=Path(config.audioDir) if config.audioDir else None,
             out=lambda line: print(line, flush=True),
         )
-        summary = importer.run(Path(folder).expanduser().resolve(), dry_run=dry_run)
+        summary = importer.run(Path(folder).expanduser().resolve(), dry_run=dry_run, category=category)
     if summary.error:
         print(summary.error, file=sys.stderr)
         log.error("import-audio: %s", summary.error)
@@ -239,6 +259,7 @@ def main(
         return import_audio(
             args.folder,
             dry_run=args.dry_run,
+            category=args.category,
             token_store=token_store or KeychainTokenStore(),
             config_dir=config_dir,
             steps_factory=steps_factory or build_steps,

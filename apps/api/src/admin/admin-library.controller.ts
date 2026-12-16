@@ -46,6 +46,17 @@ const MOVE_SCHEMA = {
   },
 } as const;
 
+/** fast 20261216-212457: 1–100 library lesson ids; `categoryId: null` clears the category. */
+const SET_CATEGORY_SCHEMA = {
+  type: 'object',
+  required: ['videoIds', 'categoryId'],
+  additionalProperties: false,
+  properties: {
+    videoIds: { type: 'array', minItems: 1, maxItems: 100, uniqueItems: true, items: { type: 'string', format: 'uuid' } },
+    categoryId: { type: ['string', 'null'], format: 'uuid' },
+  },
+} as const;
+
 /** spec 004 FR-009, FR-009b */
 const REMOVE_SCHEMA = {
   type: 'object',
@@ -144,6 +155,21 @@ export class AdminLibraryController {
   }
 
   // --- spec 004 US6 (T061) ---
+
+  /** 200 `{ updated }`; all or nothing: 404 not_found or category_not_found. */
+  @Put('category')
+  setCategory(
+    @Body() body: unknown,
+    @CurrentAdmin() admin: AdminIdentity,
+    @Req() req: Request,
+  ): Promise<{ updated: number }> {
+    const { videoIds, categoryId } = validateBody<{ videoIds: string[]; categoryId: string | null }>(
+      SET_CATEGORY_SCHEMA,
+      body,
+      422,
+    );
+    return this.library.setCategory(videoIds, categoryId, { adminId: admin.adminId, ip: req.ip });
+  }
 
   /** 200 item; 404 not a library lesson or `category_not_found`; 422 `invalid_tags`. */
   @Put(':id/meta')

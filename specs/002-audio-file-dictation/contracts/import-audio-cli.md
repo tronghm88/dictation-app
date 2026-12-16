@@ -1,18 +1,22 @@
 # Contract: `worker import-audio` command
 
 ```text
-worker import-audio <folder> [--dry-run]
+worker import-audio <folder> [--dry-run] [--category NAME]
 ```
 
 | Argument | Meaning |
 |---|---|
 | `<folder>` | Folder with audio files. Only its top level is scanned (spec Assumptions). |
 | `--dry-run` | List what would be imported, skipped or rejected (extension, already imported, too long) without transcribing or uploading. |
+| `--category NAME` | Optional (added 2026-12-16, #20261216-212457). Library category for every lesson this run adds (spec 004 FR-038e). 1–60 characters, letter case ignored; created when it is new, together with the first stored lesson. Files that are already imported keep their category. |
 
 Preconditions (same as `run-once`): the machine is registered (`worker register`), and the
 `asrModel` / `llmModel` settings are set. ffmpeg and ffprobe are installed.
 
 ## Output
+
+With `--category`, also in a dry run, the first line is
+`Category: "Business" (created when it is new)`.
 
 Progress, one line per file, to stdout:
 ```text
@@ -36,7 +40,7 @@ printed or logged.
 |---|---|
 | `0` | Finished; no file failed (skipped files are fine) |
 | `1` | Not registered, device token rejected, the device is not a library device (`403 not_library_device`, spec 004), or the api cannot be reached at start |
-| `2` | Invalid or missing settings |
+| `2` | Invalid or missing settings, or a `--category` name that is not allowed |
 | `3` | Folder missing, not readable, or has no supported audio file (FR-010); nothing changed |
 | `4` | Finished, but at least one file failed |
 | `5` | Another worker run is active (run lock held); nothing changed |
