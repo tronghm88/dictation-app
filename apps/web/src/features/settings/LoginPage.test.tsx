@@ -63,7 +63,7 @@ describe('LoginPage', () => {
     const fetch = mockBackend({ 'POST /auth/refresh': [json(200, { accessToken: 'tok' })] });
     const { router } = renderApp('/login', fetch);
 
-    expect(await screen.findByRole('heading', { name: 'Video' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Luyện nghe' })).toBeInTheDocument();
     expect(router.state.location.pathname).toBe('/videos');
   });
 

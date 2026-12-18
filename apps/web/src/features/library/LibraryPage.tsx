@@ -11,6 +11,7 @@ import {
   lessonCountText,
   libraryCategoriesQueryKey,
 } from './libraryQuery';
+import listening from '../listening/listening.module.css';
 import styles from './library.module.css';
 
 interface Card {
@@ -19,7 +20,7 @@ interface Card {
   count: number;
 }
 
-/** "Thư viện": the categories with ready lessons, in the admin's order, then "Chưa phân loại". */
+/** "Thư viện" tab: the categories with ready lessons, in the admin's order, then "Chưa phân loại". */
 export function LibraryPage() {
   const api = useApi();
   const categories = useQuery({
@@ -37,8 +38,7 @@ export function LibraryPage() {
     : [];
 
   return (
-    <section className={styles.page}>
-      <h1>Thư viện</h1>
+    <section aria-label="Thư viện">
       {categories.isPending && (
         <p role="status" className="page-status">
           Đang tải…
@@ -54,7 +54,7 @@ export function LibraryPage() {
         ))}
       {categories.isSuccess && cards.length === 0 && <p className="hint">{LIBRARY_EMPTY}</p>}
       {cards.length > 0 && (
-        <ul className={styles.categories} aria-label="Chủ đề">
+        <ul className={listening.grid} aria-label="Chủ đề">
           {cards.map((card) => (
             <li key={card.id}>
               <Link to={`/library/${card.id}`} className={styles.card}>

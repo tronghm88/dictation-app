@@ -115,7 +115,8 @@ sentence.
 ### User Story 3 - See audio lessons in the lesson list (Priority: P2)
 
 Audio lessons appear in the same lesson list as YouTube lessons. Each one shows the placeholder
-thumbnail, its title, duration and status, and is clearly marked as audio so the learner can tell
+thumbnail and its title (changed 2026-12-17, #20261217-223000; was: "its title, duration and status"),
+and is clearly marked as audio so the learner can tell
 it apart from a video.
 
 **Why this priority**: the learner needs to find imported lessons, but practice can be tested by
@@ -123,7 +124,7 @@ opening a lesson directly, so this comes second.
 
 **Independent Test**: with one YouTube lesson and two audio lessons in the account, open the
 lesson list and check that all three appear, the audio ones with the placeholder and the audio
-marker, each with title and duration.
+marker, each with its title.
 
 **Acceptance Scenarios**:
 
@@ -317,8 +318,11 @@ try a second upload the same day and check the quota message.
   deleted by the command.
 - **FR-025**: Grading, the hint ladder, scoring, answer correction, resume on another device,
   restart and redo MUST behave exactly as in a video lesson.
-- **FR-026**: Audio lessons MUST be shown in the same lesson list as video lessons, with the
-  placeholder thumbnail, title, duration, status and an "audio" marker.
+- **FR-026**: Audio lessons MUST be shown together with video lessons, as tiles with the placeholder
+  thumbnail and the title; the placeholder is the "audio" marker (also for screen readers). A lesson
+  that is not ready also shows its status. *(changed 2026-12-17, #20261217-223000; was: "in the same
+  lesson list as video lessons, with the placeholder thumbnail, title, duration, status and an
+  "audio" marker.")*
 - **FR-027**: A learner MAY delete their own lessons (YouTube or audio) when they are ready or
   failed. Deleting an audio lesson MUST delete its stored audio and lesson data.
 - **FR-028**: The sign-up data note (spec 003) MUST say that audio a learner uploads is stored

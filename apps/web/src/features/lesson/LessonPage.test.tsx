@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Lesson } from '../../api';
@@ -133,6 +133,21 @@ beforeEach(() => {
 });
 
 afterEach(() => installMatchMedia.restore());
+
+describe('back link (fast 20261217-223000)', () => {
+  const back = () => screen.getByRole('link', { name: '← Danh sách bài' });
+
+  it('goes to "File của tôi" by default', async () => {
+    await openLesson();
+    expect(back()).toHaveAttribute('href', '/videos');
+  });
+
+  it('goes back to the library category the lesson was opened from', async () => {
+    const { router } = await openLesson();
+    await act(() => router.navigate(`/videos/${VIDEO}`, { state: { from: '/library/none' } }));
+    expect(back()).toHaveAttribute('href', '/library/none');
+  });
+});
 
 describe('LessonPage layout (T075)', () => {
   it('shows the player, controls, time bar, counter, input and shortcut help', async () => {
@@ -877,7 +892,7 @@ describe('LessonPage removed while open (spec 004 US5, T066)', () => {
     });
     await openLesson(fetch);
     await user.click(screen.getByRole('button', { name: 'Câu sau' }));
-    expect(await screen.findByRole('heading', { level: 1, name: 'Video' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Luyện nghe' })).toBeInTheDocument();
     expect(screen.getByText('Bài học này đã bị gỡ.')).toBeInTheDocument();
   });
 

@@ -73,8 +73,9 @@ there). It uses the quota and audio limits defined here.
 
 The admin adds lessons to the library: a YouTube link from the admin dashboard, or a folder of
 audio files with the import command (spec 002). The admin turns on library access for some
-learners. Those learners see library lessons in their lesson list, marked "Library", next to
-their own lessons, marked "Mine", and practise them exactly like their own lessons. Each
+learners. Those learners see library lessons on the "Library" tab and their own
+lessons on the "My files" tab *(changed 2026-12-17, #20261217-223000; was: "in their lesson list,
+marked "Library", next to their own lessons, marked "Mine"")*, and practise them exactly like their own lessons. Each
 learner's progress, notebook entries and statistics on a library lesson are their own and are
 never shown to other learners.
 
@@ -89,8 +90,9 @@ only their own progress.
 **Acceptance Scenarios**:
 
 1. **Given** the library switch is on and learner A has library access, **When** the admin
-   adds a YouTube link to the library and it is prepared, **Then** A's lesson list shows the
-   lesson with the label "Library".
+   adds a YouTube link to the library and it is prepared, **Then** A sees the lesson on the
+   "Library" tab. *(changed 2026-12-17, #20261217-223000; was: "A's lesson list shows the lesson with
+   the label "Library"")*
 2. **Given** learner B has no library access, **When** B opens the lesson list or opens the
    address of a library lesson directly, **Then** B does not see the lesson and the direct
    address shows "Lesson not found".
@@ -262,32 +264,33 @@ the matching lesson.
 
 1. **Given** the category page, **When** the admin adds "Business", renames it to "Business
    English" and moves it to the top, **Then** the new name and order show in the lesson editor
-   and in the learner's filter.
+   and on the learner's "Library" tab. *(changed 2026-12-17, #20261217-223000; was: "in the learner's filter")*
 2. **Given** a category used by 3 library lessons, **When** the admin tries to remove it,
    **Then** it is refused with "3 lessons use this category. Move them first."
 3. **Given** a library lesson, **When** the admin types a tag, **Then** existing tags that start
    with the typed text are offered, and a new tag can be added. Tags are compared without letter
    case and extra spaces ("Job Interview" and "job interview " are the same tag).
-4. **Given** library lessons with categories, levels and tags, **When** a learner selects
-   category "Business English" and level "B1", **Then** only lessons that match both are shown;
+4. **Given** library lessons with categories, levels and tags, **When** a learner opens
+   category "Business English" and selects level "B1", **Then** only lessons that match both are shown;
    **When** they also select tag "interview", **Then** only lessons with that tag stay.
 5. **Given** a library lesson with no category or level yet, **When** a learner browses the
-   library, **Then** it is shown under "Uncategorized" and "Level not set", and filters for a
-   category or level do not include it.
+   library, **Then** it is shown under "Uncategorized", and a level filter does not include it.
+   *(changed 2026-12-17, #20261217-223000; was: "under "Uncategorized" and "Level not set"")*
 6. **Given** the admin approves a learner's suggestion (Story 4), **When** the approval form
    opens, **Then** the admin sets category, level and tags in the same step.
 7. **Given** a learner's own lesson ("Mine"), **When** the learner views it, **Then** it has no
    category or tags (only library lessons have them).
 8. **Given** categories "Business English" (2 ready lessons) and "Travel" (1 ready lesson) and 1
-   ready lesson without a category, **When** a learner with library access opens "Thư viện" from
-   the main navigation, **Then** they see "Business English — 2 bài", "Travel — 1 bài" and
+   ready lesson without a category, **When** a learner with library access opens "Luyện nghe"
+   from the main navigation (changed 2026-12-17, #20261217-223000; was: "Thư viện"), **Then** they see "Business English — 2 bài", "Travel — 1 bài" and
    "Chưa phân loại — 1 bài", in the admin's order with "Chưa phân loại" last; a category whose
    lessons are all still being prepared is not shown. *(added 2026-12-14, #20261214-203557)*
 9. **Given** the learner opens "Business English", **When** it has one ready YouTube lesson and one
-   ready audio lesson, **Then** both are listed with type ("Video" / "Audio"), length, level and
-   tags, and "Mở bài học" opens the chosen lesson for practice. *(added 2026-12-14, #20261214-203557)*
+   ready audio lesson, **Then** both are shown as tiles with thumbnail and name, and pressing
+   one opens it for practice. *(added 2026-12-14, #20261214-203557; changed 2026-12-17,
+   #20261217-223000; was: "listed with type, length, level and tags, and "Mở bài học" opens")*
 10. **Given** a learner without library access, or the library switch is off, **When** they use
-    the app, **Then** there is no "Thư viện" navigation item, and opening `/library` directly
+    the app, **Then** there is no "Thư viện" tab *(changed 2026-12-17, #20261217-223000; was: "navigation item")*, and opening `/library` directly
     shows "Thư viện chưa mở cho tài khoản của bạn." *(added 2026-12-14, #20261214-203557)*
 11. **Given** the admin added a library lesson that is waiting, being prepared or failed, **When**
     a learner with access opens any lesson list, **Then** the lesson is not shown; it appears once
@@ -396,8 +399,11 @@ the learner sees "Estimated level" on their own lesson.
 - **FR-004**: A learner MUST see library lessons only when the library switch is on AND the
   admin gave that learner library access. Otherwise library lessons MUST NOT appear in lists,
   and a direct request for one MUST be answered as "not found".
-- **FR-005**: The lesson list MUST show each lesson's label, "Library" or "Mine", and MUST let
-  the learner filter the list by these labels.
+- **FR-005**: The main navigation MUST have one item "Luyện nghe" (Listening Practice) with the tabs
+  "Library" ("Thư viện") and "My files" ("File của tôi"): library lessons are on the first, the
+  learner's own lessons on the second. *(changed 2026-12-17, #20261217-223000; was: "The lesson list
+  MUST show each lesson's label, "Library" or "Mine", and MUST let the learner filter the list by
+  these labels.")*
 - **FR-006**: The admin MUST be able to add a YouTube link to the library from the admin
   dashboard; it is prepared by the worker like other lessons, and it MUST NOT count toward any
   learner's quota.
@@ -414,7 +420,7 @@ the learner sees "Estimated level" on their own lesson.
   library, after a confirmation. A moved lesson becomes a library lesson (its content is not
   copied); the system MUST remember which learner it came from. The learner keeps all progress
   and history on it and sees it with the label "Library" (also when their library access is
-  off, for these moved lessons only). The move MUST be saved in the audit log.
+  off, for these moved lessons only; without access they are on "My files" with that label). The move MUST be saved in the audit log.
 - **FR-009b**: When the admin removes a moved lesson, the system MUST offer "Return to learner"
   (the default) and "Delete completely". Return MUST make it that learner's own lesson again
   with their progress, hide it from all other learners, and keep its stored audio; other
@@ -517,24 +523,31 @@ the learner sees "Estimated level" on their own lesson.
 - **FR-034**: Tags MUST be free text of at most 40 characters, compared without letter case
   and leading or trailing spaces; a lesson MUST have at most 10 tags. When the admin types a
   tag, existing matching tags MUST be offered.
-- **FR-035**: Learners with library access MUST be able to filter the library by category,
-  level and tags; several filters together MUST show only lessons that match all of them.
-- **FR-036**: Library lessons without a category or confirmed level MUST be shown as
-  "Uncategorized" / "Level not set".
+- **FR-035**: Learners with library access MUST be able to filter the library by category (by opening
+  it), and the lessons of the open category by level and tags; several filters together MUST show
+  only lessons that match all of them. *(changed 2026-12-17, #20261217-223000; was: "filter the library
+  by category, level and tags", in one filter bar on the lesson list)*
+- **FR-036**: Library lessons without a category MUST be gathered under "Uncategorized". *(changed
+  2026-12-17, #20261217-223000; was: "Library lessons without a category or confirmed level MUST be
+  shown as "Uncategorized" / "Level not set"."; tiles show only the name, so learners no longer see
+  the level. The admin pages still show "Level not set".)*
 - **FR-037**: Category, level and tag changes MUST be saved in the audit log.
 - **FR-038**: Learners' own lessons MUST NOT have categories or tags.
-- **FR-038a**: A learner who can see the library (FR-004) MUST have a "Thư viện" page, reached
-  from the main navigation, that lists the library categories in the admin's order, each with
+- **FR-038a**: A learner who can see the library (FR-004) MUST have a "Thư viện" tab on
+  "Luyện nghe" *(changed 2026-12-17, #20261217-223000; was: "a "Thư viện" page, reached from the main
+  navigation")* that lists the library categories in the admin's order, each with
   its name and number of ready library lessons. Categories without a ready lesson MUST NOT be
   shown; when ready lessons without a category exist, a "Chưa phân loại" entry with their number
   MUST be shown last. An empty library shows "Thư viện chưa có bài nào." *(added 2026-12-14,
   #20261214-203557)*
-- **FR-038b**: Opening a category (or "Chưa phân loại") MUST show its ready library lessons,
-  newest first, YouTube and audio together, each with title, type, length, confirmed level (or
-  "Level not set") and tags, and an action that opens the lesson for practice; the page MUST
-  link back to the category list, and an empty category shows "Chủ đề này chưa có bài nào."
-  *(added 2026-12-14, #20261214-203557)*
-- **FR-038c**: The "Thư viện" navigation item MUST be shown only to a learner who can see the
+- **FR-038b**: Opening a category (or "Chưa phân loại") MUST show its ready library lessons, newest
+  first, YouTube and audio together, as tiles with a thumbnail and the name only, at most 4 in a row.
+  A YouTube lesson shows its YouTube thumbnail, an audio lesson the shared placeholder. A tile opens
+  the lesson, and the lesson's back link returns to the category. The page MUST link back to the
+  category list, and an empty category shows "Chủ đề này chưa có bài nào." *(added 2026-12-14,
+  #20261214-203557; changed 2026-12-17, #20261217-223000; was: "each with title, type, length, confirmed
+  level (or "Level not set") and tags, and an action that opens the lesson for practice")*
+- **FR-038c**: The "Thư viện" tab *(changed 2026-12-17, #20261217-223000; was: "navigation item")* MUST be shown only to a learner who can see the
   library; for any other learner the category list MUST answer "not found" and the page MUST show
   "Thư viện chưa mở cho tài khoản của bạn." *(added 2026-12-14, #20261214-203557)*
 - **FR-038d**: In a learner's lesson lists, a library lesson MUST be shown only when it is ready;
@@ -550,6 +563,14 @@ the learner sees "Estimated level" on their own lesson.
   and audio together, or all of them) and set one existing category, or none, for all of them in
   one step. The change MUST be all or nothing, MUST NOT change levels or tags, and MUST be saved
   in the audit log per changed lesson. *(added 2026-12-16, #20261216-212457)*
+- **FR-038g**: "My files" MUST show the learner's own lessons as the same tiles. A lesson that is not
+  ready also shows its status, stage or queue position, and error (FR-028), and cannot be opened.
+  Cancel and delete are on the tile and ask for confirmation in a modal. *(added 2026-12-17,
+  #20261217-223000)*
+- **FR-038h**: Adding a lesson MUST happen in a modal opened with "Thêm bài học" on "My files" (YouTube
+  link or audio file, with the quota line and limits). It closes after a lesson is added, stays open
+  with the reason when the lesson is refused, and cannot be closed while a file is being uploaded.
+  *(added 2026-12-17, #20261217-223000)*
 
 **Estimated CEFR level (all new lessons)**
 

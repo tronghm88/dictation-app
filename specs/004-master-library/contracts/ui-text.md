@@ -7,10 +7,10 @@ the spec; the Vietnamese text is a draft the owner reviews before release.
 
 | Route | Change |
 |---|---|
-| `/` (lesson list) | "Library" / "Mine" labels and filter; library filters (category, level, tag); live stage, queue position, "Cancel"; quota line |
-| `/library` (new, 2026-12-14, #20261214-203557) | Category cards with ready-lesson counts, "Chưa phân loại" last; nav item "Thư viện" only when the library is visible |
-| `/library/:categoryId` (new, 2026-12-14, #20261214-203557) | Ready lessons of the category (`none` = without category): type, length, level, tags, "Mở bài học"; back link |
-| `/videos/new` (add) | Tabs "YouTube link" / "Audio file" (one file); quota and limits shown before adding |
+| `/videos` (changed 2026-12-17, #20261217-223000) | "Luyện nghe", tab "File của tôi": own lessons as tiles (thumbnail, name; live stage, queue position and error when not ready; cancel / delete), "Thêm bài học" opens the add modal. Was: one list with "Library" / "Mine" labels, filters and the add form |
+| `/library` (new, 2026-12-14, #20261214-203557; changed 2026-12-17, #20261217-223000) | "Luyện nghe", tab "Thư viện" (only when the library is visible): category cards with ready-lesson counts, "Chưa phân loại" last |
+| `/library/:categoryId` (new, 2026-12-14, #20261214-203557; changed 2026-12-17, #20261217-223000) | Ready lessons of the category (`none` = without category) as tiles (thumbnail, name); level and tag filters; back link |
+| add modal on `/videos` | Tabs "YouTube link" / "Audio file" (one file); quota and limits shown before adding |
 | `/lessons/:id` | No "correct" action on library lessons; "Suggest to library" on own ready lessons; "Estimated level" panel on own lessons |
 
 ## Admin routes (new, lazy admin chunk)
@@ -25,7 +25,6 @@ daily quota, "Move lessons to library").
 | Key | English (spec) | Vietnamese (draft) |
 |---|---|---|
 | label.library | Library | Thư viện |
-| label.mine | Mine | Của tôi |
 | quota.reached | You can add {n} new lesson(s) per day. You can add another after 00:00 (Vietnam time). | Bạn chỉ thêm được {n} bài mới mỗi ngày. Bạn có thể thêm bài tiếp sau 00:00 (giờ Việt Nam). |
 | quota.line | New lessons today: {used} of {n} | Bài mới hôm nay: {used}/{n} |
 | quota.unlimited | No daily limit | Không giới hạn mỗi ngày |
@@ -52,11 +51,17 @@ daily quota, "Move lessons to library").
 | level.notSet | Level not set | Chưa có trình độ |
 | category.none | Uncategorized | Chưa phân loại |
 | library.readOnly | Library lessons cannot be corrected. Use "Report wrong answer". | Không sửa được câu trong bài thư viện. Hãy dùng "Báo đáp án sai". |
+| listening.nav | Listening Practice | Luyện nghe |
+| listening.mine | My files | File của tôi |
+| listening.mineEmpty | You have no lessons yet. Press "Add lesson". | Bạn chưa có bài nào. Hãy bấm "Thêm bài học". |
+| lesson.back | ← Lessons | ← Danh sách bài |
+| modal.close | Close | Đóng |
 | library.nav | Library | Thư viện |
 | library.lessonCount | {n} lessons | {n} bài |
 | library.empty | The library has no lessons yet. | Thư viện chưa có bài nào. |
 | library.closed | The library is not open for your account. | Thư viện chưa mở cho tài khoản của bạn. |
 | library.categoryEmpty | This category has no lessons yet. | Chủ đề này chưa có bài nào. |
+| library.noMatch | No lesson matches the filters. | Không có bài nào khớp bộ lọc. |
 | library.back | ← Library | ← Thư viện |
 | library.loadError | The library could not be loaded. Try again. | Không tải được thư viện. Hãy thử lại. |
 | library.lessonsLoadError | The lessons could not be loaded. Try again. | Không tải được danh sách bài. Hãy thử lại. |
@@ -98,19 +103,16 @@ The lower-case words at the top of the lesson list table are the stage names sho
 | Xóa bài này? Bài học và tiến độ luyện tập của bài sẽ bị xóa, không khôi phục được. | `apps/web/src/features/videos/VideoListPage.tsx` |
 | Hủy bài: {title} | `apps/web/src/features/videos/VideoListPage.tsx` |
 | Xóa bài: {title} | `apps/web/src/features/videos/VideoListPage.tsx` |
-| Xóa | `apps/web/src/features/videos/VideoListPage.tsx` |
 | Không xóa được bài. Hãy thử lại. | `apps/web/src/features/videos/VideoListPage.tsx` |
 | Không hủy được bài. Hãy thử lại. | `apps/web/src/features/videos/VideoListPage.tsx` |
-| Hiển thị | `apps/web/src/features/videos/VideoListPage.tsx` |
 | Xóa bài | `apps/web/src/features/videos/VideoListPage.tsx` |
 | Hủy bài | `apps/web/src/features/videos/VideoListPage.tsx` |
 | Không | `apps/web/src/features/videos/VideoListPage.tsx` |
 | Lọc bài thư viện | `apps/web/src/features/videos/LibraryFilters.tsx` |
-| Chủ đề | `apps/web/src/features/videos/LibraryFilters.tsx` |
 | Trình độ | `apps/web/src/features/videos/LibraryFilters.tsx` |
 | Bỏ lọc | `apps/web/src/features/videos/LibraryFilters.tsx` |
 
-### Learner: add a lesson (`/videos/new`)
+### Learner: add a lesson (modal on `/videos`)
 
 | Text (vi) | File |
 |---|---|

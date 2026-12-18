@@ -1,6 +1,6 @@
 // Fast change 20261214-203557 (spec 004 US6, library-discovery): browse library categories, open
 // one, choose a YouTube or audio lesson to practise.
-import { screen, within } from '@testing-library/react';
+import { fireEvent, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import type { Video } from '../../api';
@@ -56,26 +56,6 @@ const AUDIO = lesson({
 });
 
 describe('library discovery (fast 20261214-203557)', () => {
-  it('shows a "Thư viện" nav item only when the learner can see the library', async () => {
-    const withAccess = mockBackend({
-      ...signedIn,
-      'GET /me/limits': [limits(true)],
-      'GET /videos': [json(200, [])],
-    });
-    const { unmount } = renderApp('/videos', withAccess);
-    expect(await screen.findByRole('link', { name: /Thư viện/ })).toHaveAttribute('href', '/library');
-    unmount();
-
-    const without = mockBackend({
-      ...signedIn,
-      'GET /me/limits': [limits(false)],
-      'GET /videos': [json(200, [])],
-    });
-    renderApp('/videos', without);
-    expect(await screen.findByRole('heading', { name: 'Video' })).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: /Thư viện/ })).not.toBeInTheDocument();
-  });
-
   it('lists categories in the given order with their counts, then "Chưa phân loại"', async () => {
     const fetch = mockBackend({
       ...signedIn,
@@ -115,7 +95,7 @@ describe('library discovery (fast 20261214-203557)', () => {
     expect(screen.queryByRole('list', { name: 'Chủ đề' })).not.toBeInTheDocument();
   });
 
-  it('opens a category: its YouTube and audio lessons with type, length, level, tags and "Mở bài học"', async () => {
+  it('opens a category: one tile per lesson with only the thumbnail and the name', async () => {
     const fetch = mockBackend({
       ...signedIn,
       'GET /me/limits': [limits(true)],
@@ -125,19 +105,48 @@ describe('library discovery (fast 20261214-203557)', () => {
     renderApp(`/library/${BIZ}`, fetch);
     expect(await screen.findByRole('heading', { name: 'Business English' })).toBeInTheDocument();
     const items = within(await screen.findByRole('list', { name: 'Bài học' })).getAllByRole('listitem');
-    expect(items).toHaveLength(2);
-    expect(within(items[0]!).getByText('Video')).toBeInTheDocument();
-    expect(within(items[0]!).getByText('10:05 · B1 · interview')).toBeInTheDocument();
-    expect(within(items[1]!).getByText('Audio')).toBeInTheDocument();
-    expect(within(items[1]!).getByText('1:35 · Chưa có trình độ')).toBeInTheDocument();
-    expect(within(items[1]!).getByRole('link', { name: 'Mở bài học: Office phone call' })).toHaveAttribute(
+    expect(items.map((i) => i.textContent?.trim())).toEqual(['Job interview', 'Office phone call']);
+    expect(items[0]!.querySelector('img')).toHaveAttribute(
+      'src',
+      'https://i.ytimg.com/vi/dQw4w9WgXcQ/mqdefault.jpg',
+    );
+    // The placeholder names the type for screen readers (spec 002 FR-026).
+    expect(within(items[1]!).getByRole('img', { name: 'Audio' })).toHaveAttribute('src', '/audio-placeholder.svg');
+    expect(within(items[1]!).getByRole('link', { name: 'Audio Office phone call' })).toHaveAttribute(
       'href',
       `/videos/${AUDIO.id}`,
     );
     const listUrl = fetch.mock.calls.map(([u]) => u).find((u) => u.startsWith('/api/videos'));
-    expect(listUrl).toContain('origin=library');
-    expect(listUrl).toContain(`categoryId=${BIZ}`);
+    expect(listUrl).toBe(`/api/videos?origin=library&categoryId=${BIZ}`);
     expect(screen.getByRole('link', { name: '← Thư viện' })).toHaveAttribute('href', '/library');
+  });
+
+  it('gives the lesson page the category to go back to', async () => {
+    const fetch = mockBackend({
+      ...signedIn,
+      'GET /me/limits': [limits(true)],
+      'GET /library/categories': [json(200, CATEGORIES)],
+      'GET /videos': [json(200, [YT])],
+    });
+    const { router } = renderApp(`/library/${BIZ}`, fetch);
+    await userEvent.click(await screen.findByRole('link', { name: 'Job interview' }));
+    expect(router.state.location.pathname).toBe(`/videos/${YT.id}`);
+    expect(router.state.location.state).toEqual({ from: `/library/${BIZ}` });
+  });
+
+  it('shows a play symbol when the YouTube thumbnail cannot be loaded', async () => {
+    const fetch = mockBackend({
+      ...signedIn,
+      'GET /me/limits': [limits(true)],
+      'GET /library/categories': [json(200, CATEGORIES)],
+      'GET /videos': [json(200, [YT])],
+    });
+    renderApp(`/library/${BIZ}`, fetch);
+    const tile = await screen.findByRole('link', { name: 'Job interview' });
+    fireEvent.error(tile.querySelector('img')!);
+    expect(tile.querySelector('img')).toBeNull();
+    expect(tile).toHaveTextContent('▶');
+    expect(tile).toHaveAccessibleName('Job interview');
   });
 
   it('opens "Chưa phân loại" with categoryId=none', async () => {

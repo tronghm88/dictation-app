@@ -1,4 +1,4 @@
-// Add a lesson (rendered on the lesson list page): a YouTube link (spec 001 US1) or one audio
+// Add a lesson (in a modal of "File của tôi", fast 20261217-223000): a YouTube link (spec 001 US1) or one audio
 // file (spec 002 US5), with the daily quota and the length/size limits of spec 004 US2.
 import { useEffect, useId, useRef, useState } from 'react';
 import type { FormEvent, KeyboardEvent } from 'react';
@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router';
 import { isApiError, problemCode, problemMember } from '../../api';
 import type { MyLimits, Video } from '../../api';
+import { Modal } from '../../app/Modal';
 import { useApi } from '../../app/auth/AuthContext';
 import { limitsQueryKey, quotaLine, videoListQueryKey, videosQueryKey } from './videosQuery';
 import styles from './videos.module.css';
@@ -120,7 +121,12 @@ function useShowNewLesson() {
   };
 }
 
-function YoutubeForm() {
+interface FormProps {
+  /** The lesson is in the list: the modal closes and the page shows this note. */
+  onAdded(notice: string): void;
+}
+
+function YoutubeForm({ onAdded }: FormProps) {
   const api = useApi();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -129,24 +135,22 @@ function YoutubeForm() {
   const errorId = useId();
   const [url, setUrl] = useState('');
   const [inputError, setInputError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
 
   const add = useMutation({
     mutationFn: (value: string) => api.postWithStatus('/videos', { body: { url: value } }),
     onSuccess: ({ status, body: video }) => {
       // 200 = already added (no new job, F-02); 201 = new video queued.
       const known = status === 200;
-      setUrl('');
       if (known && video.status === 'ready' && video.id) {
         void navigate(`/videos/${video.id}`);
         return;
       }
       if (known) {
-        setNotice('Video này đã có trong danh sách.');
         void queryClient.invalidateQueries({ queryKey: videosQueryKey });
+        onAdded('Video này đã có trong danh sách.');
       } else {
-        setNotice('Đã thêm video. Video sẽ được xử lý ở lần chạy tiếp theo của worker.');
         showNew(video);
+        onAdded('Đã thêm video. Video sẽ được xử lý ở lần chạy tiếp theo của worker.');
       }
     },
     onSettled: () => queryClient.invalidateQueries({ queryKey: limitsQueryKey }),
@@ -155,7 +159,6 @@ function YoutubeForm() {
   function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const value = url.trim();
-    setNotice(null);
     if (!value) {
       setInputError('Hãy dán link video YouTube.');
       return;
@@ -174,11 +177,6 @@ function YoutubeForm() {
           {errorText}
         </p>
       )}
-      {notice && !errorText && (
-        <p role="status" className="alert-success">
-          {notice}
-        </p>
-      )}
       <div className={styles.addRow}>
         <div className={`field ${styles.urlField}`}>
           <label className="field-label" htmlFor={inputId}>
@@ -192,7 +190,6 @@ function YoutubeForm() {
             onChange={(e) => {
               setUrl(e.target.value);
               setInputError(null);
-              setNotice(null);
               if (add.isError) add.reset();
             }}
             maxLength={URL_MAX_LENGTH}
@@ -213,7 +210,7 @@ function YoutubeForm() {
 }
 
 /** One audio file → a new own lesson (spec 002 US5): checks first, then upload with progress. */
-function AudioForm() {
+function AudioForm({ onAdded, onUploading }: FormProps & { onUploading(uploading: boolean): void }) {
   const api = useApi();
   const queryClient = useQueryClient();
   const limits = useLimits();
@@ -221,7 +218,6 @@ function AudioForm() {
   const inputId = useId();
   const errorId = useId();
   const progressId = useId();
-  const fileInput = useRef<HTMLInputElement>(null);
   const abort = useRef<AbortController | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -236,13 +232,12 @@ function AudioForm() {
       const controller = new AbortController();
       abort.current = controller;
       setProgress(0);
+      onUploading(true);
       return api.uploadAudio(f, setProgress, controller.signal);
     },
     onSuccess: (video) => {
-      setFile(null);
-      if (fileInput.current) fileInput.current.value = '';
-      setNotice('Đã tải lên. Bài học sẽ được xử lý ở lần chạy tiếp theo của worker.');
       showNew(video);
+      onAdded('Đã tải lên. Bài học sẽ được xử lý ở lần chạy tiếp theo của worker.');
     },
     onError: (err) => {
       if (err instanceof DOMException && err.name === 'AbortError') {
@@ -253,6 +248,7 @@ function AudioForm() {
     },
     onSettled: () => {
       abort.current = null;
+      onUploading(false);
       void queryClient.invalidateQueries({ queryKey: limitsQueryKey });
     },
   });
@@ -294,7 +290,6 @@ function AudioForm() {
             File audio
           </label>
           <input
-            ref={fileInput}
             id={inputId}
             className="input"
             type="file"
@@ -334,10 +329,12 @@ const TABS: { id: Tab; label: string }[] = [
   { id: 'audio', label: 'Từ file audio' },
 ];
 
-/** The add form with "YouTube link" / "Audio file" tabs (ui-text: `/videos/new` add). */
-export function AddVideoForm() {
+/** "Thêm bài học": a modal with the "YouTube link" and "Audio file" tabs, quota and limits. */
+export function AddLessonModal({ onClose, onAdded }: FormProps & { onClose(): void }) {
   const baseId = useId();
   const [tab, setTab] = useState<Tab>('youtube');
+  // Closing the modal would stop the upload: the learner cancels it first.
+  const [uploading, setUploading] = useState(false);
   const tabRefs = useRef<Record<Tab, HTMLButtonElement | null>>({ youtube: null, audio: null });
 
   function onTabKey(e: KeyboardEvent<HTMLButtonElement>) {
@@ -356,8 +353,7 @@ export function AddVideoForm() {
   }
 
   return (
-    <section className={styles.addForm} aria-labelledby="add-video-title">
-      <h2 id="add-video-title">Thêm bài học</h2>
+    <Modal title="Thêm bài học" onClose={onClose} locked={uploading}>
       <div role="tablist" aria-label="Cách thêm bài học" className={styles.tabs}>
         {TABS.map((t) => (
           <button
@@ -389,9 +385,13 @@ export function AddVideoForm() {
           aria-labelledby={`${baseId}-tab-${t.id}`}
           hidden={tab !== t.id}
         >
-          {t.id === 'youtube' ? <YoutubeForm /> : <AudioForm />}
+          {t.id === 'youtube' ? (
+            <YoutubeForm onAdded={onAdded} />
+          ) : (
+            <AudioForm onAdded={onAdded} onUploading={setUploading} />
+          )}
         </div>
       ))}
-    </section>
+    </Modal>
   );
 }

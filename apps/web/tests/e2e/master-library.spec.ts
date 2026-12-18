@@ -423,6 +423,10 @@ async function openAdmin(browser: Browser, backend: LibraryBackend) {
 const row = (page: Page, title: string) => page.getByRole('listitem').filter({ hasText: title });
 const lastQuery = (who: Learner) => who.listQueries.at(-1)?.toString();
 
+/** A tab of "Luyện nghe". */
+const tab = (page: Page, name: string) =>
+  page.getByRole('navigation', { name: 'Luyện nghe' }).getByRole('link', { name });
+
 test('a learner with library access sees library lessons; a learner without it does not', async ({
   browser,
 }) => {
@@ -434,38 +438,26 @@ test('a learner with library access sees library lessons; a learner without it d
   backend.learners.anna = learner(true, [ownReady(VIDEO_ID, 'Small talk')]);
   backend.learners.binh = learner(false, [ownReady(VIDEO_ID, 'Small talk')]);
 
-  // Anna: own lesson "Mine", library lessons "Library" with category · level · tags; the
-  // "not set" values are named (FR-036).
+  // Anna: own lessons on "File của tôi", library lessons on the "Thư viện" tab.
   const anna = await openLearner(browser, backend, 'anna');
   await anna.page.goto('/videos');
-  await expect(row(anna.page, 'Small talk').locator('[data-origin="mine"]')).toHaveText('Của tôi');
-  const news = row(anna.page, 'Morning news');
-  await expect(news.locator('[data-origin="library"]')).toHaveText('Thư viện');
-  await expect(news.getByTestId('library-meta')).toHaveText('Tin tức · B1 · news');
-  await expect(row(anna.page, 'Airport talk').getByTestId('library-meta')).toHaveText(
-    'Chưa phân loại · Chưa có trình độ',
-  );
-  // A library lesson cannot be cancelled or deleted by a learner.
-  await expect(news.getByRole('button')).toHaveCount(0);
-  await expect(anna.page.getByLabel('Hiển thị')).toBeVisible();
-  await expect(anna.page.getByRole('group', { name: 'Lọc bài thư viện' })).toBeVisible();
-
-  // "Library" only: the list asks the api for origin=library.
-  await anna.page.getByLabel('Hiển thị').selectOption('library');
+  await expect(row(anna.page, 'Small talk')).toBeVisible();
+  await expect(row(anna.page, 'Morning news')).toHaveCount(0);
+  expect(lastQuery(anna.who)).toBe('origin=mine');
+  await tab(anna.page, 'Thư viện').click();
+  await anna.page.getByRole('link', { name: /Chưa phân loại/ }).click();
+  await expect(row(anna.page, 'Airport talk')).toBeVisible();
   await expect(row(anna.page, 'Small talk')).toHaveCount(0);
-  await expect(row(anna.page, 'Morning news')).toBeVisible();
-  expect(lastQuery(anna.who)).toBe('origin=library');
+  // A library lesson cannot be cancelled or deleted by a learner.
+  await expect(row(anna.page, 'Airport talk').getByRole('button')).toHaveCount(0);
   await anna.context.close();
 
-  // Binh: only the own lesson, no origin filter, no library filters, no suggest action.
+  // Binh: only the own lesson, no library tab, no library filters, no suggest action.
   const binh = await openLearner(browser, backend, 'binh');
   await binh.page.goto('/videos');
   await expect(row(binh.page, 'Small talk')).toBeVisible();
-  await expect(binh.page.getByTestId('quota-line')).toBeVisible();
   await expect(row(binh.page, 'Morning news')).toHaveCount(0);
-  await expect(binh.page.locator('[data-origin="library"]')).toHaveCount(0);
-  await expect(binh.page.getByLabel('Hiển thị')).toHaveCount(0);
-  await expect(binh.page.getByRole('group', { name: 'Lọc bài thư viện' })).toHaveCount(0);
+  await expect(tab(binh.page, 'Thư viện')).toHaveCount(0);
   expect(binh.who.filterRequests).toBe(0);
 
   // The direct address of a library lesson shows "not found" (spec US1 scenario 2).
@@ -486,6 +478,8 @@ test('the daily quota refuses a second lesson; cancelling a waiting lesson gives
   backend.learners.anna = learner(false);
   const { context, page, who } = await openLearner(browser, backend, 'anna');
   await page.goto('/videos');
+  const openAdd = () => page.getByRole('button', { name: 'Thêm bài học' }).click();
+  await openAdd();
   const quotaLine = page.getByTestId('quota-line');
   await expect(quotaLine).toHaveText('Bài mới hôm nay: 0/1 · Video dài tối đa 30 phút.');
   const link = page.getByRole('textbox', { name: 'Link YouTube' });
@@ -500,6 +494,7 @@ test('the daily quota refuses a second lesson; cancelling a waiting lesson gives
   const first = row(page, 'aaaaaaaaaaa');
   await expect(first.getByTestId('lesson-progress')).toHaveText('Đang chờ: còn 2 bài trước bài của bạn.');
   await expect(first).toContainText('Đang chờ');
+  await openAdd();
   await expect(quotaLine).toContainText('Bài mới hôm nay: 1/1');
 
   // Second lesson the same day: refused with the quota message, nothing queued.
@@ -510,6 +505,8 @@ test('the daily quota refuses a second lesson; cancelling a waiting lesson gives
   );
   expect(who.videos.map((v) => v.youtubeId)).toEqual(['aaaaaaaaaaa']);
   await expect(row(page, 'bbbbbbbbbbb')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
 
   // Cancel the waiting lesson: confirm, it is gone and the quota slot is back.
   await first.getByRole('button', { name: 'Hủy bài: aaaaaaaaaaa' }).click();
@@ -518,6 +515,7 @@ test('the daily quota refuses a second lesson; cancelling a waiting lesson gives
   await dialog.getByRole('button', { name: 'Hủy bài', exact: true }).click();
   await expect(dialog).toHaveCount(0);
   await expect(row(page, 'aaaaaaaaaaa')).toHaveCount(0);
+  await openAdd();
   await expect(quotaLine).toContainText('Bài mới hôm nay: 0/1');
   expect(who.usedToday).toBe(0);
 
@@ -525,7 +523,7 @@ test('the daily quota refuses a second lesson; cancelling a waiting lesson gives
   await link.fill('https://www.youtube.com/watch?v=bbbbbbbbbbb');
   await add.click();
   await expect(row(page, 'bbbbbbbbbbb').getByTestId('lesson-progress')).toBeVisible();
-  await expect(quotaLine).toContainText('Bài mới hôm nay: 1/1');
+  expect(who.usedToday).toBe(1);
   await context.close();
 });
 
@@ -575,67 +573,45 @@ test('the admin adds a YouTube link and sets category, level and tags; the learn
   await expect(admin.page.getByRole('row', { name: /Weather report/ })).toContainText('Tin tức');
   await admin.context.close();
 
-  // The learner with access sees the new lesson with its category, level and tags.
+  // The learner with access finds the new lesson by its category, level and tag.
   const anna = await openLearner(browser, backend, 'anna');
-  await anna.page.goto('/videos');
-  await expect(row(anna.page, 'Weather report').getByTestId('library-meta')).toHaveText(
-    'Tin tức · B1 · weather · daily life',
-  );
+  await anna.page.goto('/library');
+  await anna.page.getByRole('link', { name: /Tin tức/ }).click();
+  await anna.page.getByLabel('Trình độ', { exact: true }).selectOption('B1');
+  await anna.page.getByRole('button', { name: 'weather', exact: true }).click();
+  await expect(row(anna.page, 'Weather report')).toBeVisible();
   await anna.context.close();
 });
 
-test('library filters ask for library lessons only and combine category, level and tags', async ({
-  browser,
-}) => {
+test('the filters of a category combine level and tags', async ({ browser }) => {
   const backend = new LibraryBackend();
   backend.library.push(
     libraryItem(1, { title: 'Morning news', category: NEWS, cefrLevel: 'B1', tags: ['news', 'daily life'] }),
     libraryItem(2, { title: 'Evening news', category: NEWS, cefrLevel: 'B2', tags: ['news'] }),
     libraryItem(3, { title: 'Airport talk', category: TRAVEL, cefrLevel: 'A2', tags: ['daily life'] }),
   );
-  backend.learners.anna = learner(true, [ownReady(VIDEO_ID, 'Small talk')]);
+  backend.learners.anna = learner(true);
   const { context, page, who } = await openLearner(browser, backend, 'anna');
-  await page.goto('/videos');
+  await page.goto(`/library/${NEWS.id}`);
   const filters = page.getByRole('group', { name: 'Lọc bài thư viện' });
-  await expect(row(page, 'Airport talk')).toBeVisible();
-  await expect(row(page, 'Small talk')).toBeVisible();
-  // No filter: every own and library lesson, no origin parameter.
-  expect(lastQuery(who)).toBe('');
-
-  // Category: only library lessons of that category (own lessons are not filtered, so the list
-  // asks for the library only).
-  await filters.getByLabel('Chủ đề', { exact: true }).selectOption({ label: 'Tin tức' });
-  await expect(row(page, 'Airport talk')).toHaveCount(0);
-  await expect(row(page, 'Small talk')).toHaveCount(0);
   await expect(row(page, 'Morning news')).toBeVisible();
   await expect(row(page, 'Evening news')).toBeVisible();
+  await expect(row(page, 'Airport talk')).toHaveCount(0);
   expect(lastQuery(who)).toBe(`origin=library&categoryId=${NEWS.id}`);
 
-  // Level and a tag on top: every filter must match.
   await filters.getByLabel('Trình độ', { exact: true }).selectOption('B1');
   await expect(row(page, 'Evening news')).toHaveCount(0);
   await filters.getByRole('button', { name: 'daily life' }).click();
-  await expect(filters.getByRole('button', { name: 'daily life' })).toHaveAttribute('aria-pressed', 'true');
   await expect.poll(() => lastQuery(who)).toBe(
     `origin=library&categoryId=${NEWS.id}&level=B1&tag=daily+life`,
   );
-  await expect(row(page, 'Airport talk')).toHaveCount(0);
-  await expect(page.locator('[data-origin="library"]')).toHaveCount(1);
   await expect(row(page, 'Morning news')).toBeVisible();
 
-  // A tag alone also asks for library lessons only.
+  // A2 is used in the library, but not in this category.
+  await filters.getByLabel('Trình độ', { exact: true }).selectOption('A2');
+  await expect(page.getByText('Không có bài nào khớp bộ lọc.')).toBeVisible();
   await filters.getByRole('button', { name: 'Bỏ lọc' }).click();
-  await expect(row(page, 'Small talk')).toBeVisible();
-  await filters.getByRole('button', { name: 'news', exact: true }).click();
-  await expect.poll(() => lastQuery(who)).toBe('origin=library&tag=news');
-  await expect(row(page, 'Airport talk')).toHaveCount(0);
-  await expect(row(page, 'Small talk')).toHaveCount(0);
   await expect(row(page, 'Evening news')).toBeVisible();
-
-  // Clearing the filters shows own lessons again, without an origin.
-  await filters.getByRole('button', { name: 'Bỏ lọc' }).click();
-  await expect(row(page, 'Small talk')).toBeVisible();
-  await expect(row(page, 'Airport talk')).toBeVisible();
   await context.close();
 });
 
@@ -649,8 +625,6 @@ test('a learner suggests an own lesson and the admin approves it into the librar
   await expect(anna.page.getByRole('heading', { level: 1, name: 'Small talk' })).toBeVisible();
   await anna.page.getByRole('button', { name: 'Đề xuất vào thư viện' }).click();
   await expect(anna.page.getByTestId('suggestion-status')).toHaveText('Đã đề xuất');
-  await anna.page.goto('/videos');
-  await expect(row(anna.page, 'Small talk').getByTestId('suggestion-status')).toHaveText('Đã đề xuất');
 
   // The admin sees it in "Suggestions", reviews the sentences and approves with metadata.
   const admin = await openAdmin(browser, backend);
@@ -679,14 +653,11 @@ test('a learner suggests an own lesson and the admin approves it into the librar
   await expect(admin.page.getByLabel('Trình độ', { exact: true })).toHaveValue('A2');
   await admin.context.close();
 
-  // The learner's own lesson shows the result; the library copy is listed as "Library".
-  await anna.page.reload();
-  await expect(anna.page.locator('[data-origin="mine"]')).toHaveCount(1);
-  const own = anna.page.getByRole('listitem').filter({ has: anna.page.locator('[data-origin="mine"]') });
-  await expect(own.getByTestId('suggestion-status')).toHaveText('Đã được thêm vào thư viện');
-  const copy = anna.page.getByRole('listitem').filter({ has: anna.page.locator('[data-origin="library"]') });
-  await expect(copy).toContainText('Small talk');
-  await expect(copy.getByTestId('library-meta')).toHaveText('Du lịch · A2 · small talk');
+  // The own lesson stays; the library copy is in its category.
+  await anna.page.goto('/videos');
+  await expect(row(anna.page, 'Small talk')).toBeVisible();
+  await anna.page.goto(`/library/${TRAVEL.id}`);
+  await expect(row(anna.page, 'Small talk')).toBeVisible();
   await anna.context.close();
 });
 
@@ -705,7 +676,7 @@ test('@fast-20261214-203557 a learner browses library categories and chooses an 
 
   const anna = await openLearner(browser, backend, 'anna');
   await anna.page.goto('/videos');
-  await anna.page.getByRole('navigation').getByRole('link', { name: /Thư viện/ }).click();
+  await anna.page.getByRole('navigation').getByRole('link', { name: /Luyện nghe/ }).click();
   await expect(anna.page).toHaveURL(/\/library$/);
   const categories = anna.page.getByRole('list', { name: 'Chủ đề' });
   // Travel has only a lesson that is not ready: hidden. Lessons without a category come last.
@@ -713,19 +684,18 @@ test('@fast-20261214-203557 a learner browses library categories and chooses an 
 
   await categories.getByRole('link', { name: /Tin tức/ }).click();
   await expect(anna.page.getByRole('heading', { name: 'Tin tức' })).toBeVisible();
-  await expect(row(anna.page, 'Morning news')).toContainText('Video');
+  await expect(row(anna.page, 'Morning news')).toBeVisible();
   const radio = row(anna.page, 'Radio weather');
-  await expect(radio).toContainText('Audio');
-  await expect(radio).toContainText('1:35 · Chưa có trình độ');
+  await expect(radio.getByRole('img', { name: 'Audio' })).toBeVisible();
   expect(lastQuery(anna.who)).toBe(`origin=library&categoryId=${NEWS.id}`);
-  await radio.getByRole('link', { name: 'Mở bài học: Radio weather' }).click();
+  await radio.getByRole('link', { name: 'Audio Radio weather' }).click();
   await expect(anna.page).toHaveURL(new RegExp(`/videos/${LIB(2)}$`));
   await anna.context.close();
 
   // Binh has no library access: no nav item, and the page says the library is not open.
   const binh = await openLearner(browser, backend, 'binh');
   await binh.page.goto('/videos');
-  await expect(binh.page.getByTestId('quota-line')).toBeVisible();
+  await expect(binh.page.getByRole('button', { name: 'Thêm bài học' })).toBeVisible();
   await expect(binh.page.getByRole('navigation').getByRole('link', { name: /Thư viện/ })).toHaveCount(0);
   await binh.page.goto('/library');
   await expect(binh.page.getByText('Thư viện chưa mở cho tài khoản của bạn.')).toBeVisible();
@@ -751,4 +721,41 @@ test('@fast-20261216-212457 the admin sets one category for a video and an audio
   await expect(admin.page.getByRole('row', { name: /Episode 12/ })).toContainText('Tin tức');
   await expect(admin.page.getByRole('row', { name: /Weather report/ })).toContainText('Chưa phân loại');
   await admin.context.close();
+});
+
+test('@fast-20261217-223000 "Luyện nghe": tabs, at most 4 tiles in a row, add in a modal', async ({ browser }) => {
+  const backend = new LibraryBackend();
+  for (let n = 1; n <= 5; n += 1) {
+    backend.library.push(libraryItem(n, { title: `Talk ${n}`, source: n === 2 ? 'audio' : 'youtube' }));
+  }
+  backend.learners.anna = learner(true, [ownReady(VIDEO_ID, 'Small talk')]);
+  const { context, page } = await openLearner(browser, backend, 'anna');
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.goto('/videos');
+  await page.getByRole('navigation').getByRole('link', { name: /Luyện nghe/ }).click();
+  await page.getByRole('link', { name: /Chưa phân loại/ }).click();
+
+  // 5 tiles on a wide screen: 4 in the first row, 1 in the second.
+  const tiles = page.getByRole('list', { name: 'Bài học' }).getByRole('listitem');
+  await expect(tiles).toHaveCount(5);
+  const tops = await tiles.evaluateAll((all) => all.map((li) => Math.round(li.getBoundingClientRect().top)));
+  expect(tops.filter((top) => top === tops[0])).toHaveLength(4);
+
+  // The lesson page goes back to the same category.
+  await page.getByRole('link', { name: 'Audio Talk 2' }).click();
+  await expect(page).toHaveURL(new RegExp(`/videos/${LIB(2)}$`));
+  await page.goBack();
+  await expect(tiles).toHaveCount(5);
+
+  // "File của tôi": own lessons only; the add form is a modal that gives the focus back.
+  await tab(page, 'File của tôi').click();
+  await expect(tiles).toHaveCount(1);
+  await expect(tiles.getByRole('link', { name: 'Small talk', exact: true })).toBeVisible();
+  const open = page.getByRole('button', { name: 'Thêm bài học' });
+  await open.click();
+  await expect(page.getByRole('dialog', { name: 'Thêm bài học' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(open).toBeFocused();
+  await context.close();
 });
