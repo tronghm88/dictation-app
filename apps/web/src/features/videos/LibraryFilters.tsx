@@ -1,27 +1,25 @@
-// Learner filter bar of the library (spec 004 US6, FR-035, FR-036): category, confirmed level
-// and tags. Only the values used by readable library lessons are offered (`GET /library/filters`).
+// Learner filter bar of a library category (spec 004 US6, FR-035): confirmed level and tags. Only
+// the values used by readable library lessons are offered (`GET /library/filters`).
 import { useId } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { Cefr } from '../../api';
 import { useApi } from '../../app/auth/AuthContext';
 import styles from './videos.module.css';
 
-/** Filters sent with `GET /videos`; they apply to library lessons only. */
+/** Filters sent with `GET /videos`, next to the open category. */
 export interface LibraryFilterValue {
-  categoryId: string | null;
   level: Cefr | null;
   tags: string[];
 }
 
-export const NO_LIBRARY_FILTER: LibraryFilterValue = { categoryId: null, level: null, tags: [] };
+export const NO_LIBRARY_FILTER: LibraryFilterValue = { level: null, tags: [] };
 
-export const isFilterEmpty = (f: LibraryFilterValue) => !f.categoryId && !f.level && f.tags.length === 0;
+export const isFilterEmpty = (f: LibraryFilterValue) => !f.level && f.tags.length === 0;
 
 export const libraryFiltersQueryKey = ['library', 'filters'] as const;
 
-/** ui-text `category.none` and `level.notSet`. */
+/** ui-text `category.none`. */
 export const CATEGORY_NONE = 'Chưa phân loại';
-export const LEVEL_NOT_SET = 'Chưa có trình độ';
 
 interface Props {
   value: LibraryFilterValue;
@@ -30,15 +28,12 @@ interface Props {
 
 export function LibraryFilters({ value, onChange }: Props) {
   const api = useApi();
-  const categoryId = useId();
   const levelId = useId();
   const filters = useQuery({ queryKey: libraryFiltersQueryKey, queryFn: () => api.get('/library/filters') });
   // 404 = the learner cannot see the library (any more): no filter bar.
   if (!filters.data) return null;
-  const { categories, levels, tags } = filters.data;
-  if (categories.length === 0 && levels.length === 0 && tags.length === 0 && isFilterEmpty(value)) {
-    return null;
-  }
+  const { levels, tags } = filters.data;
+  if (levels.length === 0 && tags.length === 0 && isFilterEmpty(value)) return null;
 
   const toggleTag = (tag: string) =>
     onChange({
@@ -50,24 +45,6 @@ export function LibraryFilters({ value, onChange }: Props) {
     <fieldset className={styles.libraryFilters}>
       <legend className="field-label">Lọc bài thư viện</legend>
       <div className={styles.filterRow}>
-        <div className="field">
-          <label className="field-label" htmlFor={categoryId}>
-            Chủ đề
-          </label>
-          <select
-            id={categoryId}
-            className="input"
-            value={value.categoryId ?? ''}
-            onChange={(e) => onChange({ ...value, categoryId: e.target.value || null })}
-          >
-            <option value="">Tất cả</option>
-            {categories.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
-        </div>
         <div className="field">
           <label className="field-label" htmlFor={levelId}>
             Trình độ

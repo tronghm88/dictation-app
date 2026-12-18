@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useNavigate, useParams } from 'react-router';
+import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { isApiError } from '../../api';
 import type { Lesson, VocabItem } from '../../api';
 import { useActiveTime } from '../../app/activity/useActiveTime';
@@ -15,6 +15,7 @@ import { Outline } from './Outline';
 import { Practice, SLOW_RATE } from './Practice';
 import { ShortcutHelp } from './ShortcutHelp';
 import { SuggestToLibrary } from './SuggestToLibrary';
+import type { LessonFrom } from '../listening/LessonTile';
 import { LESSON_REMOVED } from '../videos/videosQuery';
 import type { ListNotice } from '../videos/videosQuery';
 import { useLessonProgress, useLessonSession } from './useAttempt';
@@ -151,6 +152,8 @@ function LessonView({ data, onRestart }: { data: LessonData; onRestart(): Promis
   const isAudio = data.source === 'audio';
   const playerText = PLAYER_TEXT[data.source];
   const navigate = useNavigate();
+  // Back to the library category the lesson was opened from, else to "File của tôi".
+  const backTo = (useLocation().state as Partial<LessonFrom> | null)?.from ?? '/videos';
   // The lesson was removed while open (spec 004 US5 scenario 3): back to the list with a note.
   // Session, progress and attempt calls can all get the 404: leave only once.
   const removedRef = useRef(false);
@@ -268,8 +271,8 @@ function LessonView({ data, onRestart }: { data: LessonData; onRestart(): Promis
     <section className={styles.page}>
       <header className={styles.header}>
         <h1>{data.title}</h1>
-        <Link to="/videos" className={styles.back}>
-          ← Danh sách video
+        <Link to={backTo} className={styles.back}>
+          ← Danh sách bài
         </Link>
         {data.isOwn && <SuggestToLibrary videoId={videoId} initial={data.suggestion} />}
       </header>

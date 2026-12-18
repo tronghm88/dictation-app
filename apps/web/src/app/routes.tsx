@@ -9,6 +9,7 @@ import { LessonPage } from '../features/lesson/LessonPage';
 import { VideoListPage } from '../features/videos/VideoListPage';
 import { LibraryCategoryPage } from '../features/library/LibraryCategoryPage';
 import { LibraryPage } from '../features/library/LibraryPage';
+import { ListeningLayout } from '../features/listening/ListeningLayout';
 import { NotebookPage } from '../features/notebook/NotebookPage';
 import { FlashcardsPage } from '../features/flashcards/FlashcardsPage';
 import { RequireAuth } from './auth/RequireAuth';
@@ -68,10 +69,15 @@ export const routes: RouteObject[] = [
         element: <AppLayout />,
         children: [
           { index: true, element: <Navigate to="/videos" replace /> },
-          { path: 'videos', element: <VideoListPage /> },
+          {
+            element: <ListeningLayout />,
+            children: [
+              { path: 'videos', element: <VideoListPage /> },
+              { path: 'library', element: <LibraryPage /> },
+              { path: 'library/:categoryId', element: <LibraryCategoryPage /> },
+            ],
+          },
           { path: 'videos/:videoId', element: <LessonPage /> },
-          { path: 'library', element: <LibraryPage /> },
-          { path: 'library/:categoryId', element: <LibraryCategoryPage /> },
           { path: 'notebook', element: <NotebookPage /> },
           { path: 'flashcards', element: <FlashcardsPage /> },
           { path: 'stats', element: <StatsPage /> },

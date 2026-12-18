@@ -19,6 +19,12 @@ const limits = (over: Record<string, unknown> = {}) =>
     ...over,
   });
 
+/** Opens the add form: the "Thêm bài học" button of "File của tôi" (fast 20261217-223000). */
+async function openAddForm(user = userEvent.setup()) {
+  await user.click(await screen.findByRole('button', { name: 'Thêm bài học' }));
+  return screen.getByRole('dialog', { name: 'Thêm bài học' });
+}
+
 const limitsCalls = (fetch: ReturnType<typeof mockBackend>) =>
   fetch.mock.calls.filter(([u]) => u === '/api/me/limits').length;
 
@@ -30,6 +36,7 @@ describe('add form quota (spec 004 US2, T039)', () => {
       'GET /me/limits': [limits({ usedToday: 0, dailyLessonQuota: 3 })],
     });
     renderApp('/videos', fetch);
+    await openAddForm();
     const line = await screen.findByTestId('quota-line');
     expect(line).toHaveTextContent('Bài mới hôm nay: 0/3');
     expect(line).toHaveTextContent('Video dài tối đa 30 phút.');
@@ -42,6 +49,7 @@ describe('add form quota (spec 004 US2, T039)', () => {
       'GET /me/limits': [limits({ dailyLessonQuota: null, usedToday: 4 })],
     });
     renderApp('/videos', fetch);
+    await openAddForm();
     expect(await screen.findByTestId('quota-line')).toHaveTextContent('Không giới hạn mỗi ngày');
   });
 
@@ -56,6 +64,7 @@ describe('add form quota (spec 004 US2, T039)', () => {
     });
     renderApp('/videos', fetch);
     const user = userEvent.setup();
+    await openAddForm(user);
     await screen.findByTestId('quota-line');
     const before = limitsCalls(fetch);
     await user.type(screen.getByLabelText('Link YouTube'), 'https://youtu.be/dQw4w9WgXcQ');
@@ -67,19 +76,24 @@ describe('add form quota (spec 004 US2, T039)', () => {
   });
 
   it('updates the quota line after a lesson is added', async () => {
+    let usedToday = 0;
     const fetch = mockBackend({
       ...signedIn,
       'GET /videos': [json(200, [])],
-      'GET /me/limits': [limits({ usedToday: 0 }), limits({ usedToday: 1 })],
-      'POST /videos': [
-        json(201, { id: 'eeeeeeee-0000-0000-0000-000000000001', youtubeId: 'dQw4w9WgXcQ', status: 'queued' }),
-      ],
+      'GET /me/limits': () => limits({ usedToday }),
+      'POST /videos': () => {
+        usedToday = 1;
+        return json(201, { id: 'eeeeeeee-0000-0000-0000-000000000001', youtubeId: 'dQw4w9WgXcQ', status: 'queued' });
+      },
     });
     renderApp('/videos', fetch);
     const user = userEvent.setup();
+    await openAddForm(user);
     expect(await screen.findByTestId('quota-line')).toHaveTextContent('Bài mới hôm nay: 0/1');
     await user.type(screen.getByLabelText('Link YouTube'), 'https://youtu.be/dQw4w9WgXcQ');
     await user.click(screen.getByRole('button', { name: 'Thêm video' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await openAddForm(user);
     await waitFor(() => expect(screen.getByTestId('quota-line')).toHaveTextContent('Bài mới hôm nay: 1/1'));
   });
 });
@@ -117,6 +131,7 @@ describe('add form "Audio file" tab (spec 002 US5, T065)', () => {
   }
 
   async function openAudioTab(user: ReturnType<typeof userEvent.setup>) {
+    await openAddForm(user);
     await screen.findByTestId('quota-line');
     await user.click(screen.getByRole('tab', { name: 'Từ file audio' }));
     return screen.getByLabelText('File audio') as HTMLInputElement;
@@ -125,7 +140,9 @@ describe('add form "Audio file" tab (spec 002 US5, T065)', () => {
   it('has two tabs; the audio tab has a one-file input and shows the audio limits', async () => {
     setup();
     const user = userEvent.setup();
-    expect(await screen.findByRole('tab', { name: 'Từ link YouTube' })).toHaveAttribute('aria-selected', 'true');
+    await openAddForm(user);
+    expect(screen.getByRole('tab', { name: 'Từ link YouTube' })).toHaveAttribute('aria-selected', 'true');
+    await user.click(screen.getByRole('button', { name: 'Đóng' }));
     const input = await openAudioTab(user);
     expect(screen.getByRole('tab', { name: 'Từ file audio' })).toHaveAttribute('aria-selected', 'true');
     expect(input).toHaveAttribute('type', 'file');
@@ -137,6 +154,7 @@ describe('add form "Audio file" tab (spec 002 US5, T065)', () => {
   it('moves between tabs with the arrow keys', async () => {
     setup();
     const user = userEvent.setup();
+    await openAddForm(user);
     const youtube = await screen.findByRole('tab', { name: 'Từ link YouTube' });
     youtube.focus();
     await user.keyboard('{ArrowRight}');
@@ -191,7 +209,7 @@ describe('add form "Audio file" tab (spec 002 US5, T065)', () => {
 
     xhr.release();
     expect(await screen.findByRole('status')).toHaveTextContent('Đã tải lên.');
-    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(await screen.findByText('Episode 12')).toBeInTheDocument();
   });
 
@@ -223,5 +241,60 @@ describe('add form "Audio file" tab (spec 002 US5, T065)', () => {
     await user.click(screen.getByRole('button', { name: 'Hủy tải lên' }));
     expect(await screen.findByRole('status')).toHaveTextContent('Đã hủy tải lên.');
     expect(fetch.mock.calls.some(([u]) => u === '/api/videos/audio')).toBe(false);
+  });
+});
+
+describe('add a lesson in a modal (fast 20261217-223000)', () => {
+  const backend = (extra: Parameters<typeof mockBackend>[0] = {}) =>
+    mockBackend({
+      ...signedIn,
+      'GET /videos': [json(200, [])],
+      'GET /me/limits': [limits()],
+      ...extra,
+    });
+
+  it('has no form on the page; the button opens it, Escape and "Đóng" close it', async () => {
+    renderApp('/videos', backend());
+    const user = userEvent.setup();
+    const open = await screen.findByRole('button', { name: 'Thêm bài học' });
+    expect(screen.queryByLabelText('Link YouTube')).not.toBeInTheDocument();
+
+    await openAddForm(user);
+    expect(screen.getByLabelText('Link YouTube')).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    await openAddForm(user);
+    await user.click(screen.getByRole('button', { name: 'Đóng' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(open).toHaveFocus();
+  });
+
+  it('stays open when the api refuses the link', async () => {
+    renderApp('/videos', backend({ 'POST /videos': [codedProblem(409, 'quota_reached', { quota: 1 })] }));
+    const user = userEvent.setup();
+    const dialog = await openAddForm(user);
+    await user.type(screen.getByLabelText('Link YouTube'), 'https://youtu.be/dQw4w9WgXcQ');
+    await user.click(screen.getByRole('button', { name: 'Thêm video' }));
+    expect(dialog).toContainElement(await screen.findByRole('alert'));
+  });
+
+  it('cannot be closed while a file is being uploaded', async () => {
+    const fetch = backend({ 'POST /videos/audio': [json(201, { id: 'x', status: 'queued' })] });
+    installFakeXhr(fetch, { hold: true });
+    renderApp('/videos', fetch);
+    const user = userEvent.setup();
+    const dialog = await openAddForm(user);
+    await user.click(screen.getByRole('tab', { name: 'Từ file audio' }));
+    await user.upload(screen.getByLabelText('File audio'), new File(['x'], 'a.mp3', { type: 'audio/mpeg' }));
+    await user.click(screen.getByRole('button', { name: 'Tải lên' }));
+    await screen.findByRole('progressbar');
+    await user.keyboard('{Escape}');
+    expect(dialog).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Đóng' })).toBeDisabled();
+    expect(screen.getByRole('progressbar')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Hủy tải lên' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Đóng' })).toBeEnabled());
+    vi.unstubAllGlobals();
   });
 });

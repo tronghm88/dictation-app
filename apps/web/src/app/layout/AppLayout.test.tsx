@@ -11,7 +11,7 @@ describe('AppLayout (spec 003 US8)', () => {
       'GET /videos': [json(200, [])],
     });
     renderApp('/videos', fetch);
-    expect(await screen.findByRole('heading', { name: 'Video' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Luyện nghe' })).toBeInTheDocument();
     for (const link of screen.getAllByRole('link')) {
       expect(link.getAttribute('href') ?? '').not.toMatch(/^\/admin/);
     }

@@ -1,12 +1,13 @@
 import { useQuery } from '@tanstack/react-query';
-import { NavLink, Outlet } from 'react-router';
-import { limitsQueryKey } from '../../features/videos/videosQuery';
+import { Link, Outlet, useLocation } from 'react-router';
+import { canSeeLibrary, limitsQueryKey } from '../../features/videos/videosQuery';
 import { useApi, useAuth } from '../auth/AuthContext';
 import { NAV_ITEMS } from './navItems';
+import type { NavItem } from './navItems';
 import styles from './AppLayout.module.css';
 
-const linkClass = ({ isActive }: { isActive: boolean }) =>
-  isActive ? `${styles.link} ${styles.active}` : styles.link;
+const isActive = (item: NavItem, pathname: string) =>
+  [item.to, item.libraryTo].some((path) => path && (pathname === path || pathname.startsWith(`${path}/`)));
 
 /**
  * Desktop-first shell: a side navigation on wide screens. Below 768px the same nav becomes a
@@ -15,10 +16,10 @@ const linkClass = ({ isActive }: { isActive: boolean }) =>
 export function AppLayout() {
   const { logout } = useAuth();
   const api = useApi();
-  // The library item needs the library switch on and access for this learner (spec 004 FR-004).
+  const { pathname } = useLocation();
+  // "Luyện nghe" opens the library tab when this learner can see the library (spec 004 FR-038c).
   const limits = useQuery({ queryKey: limitsQueryKey, queryFn: () => api.getLimits() });
-  const libraryVisible = Boolean(limits.data?.libraryEnabled && limits.data.libraryAccess);
-  const items = NAV_ITEMS.filter((item) => !item.libraryOnly || libraryVisible);
+  const libraryVisible = canSeeLibrary(limits.data);
 
   return (
     <div className={styles.shell}>
@@ -33,19 +34,26 @@ export function AppLayout() {
       </header>
       <nav className={styles.nav} aria-label="Điều hướng chính">
         <ul className={styles.list}>
-          {items.map((item) => (
-            <li key={item.to}>
-              <NavLink to={item.to} className={linkClass}>
-                <span className={styles.icon} aria-hidden="true">
-                  {item.icon}
-                </span>
-                <span className={styles.labelFull}>{item.label}</span>
-                <span className={styles.labelShort} aria-hidden="true">
-                  {item.shortLabel}
-                </span>
-              </NavLink>
-            </li>
-          ))}
+          {NAV_ITEMS.map((item) => {
+            const active = isActive(item, pathname);
+            return (
+              <li key={item.to}>
+                <Link
+                  to={(libraryVisible && item.libraryTo) || item.to}
+                  className={active ? `${styles.link} ${styles.active}` : styles.link}
+                  aria-current={active ? 'page' : undefined}
+                >
+                  <span className={styles.icon} aria-hidden="true">
+                    {item.icon}
+                  </span>
+                  <span className={styles.labelFull}>{item.label}</span>
+                  <span className={styles.labelShort} aria-hidden="true">
+                    {item.shortLabel}
+                  </span>
+                </Link>
+              </li>
+            );
+          })}
         </ul>
       </nav>
       <main id="main-content" className={styles.main} tabIndex={-1}>

@@ -33,13 +33,16 @@ const failed = video({
 
 const signedIn = { 'POST /auth/refresh': [json(200, { accessToken: 'tok' })] };
 const getCalls = (fetch: ReturnType<typeof mockBackend>) =>
-  fetch.mock.calls.filter(([u, init]) => u === '/api/videos' && init.method === 'GET').length;
+  fetch.mock.calls.filter(([u, init]) => u.split('?')[0] === '/api/videos' && init.method === 'GET').length;
 
 function itemFor(title: string): HTMLElement {
   const item = screen.getAllByRole('listitem').find((li) => li.textContent?.includes(title));
   if (!item) throw new Error(`No list item for ${title}`);
   return item;
 }
+
+const openAddForm = async (user: ReturnType<typeof userEvent.setup>) =>
+  user.click(await screen.findByRole('button', { name: 'Thêm bài học' }));
 
 afterEach(() => {
   vi.useRealTimers();
@@ -59,26 +62,27 @@ describe('videoListPollInterval', () => {
 });
 
 describe('VideoListPage (US1, FR-010..FR-012)', () => {
-  it('opens at /videos and shows the add form with a labelled input', async () => {
+  it('opens at /videos with the add button and says when there is no lesson', async () => {
     const fetch = mockBackend({ ...signedIn, 'GET /videos': [json(200, [])] });
     renderApp('/', fetch);
 
-    expect(await screen.findByRole('heading', { level: 1, name: 'Video' })).toBeInTheDocument();
-    expect(screen.getByLabelText('Link YouTube')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Thêm video' })).toBeInTheDocument();
-    expect(await screen.findByText('Chưa có video nào. Hãy dán link YouTube ở trên.')).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Luyện nghe' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Thêm bài học' })).toBeInTheDocument();
+    expect(await screen.findByText('Bạn chưa có bài nào. Hãy bấm "Thêm bài học".')).toBeInTheDocument();
   });
 
-  it('lists every video with a status badge and the latest error', async () => {
+  it('shows a ready lesson as a tile with only thumbnail and name; others keep status and error', async () => {
     const fetch = mockBackend({
       ...signedIn,
       'GET /videos': [json(200, [ready, queued, processing, failed])],
     });
     renderApp('/videos', fetch);
 
-    await screen.findByText('Ready talk');
-    expect(itemFor('Ready talk')).toHaveTextContent('Sẵn sàng');
-    expect(itemFor('Ready talk')).toHaveTextContent('10:05');
+    const link = await screen.findByRole('link', { name: 'Ready talk' });
+    expect(link).toHaveAttribute('href', `/videos/${ready.id}`);
+    expect(link.querySelector('img')).toHaveAttribute('src', 'https://i.ytimg.com/vi/dQw4w9WgXcQ/mqdefault.jpg');
+    expect(link).toHaveTextContent(/^Ready talk$/);
+    expect(itemFor('Ready talk')).not.toHaveTextContent(/Sẵn sàng|10:05|Thêm lúc/);
     expect(itemFor('Queued talk')).toHaveTextContent('Đang chờ');
     // No title yet: the YouTube id is shown instead.
     expect(itemFor('proc1234567')).toHaveTextContent('Đang xử lý');
@@ -86,9 +90,6 @@ describe('VideoListPage (US1, FR-010..FR-012)', () => {
     expect(itemFor('Broken talk')).toHaveTextContent('Video is private');
 
     // Only a ready video can be opened.
-    expect(
-      within(itemFor('Ready talk')).getByRole('link', { name: 'Mở bài học: Ready talk' }),
-    ).toHaveAttribute('href', `/videos/${ready.id}`);
     expect(within(itemFor('Queued talk')).queryByRole('link')).toBeNull();
     expect(within(itemFor('Broken talk')).queryByRole('link')).toBeNull();
   });
@@ -141,6 +142,7 @@ describe('VideoListPage (US1, FR-010..FR-012)', () => {
     const user = userEvent.setup();
 
     await screen.findByText('Ready talk');
+    await openAddForm(user);
     await user.type(screen.getByLabelText('Link YouTube'), '  https://youtu.be/newvideo123  ');
     await user.click(screen.getByRole('button', { name: 'Thêm video' }));
 
@@ -150,6 +152,8 @@ describe('VideoListPage (US1, FR-010..FR-012)', () => {
     expect(new Headers(post?.[1].headers).get('Authorization')).toBe('Bearer tok');
     expect(await screen.findByText('newvideo123')).toBeInTheDocument();
     expect(itemFor('newvideo123')).toHaveTextContent('Đang chờ');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await openAddForm(user);
     expect(screen.getByLabelText('Link YouTube')).toHaveValue('');
   });
 
@@ -163,6 +167,7 @@ describe('VideoListPage (US1, FR-010..FR-012)', () => {
     const user = userEvent.setup();
 
     await screen.findByText('Ready talk');
+    await openAddForm(user);
     await user.type(screen.getByLabelText('Link YouTube'), 'https://www.youtube.com/watch?v=dQw4w9WgXcQ');
     await user.click(screen.getByRole('button', { name: 'Thêm video' }));
 
@@ -179,6 +184,7 @@ describe('VideoListPage (US1, FR-010..FR-012)', () => {
     const user = userEvent.setup();
 
     await screen.findByText('Queued talk');
+    await openAddForm(user);
     await user.type(screen.getByLabelText('Link YouTube'), 'https://youtu.be/dQw4w9WgXcQ');
     await user.click(screen.getByRole('button', { name: 'Thêm video' }));
 
@@ -195,7 +201,7 @@ describe('VideoListPage (US1, FR-010..FR-012)', () => {
     renderApp('/videos', fetch);
     const user = userEvent.setup();
 
-    await screen.findByLabelText('Link YouTube');
+    await openAddForm(user);
     await user.type(screen.getByLabelText('Link YouTube'), 'https://youtu.be/dQw4w9WgXcQ');
     await user.click(screen.getByRole('button', { name: 'Thêm video' }));
 
@@ -210,6 +216,7 @@ describe('VideoListPage (US1, FR-010..FR-012)', () => {
     });
     renderApp('/videos', fetch);
     const user = userEvent.setup();
+    await openAddForm(user);
     await user.type(await screen.findByLabelText('Link YouTube'), 'https://youtu.be/dQw4w9WgXcQ');
     await user.click(screen.getByRole('button', { name: 'Thêm video' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(
@@ -237,6 +244,7 @@ describe('VideoListPage (US1, FR-010..FR-012)', () => {
     renderApp('/videos', fetch);
     const user = userEvent.setup();
 
+    await openAddForm(user);
     const input = await screen.findByLabelText('Link YouTube');
     await user.type(input, 'https://example.com/x');
     await user.click(screen.getByRole('button', { name: 'Thêm video' }));
@@ -255,6 +263,7 @@ describe('VideoListPage (US1, FR-010..FR-012)', () => {
     renderApp('/videos', fetch);
     const user = userEvent.setup();
 
+    await openAddForm(user);
     await user.type(await screen.findByLabelText('Link YouTube'), 'https://youtu.be/dQw4w9WgXcQ');
     await user.click(screen.getByRole('button', { name: 'Thêm video' }));
 
@@ -266,7 +275,7 @@ describe('VideoListPage (US1, FR-010..FR-012)', () => {
     renderApp('/videos', fetch);
     const user = userEvent.setup();
 
-    await screen.findByLabelText('Link YouTube');
+    await openAddForm(user);
     await user.type(screen.getByLabelText('Link YouTube'), '   ');
     await user.click(screen.getByRole('button', { name: 'Thêm video' }));
 
@@ -283,6 +292,7 @@ describe('VideoListPage (US1, FR-010..FR-012)', () => {
     renderApp('/videos', fetch);
     const user = userEvent.setup();
 
+    await openAddForm(user);
     await user.type(await screen.findByLabelText('Link YouTube'), 'https://youtu.be/dQw4w9WgXcQ{Enter}');
 
     expect(await screen.findByRole('status')).toHaveTextContent('Đã thêm video');
@@ -301,7 +311,7 @@ describe('VideoListPage (US1, FR-010..FR-012)', () => {
     expect(getCalls(fetch)).toBe(1);
 
     await act(() => vi.advanceTimersByTimeAsync(VIDEO_LIST_POLL_MS));
-    await waitFor(() => expect(itemFor('Queued talk')).toHaveTextContent('Sẵn sàng'));
+    expect(await screen.findByRole('link', { name: 'Queued talk' })).toBeInTheDocument();
     expect(getCalls(fetch)).toBe(2);
 
     await act(() => vi.advanceTimersByTimeAsync(VIDEO_LIST_POLL_MS * 3));
@@ -321,58 +331,6 @@ const limits = (over: Record<string, unknown> = {}) =>
     maxAudioMin: 30,
     ...over,
   });
-
-describe('VideoListPage library labels and filter (spec 004 US1, T022)', () => {
-  const mine = video({ id: 'cccccccc-0000-0000-0000-000000000001', title: 'My talk', origin: 'mine' });
-  const lib = video({ id: 'cccccccc-0000-0000-0000-000000000002', title: 'Library talk', origin: 'library' });
-
-  it('shows "Thư viện" / "Của tôi" on each lesson', async () => {
-    const fetch = mockBackend({
-      ...signedIn,
-      'GET /videos': [json(200, [mine, lib])],
-      'GET /me/limits': [limits()],
-    });
-    renderApp('/videos', fetch);
-    await screen.findByText('My talk');
-    expect(within(itemFor('My talk')).getByText('Của tôi')).toBeInTheDocument();
-    expect(within(itemFor('Library talk')).getByText('Thư viện')).toBeInTheDocument();
-  });
-
-  it('filters by origin through the api', async () => {
-    const fetch = mockBackend({
-      ...signedIn,
-      'GET /videos': [json(200, [mine, lib])],
-      'GET /me/limits': [limits()],
-    });
-    renderApp('/videos', fetch);
-    const user = userEvent.setup();
-    await screen.findByText('My talk');
-    const filter = await screen.findByRole('combobox', { name: 'Hiển thị' });
-    expect(
-      within(filter)
-        .getAllByRole('option')
-        .map((o) => o.textContent),
-    ).toEqual(['Tất cả', 'Của tôi', 'Thư viện']);
-    await user.selectOptions(filter, 'library');
-    await waitFor(() =>
-      expect(fetch.mock.calls.some(([u]) => u === '/api/videos?origin=library')).toBe(true),
-    );
-    await user.selectOptions(filter, 'mine');
-    await waitFor(() => expect(fetch.mock.calls.some(([u]) => u === '/api/videos?origin=mine')).toBe(true));
-  });
-
-  it('offers no filter to a learner without library access and without library lessons', async () => {
-    const fetch = mockBackend({
-      ...signedIn,
-      'GET /videos': [json(200, [mine])],
-      'GET /me/limits': [limits({ libraryAccess: false })],
-    });
-    renderApp('/videos', fetch);
-    await screen.findByText('My talk');
-    await screen.findByTestId('quota-line');
-    expect(screen.queryByRole('combobox', { name: 'Hiển thị' })).not.toBeInTheDocument();
-  });
-});
 
 describe('VideoListPage progress and cancel (spec 004 US2, T039)', () => {
   const WAITING_ID = 'dddddddd-0000-0000-0000-000000000001';
@@ -440,7 +398,7 @@ describe('VideoListPage progress and cancel (spec 004 US2, T039)', () => {
     renderApp('/videos', fetch);
     await screen.findByText('Waiting talk');
     await act(() => vi.advanceTimersByTimeAsync(10_000));
-    await waitFor(() => expect(itemFor('Waiting talk')).toHaveTextContent('Sẵn sàng'));
+    expect(await screen.findByRole('link', { name: 'Waiting talk' })).toBeInTheDocument();
     const before = getCalls(fetch);
     await act(() => vi.advanceTimersByTimeAsync(30_000));
     expect(getCalls(fetch)).toBe(before);
@@ -456,8 +414,6 @@ describe('VideoListPage progress and cancel (spec 004 US2, T039)', () => {
     renderApp('/videos', fetch);
     const user = userEvent.setup();
     await screen.findByText('Waiting talk');
-    expect(await screen.findByTestId('quota-line')).toHaveTextContent('Bài mới hôm nay: 1/1');
-
     await user.click(screen.getByRole('button', { name: 'Hủy bài: Waiting talk' }));
     const dialog = screen.getByRole('dialog');
     expect(dialog).toHaveTextContent('Hủy bài này? Bạn có thể thêm bài khác trong hôm nay.');
@@ -469,6 +425,7 @@ describe('VideoListPage progress and cancel (spec 004 US2, T039)', () => {
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Hủy bài' }));
     await waitFor(() => expect(screen.queryByText('Waiting talk')).not.toBeInTheDocument());
     expect(deletes(fetch)).toHaveLength(1);
+    await openAddForm(user);
     await waitFor(() => expect(screen.getByTestId('quota-line')).toHaveTextContent('Bài mới hôm nay: 0/1'));
   });
 
@@ -529,23 +486,19 @@ describe('VideoListPage audio lessons and delete (spec 002 US3, T053)', () => {
   const deletes = (fetch: ReturnType<typeof mockBackend>) =>
     fetch.mock.calls.filter(([, init]) => init.method === 'DELETE');
 
-  it('shows the placeholder thumbnail, the Audio badge, title, duration and status', async () => {
+  it('shows the shared placeholder thumbnail on audio lessons', async () => {
     const fetch = mockBackend({
       ...signedIn,
       'GET /videos': [json(200, [audio, untitled, ready])],
       'GET /me/limits': [limits()],
     });
     renderApp('/videos', fetch);
-    await screen.findByText('Episode 12 - Daily Routines');
-    const row = itemFor('Episode 12 - Daily Routines');
-    expect(within(row).getByTestId('audio-thumb')).toHaveAttribute('src', '/audio-placeholder.svg');
-    expect(within(row).getByText('Audio')).toBeInTheDocument();
-    expect(row).toHaveTextContent('2:05');
-    expect(row).toHaveTextContent('Sẵn sàng');
+    const tile = await screen.findByRole('link', { name: 'Audio Episode 12 - Daily Routines' });
+    expect(within(tile).getByRole('img', { name: 'Audio' })).toHaveAttribute('src', '/audio-placeholder.svg');
+    expect(itemFor('Episode 12')).not.toHaveTextContent('2:05');
     // Audio lessons have no YouTube id: the title falls back to "Bài học".
     expect(within(itemFor('Bài học')).getByText('Lỗi')).toBeInTheDocument();
-    expect(within(itemFor('Ready talk')).queryByTestId('audio-thumb')).not.toBeInTheDocument();
-    expect(within(itemFor('Ready talk')).queryByText('Audio')).not.toBeInTheDocument();
+    expect(within(itemFor('Ready talk')).queryByRole('img', { name: 'Audio' })).not.toBeInTheDocument();
   });
 
   it('asks before deleting an own lesson, then calls DELETE and reloads the list', async () => {
@@ -594,32 +547,5 @@ describe('VideoListPage audio lessons and delete (spec 002 US3, T053)', () => {
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Xóa bài' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Không xóa được bài. Hãy thử lại.');
     expect(screen.getByText('Episode 12 - Daily Routines')).toBeInTheDocument();
-  });
-});
-
-describe('VideoListPage suggestion state (spec 004 US4, T053)', () => {
-  it('shows the state of the learner suggestion on own lessons', async () => {
-    const fetch = mockBackend({
-      ...signedIn,
-      'GET /videos': [
-        json(200, [
-          video({ id: 'gggggggg-0000-0000-0000-000000000001', title: 'Sent', origin: 'mine', suggestion: { status: 'pending' } }),
-          video({ id: 'gggggggg-0000-0000-0000-000000000002', title: 'Taken', origin: 'mine', suggestion: { status: 'approved' } }),
-          video({ id: 'gggggggg-0000-0000-0000-000000000003', title: 'Refused', origin: 'mine', suggestion: { status: 'rejected' } }),
-          video({ id: 'gggggggg-0000-0000-0000-000000000004', title: 'Plain', origin: 'mine', suggestion: null }),
-        ]),
-      ],
-      'GET /me/limits': [limits()],
-    });
-    renderApp('/videos', fetch);
-    await screen.findByText('Sent');
-    expect(within(itemFor('Sent')).getByTestId('suggestion-status')).toHaveTextContent('Đã đề xuất');
-    expect(within(itemFor('Taken')).getByTestId('suggestion-status')).toHaveTextContent(
-      'Đã được thêm vào thư viện',
-    );
-    expect(within(itemFor('Refused')).getByTestId('suggestion-status')).toHaveTextContent(
-      'Không được thêm vào thư viện',
-    );
-    expect(within(itemFor('Plain')).queryByTestId('suggestion-status')).not.toBeInTheDocument();
   });
 });
