@@ -10,7 +10,7 @@ import { installMatchMedia } from '../test/matchMedia';
 import { json, mockBackend, problem } from '../test/renderApp';
 import { AdminAuthProvider } from './AdminAuthContext';
 import { createAdminClient } from './adminClient';
-import { AdminEditorPage } from './AdminEditorPage';
+import { adminEditorRoutes } from './editorRoutes';
 
 vi.mock('../player/youtube', () => ({
   createYouTubePlayer: vi.fn(() => new Promise(() => {})),
@@ -77,7 +77,8 @@ function renderEditor(routes: Parameters<typeof mockBackend>[0] = {}, path = `/a
           </AdminAuthProvider>
         ),
         children: [
-          { path: 'library/:id/edit', element: <AdminEditorPage /> },
+          // The lazy routes `app/routes.tsx` mounts under the admin layout.
+          ...adminEditorRoutes,
           { path: 'library/:id', element: <h1>Lesson page</h1> },
         ],
       },
