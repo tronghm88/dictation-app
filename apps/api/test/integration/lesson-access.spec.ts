@@ -1,6 +1,7 @@
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { seedFixtureLesson } from '../../prisma/seed-fixture-lesson';
+import { loadViewer, readableVideoWhere } from '../../src/common/db/lesson-access';
 import {
   createTestApp,
   createUser,
@@ -119,6 +120,60 @@ describe('who may read a lesson (readableVideoWhere)', () => {
     if (c.access) await prisma.user.update({ where: { id: userId }, data: { libraryAccess: true } });
     const lesson = await seed(c.owner, userId);
     expect(await reads(app, accessToken, lesson)).toEqual(c.allowed ? ALLOWED : DENIED);
+  });
+
+  // spec 005 T030 (research R1, FR-006): the moderator role includes library access, only while
+  // the account is active; the library switch still applies.
+  const roleCases: Array<[string, { libraryOn: boolean; status: 'active' | 'disabled'; allowed: boolean }]> = [
+    ['moderator without library_access, switch on', { libraryOn: true, status: 'active', allowed: true }],
+    ['moderator without library_access, switch off', { libraryOn: false, status: 'active', allowed: false }],
+    ['disabled moderator (flag kept), switch on', { libraryOn: true, status: 'disabled', allowed: false }],
+  ];
+
+  it.each(roleCases)('library lesson: %s', async (_name, c) => {
+    const app = c.libraryOn ? appOn : appOff;
+    const { userId, accessToken } = await loginAs(app, 'me@example.com');
+    await prisma.user.update({ where: { id: userId }, data: { isModerator: true, libraryAccess: false } });
+    const lesson = await seed('library', userId);
+    // a disabled account keeps a valid access token until it expires; the role must not count then
+    if (c.status === 'disabled') await prisma.user.update({ where: { id: userId }, data: { status: 'disabled' } });
+    expect(await reads(app, accessToken, lesson)).toEqual(c.allowed ? ALLOWED : DENIED);
+  });
+
+  it('loadViewer: isModerator = learner AND active AND is_moderator; libraryAccess = learner AND (library_access OR isModerator)', async () => {
+    const libraryId = await libraryAccountIdForTest();
+    const { id } = await createUser('me@example.com');
+    const set = (data: { isModerator?: boolean; libraryAccess?: boolean; status?: 'active' | 'pending' | 'disabled' }) =>
+      prisma.user.update({ where: { id }, data });
+    const view = async () => {
+      const v = await loadViewer(prisma, id);
+      return { isModerator: v.isModerator, libraryAccess: v.libraryAccess, libraryId: v.libraryId };
+    };
+
+    expect(await view()).toEqual({ isModerator: false, libraryAccess: false, libraryId });
+    await set({ libraryAccess: true });
+    expect(await view()).toEqual({ isModerator: false, libraryAccess: true, libraryId });
+    await set({ libraryAccess: false, isModerator: true });
+    expect(await view()).toEqual({ isModerator: true, libraryAccess: true, libraryId });
+    await set({ status: 'disabled' });
+    expect(await view()).toEqual({ isModerator: false, libraryAccess: false, libraryId });
+    await set({ status: 'pending' });
+    expect(await view()).toEqual({ isModerator: false, libraryAccess: false, libraryId });
+    // the library account is never a viewer with rights
+    const lib = await loadViewer(prisma, libraryId);
+    expect([lib.isModerator, lib.libraryAccess]).toEqual([false, false]);
+    // an unknown user has no rights
+    const ghost = await loadViewer(prisma, '0193b6a0-0000-7000-8000-000000000000');
+    expect([ghost.isModerator, ghost.libraryAccess]).toEqual([false, false]);
+  });
+
+  it('readableVideoWhere: the role opens library lessons only with the switch on', async () => {
+    const libraryId = await libraryAccountIdForTest();
+    const viewer = { userId: '0193b6a0-0000-7000-8000-000000000001', libraryId, libraryAccess: true, isModerator: true };
+    const on = readableVideoWhere(viewer, { library: { enabled: true } });
+    const off = readableVideoWhere(viewer, { library: { enabled: false } });
+    expect(on.OR).toContainEqual({ userId: libraryId });
+    expect(off.OR).not.toContainEqual({ userId: libraryId });
   });
 
   it('applies an access change at once (no new sign-in, SC-007)', async () => {

@@ -21,8 +21,13 @@ export const LIBRARY_ACCOUNT_EMAIL = 'library@system.invalid';
 
 export interface Viewer {
   userId: string;
-  /** `users.library_access` of a learner, read on every request (access changes apply at once, SC-007). */
+  /**
+   * `users.library_access` of a learner, or the moderator role (spec 005 R1, FR-006); read on
+   * every request (access changes apply at once, SC-007).
+   */
   libraryAccess: boolean;
+  /** spec 005 R1: `kind = learner AND status = active AND is_moderator`, read on every request (FR-003). */
+  isModerator: boolean;
   /** Id of the library account. */
   libraryId: string;
 }
@@ -46,14 +51,22 @@ export function libraryAccountId(prisma: UserReader): Promise<string> {
   return id;
 }
 
-/** The reading learner: one indexed row (plus the cached library id). */
+/**
+ * The reading learner: one indexed row (plus the cached library id). Spec 005 R1: the moderator
+ * role counts only for an active learner, and it includes library access.
+ */
 export async function loadViewer(prisma: UserReader, userId: string): Promise<Viewer> {
   const id = requireUserId(userId);
   const [user, libraryId] = await Promise.all([
-    prisma.user.findUnique({ where: { id }, select: { kind: true, libraryAccess: true } }),
+    prisma.user.findUnique({
+      where: { id },
+      select: { kind: true, status: true, libraryAccess: true, isModerator: true },
+    }),
     libraryAccountId(prisma),
   ]);
-  return { userId: id, libraryAccess: user?.kind === 'learner' && user.libraryAccess, libraryId };
+  const learner = user?.kind === 'learner';
+  const isModerator = learner && user.status === 'active' && user.isModerator;
+  return { userId: id, libraryAccess: learner && (user.libraryAccess || isModerator), isModerator, libraryId };
 }
 
 type LibrarySwitch = Pick<AppConfig, 'library'>;

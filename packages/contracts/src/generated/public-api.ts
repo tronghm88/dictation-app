@@ -4017,8 +4017,8 @@ export interface components {
             lastSignInAt: string | null;
             /** @description The stored library_access flag (an active moderator also reads the library, spec 005 R1) */
             libraryAccess: boolean;
-            /** @description The stored moderator flag (spec 005 FR-001); kept while the account is disabled. Sent on every row once spec 005 is implemented; to be moved to `required` together with the api change (tasks T028–T031). */
-            isModerator?: boolean;
+            /** @description The stored moderator flag (spec 005 FR-001); kept while the account is disabled */
+            isModerator: boolean;
             dailyLessonQuota: components["schemas"]["AdminDailyQuota"];
         };
         /** @description default: value is the current LESSON_DAILY_QUOTA_DEFAULT; custom: 0–1000; unlimited: value is null */
