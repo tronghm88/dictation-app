@@ -25,8 +25,8 @@ save is not safe to ship without it (plan Delivery Order 4).
 
 **Purpose**: new package, config and checks that the rest depends on.
 
-- [ ] T001 Create workspace package `packages/timeline` (package.json `@dictation/timeline`, tsconfig.json, tsconfig.build.json, vitest.config.ts, eslint.config.js, `src/index.ts`, `test/`) by copying the layout of `packages/grading`; add it as a dependency of `apps/api/package.json` and `apps/web/package.json`
-- [ ] T002 [P] Verify R4: search all readers of `segments.word_from/word_to` (`wordFrom`, `wordTo`, `word_from`, `word_to`) in `apps/api/src` and `apps/worker/src`, and record the list and the decision (keep "raw range by time" or change) as a note under R4 in `specs/005-moderator-lesson-editor/research.md`
+- [X] T001 Create workspace package `packages/timeline` (package.json `@dictation/timeline`, tsconfig.json, tsconfig.build.json, vitest.config.ts, eslint.config.js, `src/index.ts`, `test/`) by copying the layout of `packages/grading`; add it as a dependency of `apps/api/package.json` and `apps/web/package.json`
+- [X] T002 [P] Verify R4: search all readers of `segments.word_from/word_to` (`wordFrom`, `wordTo`, `word_from`, `word_to`) in `apps/api/src` and `apps/worker/src`, and record the list and the decision (keep "raw range by time" or change) as a note under R4 in `specs/005-moderator-lesson-editor/research.md`
 - [ ] T003 [P] Add the `EDITOR_*` variables (data-model §9, R12) with validation and defaults to `apps/api/src/common/config/config.ts`, plus tests for invalid values in `apps/api/test/unit/config.spec.ts`
 - [ ] T004 [P] Add the `EDITOR_*` variables with comments to `apps/api/.env.example` and the env table in `README.md`
 
@@ -45,16 +45,16 @@ audit and contracts.
 
 ### `@dictation/timeline` (test-first, R5)
 
-- [ ] T008 [P] Tests for operations `split`, `merge`, `moveFirstWordToPrevious`, `moveLastWordToNext`, `setStart`, `setEnd`, `deleteSentence`, `editWords` (times from word timings, added-word time inside the gap with `minWordS`, changed word `score = null`, sentence start/end unchanged by word edits) in `packages/timeline/test/operations.test.ts`
-- [ ] T009 [P] Tests for `validateTimeline` (end ≤ start, overlap, outside media, no words, no sentences, word > 50 chars, words out of time order, touching sentences allowed; a cut word or a word outside `[start, end]` is NOT a problem) in `packages/timeline/test/validate.test.ts`
-- [ ] T010 [P] Tests for `flags` (`empty`, `silence` > `silenceS` inside or at edges, `too_long` by seconds or words, `overlap`, `gap` > `gapS`, `cut_word`, `word_outside`; no word is ever moved by a flag) in `packages/timeline/test/flags.test.ts`
-- [ ] T011 [P] Tests for `diffTimelines` (unchanged = same words, start, end to the millisecond; changed; added; retired; summary counts incl. splits, merges, deletes, word edits) in `packages/timeline/test/diff.test.ts`
-- [ ] T012 [P] Tests for `mapPosition` (old start inside a new sentence; in a deleted gap → next; after the end → last; empty old list) in `packages/timeline/test/position.test.ts`
-- [ ] T013 Implement types and operations in `packages/timeline/src/types.ts` and `packages/timeline/src/operations.ts`
-- [ ] T014 [P] Implement `validateTimeline` in `packages/timeline/src/validate.ts`
-- [ ] T015 [P] Implement `flags` in `packages/timeline/src/flags.ts`
-- [ ] T016 [P] Implement `diffTimelines` in `packages/timeline/src/diff.ts`
-- [ ] T017 [P] Implement `mapPosition` in `packages/timeline/src/position.ts`; export all from `packages/timeline/src/index.ts`
+- [X] T008 [P] Tests for operations `split`, `merge`, `moveFirstWordToPrevious`, `moveLastWordToNext`, `setStart`, `setEnd`, `deleteSentence`, `editWords` (times from word timings, added-word time inside the gap with `minWordS`, changed word `score = null`, sentence start/end unchanged by word edits) in `packages/timeline/test/operations.test.ts`
+- [X] T009 [P] Tests for `validateTimeline` (end ≤ start, overlap, outside media, no words, no sentences, word > 50 chars, words out of time order, touching sentences allowed; a cut word or a word outside `[start, end]` is NOT a problem) in `packages/timeline/test/validate.test.ts`
+- [X] T010 [P] Tests for `flags` (`empty`, `silence` > `silenceS` inside or at edges, `too_long` by seconds or words, `overlap`, `gap` > `gapS`, `cut_word`, `word_outside`; no word is ever moved by a flag) in `packages/timeline/test/flags.test.ts`
+- [X] T011 [P] Tests for `diffTimelines` (unchanged = same words, start, end to the millisecond; changed; added; retired; summary counts incl. splits, merges, deletes, word edits) in `packages/timeline/test/diff.test.ts`
+- [X] T012 [P] Tests for `mapPosition` (old start inside a new sentence; in a deleted gap → next; after the end → last; empty old list) in `packages/timeline/test/position.test.ts`
+- [X] T013 Implement types and operations in `packages/timeline/src/types.ts` and `packages/timeline/src/operations.ts`
+- [X] T014 [P] Implement `validateTimeline` in `packages/timeline/src/validate.ts`
+- [X] T015 [P] Implement `flags` in `packages/timeline/src/flags.ts`
+- [X] T016 [P] Implement `diffTimelines` in `packages/timeline/src/diff.ts`
+- [X] T017 [P] Implement `mapPosition` in `packages/timeline/src/position.ts`; export all from `packages/timeline/src/index.ts`
 
 ### Retired sentences on every read path (R3)
 

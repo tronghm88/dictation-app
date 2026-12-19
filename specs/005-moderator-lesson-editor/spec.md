@@ -357,7 +357,8 @@ which sentences are completed and where the lesson continues.
 - **FR-017**: The moderator MUST be able to change a sentence's start and end by dragging, by
   ±0.1 s steps, by typing a time, or by setting it to the current play position.
 - **FR-018**: The moderator MUST be able to split a sentence between any two of its words; each
-  part MUST take its start and end from the word timings of its first and last word.
+  part MUST take the new inner edge from the word timings (part 1 ends where its last word
+  ends, part 2 starts where its first word starts); the outer edges stay as they were.
 - **FR-019**: The moderator MUST be able to merge a sentence with the next one.
 - **FR-020**: The moderator MUST be able to move the first word of a sentence to the end of the
   previous sentence, and the last word to the start of the next sentence; the times of both
