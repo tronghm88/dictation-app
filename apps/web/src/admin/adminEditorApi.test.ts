@@ -137,10 +137,16 @@ describe('createAdminEditorApi (spec 005 T082)', () => {
     });
   });
 
-  it('has no audio link of its own (no admin audio route in the contract)', async () => {
-    const { editor, fetch } = setup({});
-    await expect(editor.getAudioUrl!(VID)).rejects.toThrow();
-    expect(fetch).not.toHaveBeenCalled();
+  it('gets the audio link from /admin/library/{videoId}/audio with the session cookie only', async () => {
+    const link = { url: 'https://store.test/get/abc', expiresAt: '2026-12-19T10:30:00Z' };
+    const { editor, call } = setup({ [`GET /admin/library/${VID}/audio`]: [json(200, link)] });
+    await expect(editor.getAudioUrl!(VID)).resolves.toEqual(link);
+    expect(call()).toMatchObject({
+      url: `/api/admin/library/${VID}/audio`,
+      method: 'GET',
+      credentials: 'include',
+      auth: null,
+    });
   });
 
   it('keeps the problem members for editorFailure', async () => {
