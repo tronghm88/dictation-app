@@ -5,6 +5,7 @@ import { uuidv7 } from 'uuidv7';
 import type { AppConfig } from '../common/config/config';
 import { APP_CONFIG } from '../common/config/config.module';
 import { effectiveLearnerConfig } from '../common/config/learner-config';
+import { activeSegmentSql, activeSegmentWhere } from '../common/db/active-segments';
 import { loadViewer, readableVideoWhere } from '../common/db/lesson-access';
 import { PrismaService } from '../common/db/prisma.service';
 import { requireUserId, userScoped } from '../common/db/user-scoped';
@@ -130,6 +131,8 @@ export class PracticeService {
    * row is locked so parallel calls create at most one in-progress attempt per pass.
    * Only an attempt of the current pass is resumed: one left in progress before the last
    * "restart lesson" stays as it is and a new attempt is created (FR-032a).
+   * A sentence retired by the lesson editor → `409 lesson_updated` with the lesson's current
+   * `timelineVersion`, so the page reloads the lesson (spec 005 FR-032, research R3).
    */
   async startAttempt(
     userId: string,
@@ -143,13 +146,18 @@ export class PracticeService {
     }
     await this.assertReadable(userId, session.videoId);
     return this.prisma.$transaction(async (tx) => {
-      const locked = await tx.$queryRaw<Array<{ id: string }>>`
-        SELECT id::text FROM segments WHERE id = ${segmentId}::uuid AND video_id = ${session.videoId}::uuid FOR UPDATE`;
+      const locked = await tx.$queryRaw<Array<{ id: string; retired: boolean }>>`
+        SELECT id::text, retired_at IS NOT NULL AS retired
+        FROM segments WHERE id = ${segmentId}::uuid AND video_id = ${session.videoId}::uuid FOR UPDATE`;
       if (locked.length === 0) {
         throw new ProblemException(422, {
           code: 'segment_not_in_lesson',
           detail: 'The sentence does not belong to the video of this session',
         });
+      }
+      if (locked[0]!.retired) {
+        const video = await tx.video.findUniqueOrThrow({ where: { id: session.videoId }, select: { timelineVersion: true } });
+        throw lessonUpdated(video.timelineVersion);
       }
       const progress = await tx.lessonProgress.findUnique({
         where: { userId_videoId: { userId: requireUserId(userId), videoId: session.videoId } },
@@ -319,8 +327,8 @@ export class PracticeService {
 
   /**
    * True when, in the current pass (attempts started at or after `pass_started_at`; all when it
-   * is null), the latest attempt of every sentence of the lesson is finished (completed, skipped
-   * or revealed) — FR-072.
+   * is null), the latest attempt of every active sentence of the lesson is finished (completed,
+   * skipped or revealed) — FR-072. Retired sentences do not count (spec 005 R3).
    */
   private async lessonCompleted(tx: Prisma.TransactionClient, userId: string, videoId: string): Promise<boolean> {
     const uid = requireUserId(userId);
@@ -334,7 +342,7 @@ export class PracticeService {
           AND (p.pass_started_at IS NULL OR a.started_at >= p.pass_started_at)
         ORDER BY a.started_at DESC, a.id DESC LIMIT 1
       ) latest ON true
-      WHERE g.video_id = ${videoId}::uuid`;
+      WHERE g.video_id = ${videoId}::uuid AND ${activeSegmentSql('g')}`;
     return rows[0]?.done === true;
   }
 
@@ -359,7 +367,9 @@ export class PracticeService {
     const id = requireUserId(userId);
     const video = await this.readableVideo(id, videoId);
     if (!video) throw notFound('video');
-    const exists = await this.prisma.segment.count({ where: { videoId: video.id, idx: currentSegmentIdx } });
+    const exists = await this.prisma.segment.count({
+      where: { videoId: video.id, idx: currentSegmentIdx, ...activeSegmentWhere },
+    });
     if (exists === 0) {
       throw new ProblemException(422, { code: 'segment_idx_out_of_range', detail: 'The lesson has no sentence with this index' });
     }
@@ -369,6 +379,15 @@ export class PracticeService {
       update: { currentSegmentIdx },
     });
   }
+}
+
+/** The lesson's timeline changed (spec 005 FR-032): the client reloads the lesson. */
+function lessonUpdated(timelineVersion: number): ProblemException {
+  return new ProblemException(409, {
+    code: 'lesson_updated',
+    detail: 'The lesson was updated; reload it',
+    timelineVersion,
+  });
 }
 
 function attemptFinished(): ProblemException {

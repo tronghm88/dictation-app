@@ -91,7 +91,8 @@ describe('migration master_library', () => {
     expect(await labels('user_kind')).toEqual(['learner', 'library']);
     expect(await labels('lesson_origin')).toEqual(['learner', 'admin_link', 'folder_import', 'suggestion', 'moved']);
     expect(await labels('suggestion_status')).toEqual(['pending', 'approved', 'rejected']);
-    expect(await labels('job_type')).toEqual(['transcribe', 'transcribe_audio', 'estimate_level']);
+    // later features add values after these (spec 005: enrich_sentences)
+    expect((await labels('job_type')).slice(0, 3)).toEqual(['transcribe', 'transcribe_audio', 'estimate_level']);
     expect(await labels('audit_kind')).toEqual(
       expect.arrayContaining([
         'library_access_on',

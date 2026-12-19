@@ -55,6 +55,22 @@ zone) stops the start-up with the variable name.
 | `LEVEL_ESTIMATE_RUNS` | no | `1` | times the level prompt runs per lesson; the middle answer is kept; `1`–`5` |
 | `LEVEL_ESTIMATE_MAX_WORDS` | no | `6000` | longer transcripts are sampled down to this many words for the level prompt; min `500` |
 
+### Lesson editor (spec 005, data-model §9, research R12)
+
+Thresholds and steps of the moderator/admin lesson editor; sent to the editor in
+`GET …/editor`. Seconds and the score may have decimals. An invalid value (not a number, `0` or
+below where a minimum is `> 0`, a score outside `0`–`1`) stops the start-up with the variable name.
+
+| Variable | Required | Default | Notes |
+|---|---|---|---|
+| `EDITOR_LONG_SENTENCE_S` | no | `15` | a sentence longer than this many seconds gets the "too long" flag; `> 0` |
+| `EDITOR_LONG_SENTENCE_WORDS` | no | `25` | a sentence with more words than this gets the "too long" flag; whole number, min `1` |
+| `EDITOR_SILENCE_S` | no | `2` | silence longer than this inside or at the edges of a sentence gets the "silence" flag; `> 0` |
+| `EDITOR_GAP_S` | no | `3` | a gap longer than this between two sentences gets the "gap" flag; `> 0` |
+| `EDITOR_NUDGE_S` | no | `0.1` | step of the ± buttons and the `[` `]` `{` `}` keys (seconds); `> 0` |
+| `EDITOR_MIN_WORD_S` | no | `0.05` | shortest time given to a word the editor adds (seconds); `> 0` |
+| `EDITOR_LOW_CONFIDENCE_SCORE` | no | `0.3` | a saved word with a lower ASR score is marked low-confidence; keep equal to the worker's `lowConfidenceScore`; `0`–`1` |
+
 ### Audio store (spec 002, research R3)
 
 One private S3-compatible bucket (for example Supabase Storage) keeps the playback files of

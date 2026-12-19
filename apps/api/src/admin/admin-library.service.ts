@@ -5,6 +5,7 @@ import { AUDIO_STORE, type AudioStore, AudioStoreUnavailable } from '../audio/au
 import { auditDetail, AuditService } from '../audit/audit.service';
 import { maskEmail } from '../auth/email';
 import { SERVER_DEFAULTS } from '../common/config/config';
+import { activeSegmentWhere } from '../common/db/active-segments';
 import { libraryAccountId } from '../common/db/lesson-access';
 import { PrismaService } from '../common/db/prisma.service';
 import { userScoped } from '../common/db/user-scoped';
@@ -120,7 +121,7 @@ export class AdminLibraryService {
     return { items: rows.map((r) => toItem(r, started.get(r.id) ?? 0)), page: filter.page, pageSize, total };
   }
 
-  /** One library lesson (also a removed one) with its sentences for review; 404 otherwise. */
+  /** One library lesson (also a removed one) with its active sentences for review; 404 otherwise. */
   async get(id: string): Promise<AdminLibraryDetailDto> {
     const libraryId = await libraryAccountId(this.prisma);
     const row = UUID.test(id)
@@ -129,7 +130,7 @@ export class AdminLibraryService {
     if (!row) throw new ProblemException(404, { code: 'not_found', detail: 'Library lesson not found' });
     const [segments, started] = await Promise.all([
       this.prisma.segment.findMany({
-        where: { videoId: row.id },
+        where: { videoId: row.id, ...activeSegmentWhere },
         orderBy: { idx: 'asc' },
         select: { idx: true, text: true, translationVi: true },
       }),

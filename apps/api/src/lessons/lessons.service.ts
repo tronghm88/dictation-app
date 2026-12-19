@@ -5,6 +5,7 @@ import { uuidv7 } from 'uuidv7';
 import type { AppConfig } from '../common/config/config';
 import { APP_CONFIG } from '../common/config/config.module';
 import { effectiveLearnerConfig, type LearnerConfig } from '../common/config/learner-config';
+import { activeSegmentSql, activeSegmentWhere } from '../common/db/active-segments';
 import { loadViewer, readableVideoWhere } from '../common/db/lesson-access';
 import { PrismaService } from '../common/db/prisma.service';
 import { requireUserId, userScoped } from '../common/db/user-scoped';
@@ -83,7 +84,7 @@ export class LessonsService {
     }
 
     const [segments, vocab, progress, perSegment, user] = await Promise.all([
-      this.prisma.segment.findMany({ where: { videoId: video.id }, orderBy: { idx: 'asc' } }),
+      this.prisma.segment.findMany({ where: { videoId: video.id, ...activeSegmentWhere }, orderBy: { idx: 'asc' } }),
       this.vocabRows(video.id),
       userScoped(this.prisma.lessonProgress, userId).findFirst({ where: { videoId: video.id } }),
       this.passResults(userId, video.id),
@@ -123,10 +124,12 @@ export class LessonsService {
     return readableVideoWhere(await loadViewer(this.prisma, userId), this.config);
   }
 
-  /** A segment of a lesson the learner may read (read, report), or 404. */
+  /** An active segment of a lesson the learner may read (read, report), or 404 (retired: spec 005 R3). */
   private async readableSegment(userId: string, segmentId: string): Promise<Segment> {
     const segment = UUID.test(segmentId)
-      ? await this.prisma.segment.findFirst({ where: { id: segmentId, video: await this.readable(userId) } })
+      ? await this.prisma.segment.findFirst({
+          where: { id: segmentId, ...activeSegmentWhere, video: await this.readable(userId) },
+        })
       : null;
     if (!segment) throw segmentNotFound();
     return segment;
@@ -138,7 +141,9 @@ export class LessonsService {
    */
   private async ownSegment(userId: string, segmentId: string): Promise<Segment> {
     const segment = UUID.test(segmentId)
-      ? await this.prisma.segment.findFirst({ where: { id: segmentId, video: { userId: requireUserId(userId) } } })
+      ? await this.prisma.segment.findFirst({
+          where: { id: segmentId, ...activeSegmentWhere, video: { userId: requireUserId(userId) } },
+        })
       : null;
     if (segment) return segment;
     await this.readableSegment(userId, segmentId); // 404 when the learner cannot read it either
@@ -160,19 +165,33 @@ export class LessonsService {
 
   async reportSegment(userId: string, segmentId: string, kind: SegmentReportKind, note: string | null): Promise<void> {
     const segment = await this.readableSegment(userId, segmentId);
+    // spec 005 data-model §5: the lesson and the sentence as it was at report time
     await userScoped(this.prisma.segmentReport, userId).create({
-      data: { id: uuidv7(), segmentId: segment.id, kind, note },
+      data: {
+        id: uuidv7(),
+        segmentId: segment.id,
+        kind,
+        note,
+        videoId: segment.videoId,
+        snapshotText: segment.editedText ?? segment.text,
+        snapshotStart: segment.start,
+        snapshotEnd: segment.end,
+      },
     });
   }
 
-  /** Vocabulary of a video (or one segment); `word_range` is int4range, read with lower/upper. */
+  /**
+   * Vocabulary of the active sentences of a video (or one segment); `word_range` is int4range,
+   * read with lower/upper. Items of retired sentences are kept for notebook links, not shown.
+   */
   private vocabRows(videoId: string, segmentId?: string): Promise<VocabRow[]> {
     return this.prisma.$queryRaw<VocabRow[]>`
       SELECT v.id::text, v.segment_id::text AS "segmentId", v.type::text, v.text, v.lemma,
              lower(v.word_range) AS "wordFrom", upper(v.word_range) - 1 AS "wordTo", v.pos,
              v.meaning_en AS "meaningEn", v.meaning_vi AS "meaningVi", v.cefr::text
       FROM vocab_items v JOIN segments g ON g.id = v.segment_id
-      WHERE g.video_id = ${videoId}::uuid AND (${segmentId ?? null}::uuid IS NULL OR g.id = ${segmentId ?? null}::uuid)
+      WHERE g.video_id = ${videoId}::uuid AND ${activeSegmentSql('g')}
+        AND (${segmentId ?? null}::uuid IS NULL OR g.id = ${segmentId ?? null}::uuid)
       ORDER BY g.idx, lower(v.word_range), v.id`;
   }
 

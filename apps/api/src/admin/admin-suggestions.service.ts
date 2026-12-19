@@ -5,6 +5,7 @@ import { AUDIO_STORE, type AudioStore, newAudioKey } from '../audio/audio-store'
 import { storeCall } from '../audio/store-call';
 import { auditDetail, AuditService } from '../audit/audit.service';
 import { maskEmail } from '../auth/email';
+import { activeSegmentSql, activeSegmentWhere } from '../common/db/active-segments';
 import { libraryAccountId } from '../common/db/lesson-access';
 import { PrismaService } from '../common/db/prisma.service';
 import { ProblemException } from '../common/http/problem';
@@ -113,14 +114,14 @@ export class AdminSuggestionsService {
     return { items: rows.map(toDto), pendingCount };
   }
 
-  /** One suggestion with the sentences the library copy would get (`edited_text` folded in). */
+  /** One suggestion with the sentences the library copy would get (active ones, `edited_text` folded in). */
   async get(id: string): Promise<AdminSuggestionDetailDto> {
     const row = UUID.test(id)
       ? await this.prisma.librarySuggestion.findUnique({ where: { id }, select: SUGGESTION_SELECT })
       : null;
     if (!row) throw notFound();
     const segments = await this.prisma.segment.findMany({
-      where: { videoId: row.video.id },
+      where: { videoId: row.video.id, ...activeSegmentWhere },
       orderBy: { idx: 'asc' },
       select: { idx: true, text: true, editedText: true, translationVi: true },
     });
@@ -330,6 +331,8 @@ function sameContent(video: Pick<SourceLesson, 'source' | 'youtubeId' | 'audioSh
  * Copies one lesson into the library with `INSERT … SELECT` (research R4): the `videos` row, the
  * words, the segments (`edited_text` folded into `text`) and the vocabulary, all with new ids
  * (uuidv7, mapped by segment `idx` and by vocabulary id). Learners' practice rows are not copied.
+ * Only active sentences and their vocabulary are copied, with their editor `words` (spec 005 R3,
+ * R4); the copy starts at `timeline_version` 0 like a new lesson.
  */
 async function copyLesson(
   tx: Prisma.TransactionClient,
@@ -350,20 +353,23 @@ async function copyLesson(
   await tx.$executeRaw`
     INSERT INTO words (video_id, data) SELECT ${toId}::uuid, data FROM words WHERE video_id = ${fromId}::uuid`;
 
-  const segs = await tx.segment.findMany({ where: { videoId: fromId }, select: { idx: true } });
+  const segs = await tx.segment.findMany({ where: { videoId: fromId, ...activeSegmentWhere }, select: { idx: true } });
   if (segs.length > 0) {
     const idxs = segs.map((s) => s.idx);
     const ids = segs.map(() => uuidv7());
     await tx.$executeRaw`
       INSERT INTO segments (id, video_id, idx, start, "end", text, edited_text, translation_vi, word_from, word_to,
-                            speech_rate, low_confidence_word_idx, proper_nouns)
+                            speech_rate, low_confidence_word_idx, proper_nouns, words, enrich_pending)
       SELECT m.id, ${toId}::uuid, s.idx, s.start, s."end", coalesce(s.edited_text, s.text), NULL, s.translation_vi,
-             s.word_from, s.word_to, s.speech_rate, s.low_confidence_word_idx, s.proper_nouns
+             s.word_from, s.word_to, s.speech_rate, s.low_confidence_word_idx, s.proper_nouns, s.words, false
       FROM segments s JOIN unnest(${idxs}::int[], ${ids}::uuid[]) AS m(idx, id) ON m.idx = s.idx
-      WHERE s.video_id = ${fromId}::uuid`;
+      WHERE s.video_id = ${fromId}::uuid AND ${activeSegmentSql('s')}`;
   }
 
-  const vocab = await tx.vocabItem.findMany({ where: { segment: { videoId: fromId } }, select: { id: true } });
+  const vocab = await tx.vocabItem.findMany({
+    where: { segment: { videoId: fromId, ...activeSegmentWhere } },
+    select: { id: true },
+  });
   if (vocab.length > 0) {
     const oldIds = vocab.map((v) => v.id);
     const newIds = vocab.map(() => uuidv7());
@@ -372,7 +378,7 @@ async function copyLesson(
       SELECT m.new_id, ns.id, v.type, v.text, v.lemma, v.word_range, v.pos, v.meaning_en, v.meaning_vi, v.cefr
       FROM vocab_items v
       JOIN unnest(${oldIds}::uuid[], ${newIds}::uuid[]) AS m(old_id, new_id) ON m.old_id = v.id
-      JOIN segments os ON os.id = v.segment_id
+      JOIN segments os ON os.id = v.segment_id AND ${activeSegmentSql('os')}
       JOIN segments ns ON ns.video_id = ${toId}::uuid AND ns.idx = os.idx`;
   }
 }
