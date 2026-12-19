@@ -224,7 +224,7 @@ learner; restore a previous version.
 - [X] T087 [P] Update the moderator/editor sections of `README.md` (roles, routes, `EDITOR_*`) and the data-handling note if its text mentions who can see reports (`apps/web/src/app/meta.ts` or the note's source)
 - [ ] T087a Usability check (SC-001, SC-002, SC-006): prepare a 10-minute library lesson with 5 bad sentences (silence, too long, wrong word, extra word, empty); run a timed session with 2–5 real moderators on a dev stack, no help given; record per person the time for one split/trim, the total time for the lesson and first-try success, plus the main problems, in `specs/005-moderator-lesson-editor/usability.md`; fix the worst problems before release
 - [ ] T088 Run `specs/005-moderator-lesson-editor/quickstart.md` §1–§7 on a dev stack and fix any gap
-- [ ] T089 Full regression: `npm run lint && npm run typecheck && npm test`, `cd apps/worker && uv run pytest`, `npx playwright test` in `apps/web`
+- [X] T089 Full regression: `npm run lint && npm run typecheck && npm test`, `cd apps/worker && uv run pytest`, `npx playwright test` in `apps/web`
 
 ---
 
