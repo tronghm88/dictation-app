@@ -27,8 +27,8 @@ save is not safe to ship without it (plan Delivery Order 4).
 
 - [X] T001 Create workspace package `packages/timeline` (package.json `@dictation/timeline`, tsconfig.json, tsconfig.build.json, vitest.config.ts, eslint.config.js, `src/index.ts`, `test/`) by copying the layout of `packages/grading`; add it as a dependency of `apps/api/package.json` and `apps/web/package.json`
 - [X] T002 [P] Verify R4: search all readers of `segments.word_from/word_to` (`wordFrom`, `wordTo`, `word_from`, `word_to`) in `apps/api/src` and `apps/worker/src`, and record the list and the decision (keep "raw range by time" or change) as a note under R4 in `specs/005-moderator-lesson-editor/research.md`
-- [ ] T003 [P] Add the `EDITOR_*` variables (data-model §9, R12) with validation and defaults to `apps/api/src/common/config/config.ts`, plus tests for invalid values in `apps/api/test/unit/config.spec.ts`
-- [ ] T004 [P] Add the `EDITOR_*` variables with comments to `apps/api/.env.example` and the env table in `README.md`
+- [X] T003 [P] Add the `EDITOR_*` variables (data-model §9, R12) with validation and defaults to `apps/api/src/common/config/config.ts`, plus tests for invalid values in `apps/api/test/unit/config.spec.ts`
+- [ ] T004 [P] Add the `EDITOR_*` variables with comments to `apps/api/.env.example` and the env table in `README.md` (README table done in `apps/api/README.md`; `.env.example` left for the owner: agents may not edit `.env*` files)
 
 ---
 
@@ -39,9 +39,9 @@ audit and contracts.
 
 ### Schema
 
-- [ ] T005 Update `apps/api/prisma/schema.prisma` per data-model.md §1–§8: `User.isModerator`; `Video.timelineVersion`, `timelineSavedAt`, `timelineSavedByAdminId`, `timelineSavedByUserId`, `infoUpdatedAt`; `Segment.retiredAt`, `timelineVersion`, `words`, `enrichPending` (remove `@@unique([videoId, idx])`); `LessonProgress.timelineVersion`; `SegmentReport` status/snapshot/status-change columns and `videoId` relation; new enum `SegmentReportStatus`; new model `TimelineVersion`; `AuditEvent.actorUserId`; new `AuditKind` and `JobType.enrich_sentences` values
-- [ ] T006 Write migration `apps/api/prisma/migrations/<ts>_moderator_lesson_editor/migration.sql`: columns, enums, partial unique index `segments(video_id, idx) WHERE retired_at IS NULL`, index `segments(video_id) WHERE enrich_pending AND retired_at IS NULL`, `users` CHECK and partial index, `segment_reports` backfill of `video_id/snapshot_*` from `segments` then NOT NULL, index `segment_reports(video_id, status, created_at DESC)`, `timeline_versions` table with unique `(video_id, version)`
-- [ ] T007 Migration test (backfill, partial unique index allows a retired and an active row with the same idx, CHECK refuses a moderator library account) in `apps/api/test/integration/moderator-editor-migration.spec.ts`
+- [X] T005 Update `apps/api/prisma/schema.prisma` per data-model.md §1–§8: `User.isModerator`; `Video.timelineVersion`, `timelineSavedAt`, `timelineSavedByAdminId`, `timelineSavedByUserId`, `infoUpdatedAt`; `Segment.retiredAt`, `timelineVersion`, `words`, `enrichPending` (remove `@@unique([videoId, idx])`); `LessonProgress.timelineVersion`; `SegmentReport` status/snapshot/status-change columns and `videoId` relation; new enum `SegmentReportStatus`; new model `TimelineVersion`; `AuditEvent.actorUserId`; new `AuditKind` and `JobType.enrich_sentences` values
+- [X] T006 Write migration `apps/api/prisma/migrations/<ts>_moderator_lesson_editor/migration.sql`: columns, enums, partial unique index `segments(video_id, idx) WHERE retired_at IS NULL`, index `segments(video_id) WHERE enrich_pending AND retired_at IS NULL`, `users` CHECK and partial index, `segment_reports` backfill of `video_id/snapshot_*` from `segments` then NOT NULL, index `segment_reports(video_id, status, created_at DESC)`, `timeline_versions` table with unique `(video_id, version)`
+- [X] T007 Migration test (backfill, partial unique index allows a retired and an active row with the same idx, CHECK refuses a moderator library account) in `apps/api/test/integration/moderator-editor-migration.spec.ts`
 
 ### `@dictation/timeline` (test-first, R5)
 
@@ -58,21 +58,21 @@ audit and contracts.
 
 ### Retired sentences on every read path (R3)
 
-- [ ] T018 Isolation test: create a library lesson with one retired and one active sentence of the same idx, and assert the retired id never appears in `GET /videos/{id}/lesson`, `POST /segments/{id}/report` (404), `POST /attempts` (409 `lesson_updated`), `PUT /progress/{videoId}`, stats "practise again" list, admin library detail, suggestion copy, in `apps/api/test/integration/retired-segments.spec.ts`
-- [ ] T019 Create `activeSegmentWhere` (Prisma) and `activeSegmentSql(alias)` in `apps/api/src/common/db/active-segments.ts`
-- [ ] T020 Use active sentences in `getLesson`, `readableSegment` and `vocabRows` in `apps/api/src/lessons/lessons.service.ts`
-- [ ] T021 Use active sentences in `startAttempt` (retired → `409 lesson_updated`), `lessonCompleted` and the progress idx check in `apps/api/src/practice/practice.service.ts`
-- [ ] T022 [P] Use active sentences in the "practise these sentences" query in `apps/api/src/stats/stats.service.ts` and `apps/api/src/stats/aggregates.ts` (history aggregates keep reading retired rows, R3)
-- [ ] T023 [P] Use active sentences in the lesson detail of `apps/api/src/admin/admin-library.service.ts` and in the copy of `apps/api/src/admin/admin-suggestions.service.ts` (copy `words`, `timeline_version` not copied)
-- [ ] T024 Test (must fail first): `storeLessonData` does not touch segments or vocabulary of a lesson with `timeline_version > 0` (updates words/title only, logs a warning) in `apps/api/test/integration/ingest.spec.ts`
-- [ ] T024a Guard in `apps/api/src/ingest/store-lesson-data.ts` so T024 passes
+- [X] T018 Isolation test: create a library lesson with one retired and one active sentence of the same idx, and assert the retired id never appears in `GET /videos/{id}/lesson`, `POST /segments/{id}/report` (404), `POST /attempts` (409 `lesson_updated`), `PUT /progress/{videoId}`, stats "practise again" list, admin library detail, suggestion copy, in `apps/api/test/integration/retired-segments.spec.ts`
+- [X] T019 Create `activeSegmentWhere` (Prisma) and `activeSegmentSql(alias)` in `apps/api/src/common/db/active-segments.ts`
+- [X] T020 Use active sentences in `getLesson`, `readableSegment` and `vocabRows` in `apps/api/src/lessons/lessons.service.ts`
+- [X] T021 Use active sentences in `startAttempt` (retired → `409 lesson_updated`), `lessonCompleted` and the progress idx check in `apps/api/src/practice/practice.service.ts`
+- [X] T022 [P] Use active sentences in the "practise these sentences" query in `apps/api/src/stats/stats.service.ts` and `apps/api/src/stats/aggregates.ts` (history aggregates keep reading retired rows, R3)
+- [X] T023 [P] Use active sentences in the lesson detail of `apps/api/src/admin/admin-library.service.ts` and in the copy of `apps/api/src/admin/admin-suggestions.service.ts` (copy `words`, `timeline_version` not copied)
+- [X] T024 Test (must fail first): `storeLessonData` does not touch segments or vocabulary of a lesson with `timeline_version > 0` (updates words/title only, logs a warning) in `apps/api/test/integration/ingest.spec.ts`
+- [X] T024a Guard in `apps/api/src/ingest/store-lesson-data.ts` so T024 passes
 
 ### Audit, masking, contracts
 
-- [ ] T025 [P] Tests (must fail first): audit kinds and detail builders `moderatorOn/Off`, `lessonInfoSet` (title old/new allowed), `timelineSave`, `timelineRestore`, `reportStatusSet`, and `actorUserId` on `record`, in `apps/api/test/unit/audit-detail.spec.ts`
-- [ ] T025a Implement them in `apps/api/src/audit/audit.service.ts` so T025 passes
-- [ ] T026 [P] Tests (must fail first): `maskEmailForModerator` (2 chars + `***@domain`; 1-char local part; no `@`) and `reporterLabel(displayName, email)` / `savedByLabel(actor, viewer)` (FR-034, FR-034a) in `apps/api/test/unit/email.spec.ts`
-- [ ] T026a Implement them in `apps/api/src/auth/email.ts` so T026 passes
+- [X] T025 [P] Tests (must fail first): audit kinds and detail builders `moderatorOn/Off`, `lessonInfoSet` (title old/new allowed), `timelineSave`, `timelineRestore`, `reportStatusSet`, and `actorUserId` on `record`, in `apps/api/test/unit/audit-detail.spec.ts`
+- [X] T025a Implement them in `apps/api/src/audit/audit.service.ts` so T025 passes
+- [X] T026 [P] Tests (must fail first): `maskEmailForModerator` (2 chars + `***@domain`; 1-char local part; no `@`) and `reporterLabel(displayName, email)` / `savedByLabel(actor, viewer)` (FR-034, FR-034a) in `apps/api/test/unit/email.spec.ts`
+- [X] T026a Implement them in `apps/api/src/auth/email.ts` so T026 passes
 - [X] T027 Add `contracts/editor-api.md` paths and schemas (role, editor, info, timeline, history, restore, reports, count, status, admin users moderator, learner `timelineVersion` and `409 lesson_updated`) and the `enrich_sentences` ingest schemas to `packages/contracts/openapi.yaml` and `packages/contracts/schemas/`; regenerate `packages/contracts/src/generated/`
 
 **Checkpoint**: `npm run typecheck && npm test` green; nothing visible to users changed.
