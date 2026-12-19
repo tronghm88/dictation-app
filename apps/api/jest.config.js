@@ -6,6 +6,7 @@ const base = {
   moduleFileExtensions: ['ts', 'js', 'json'],
   moduleNameMapper: {
     '^@dictation/grading$': '<rootDir>/../../packages/grading/src/index.ts',
+    '^@dictation/timeline$': '<rootDir>/../../packages/timeline/src/index.ts',
     '^@dictation/contracts$': '<rootDir>/../../packages/contracts/src/index.ts',
   },
   transform: { '^.+\\.ts$': ['ts-jest', { tsconfig: '<rootDir>/tsconfig.json', isolatedModules: true }] },

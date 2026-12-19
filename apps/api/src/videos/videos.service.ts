@@ -2,7 +2,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { type Cefr, Prisma, type JobType, type SuggestionStatus, type Video } from '@prisma/client';
 import { uuidv7 } from 'uuidv7';
 import { AUDIO_STORE, type AudioStore, AudioStoreUnavailable } from '../audio/audio-store';
-import { storeCall } from '../audio/store-call';
+import { type AudioUrlDto, audioPlayLink } from '../audio/audio-link';
 import type { AppConfig } from '../common/config/config';
 import { APP_CONFIG } from '../common/config/config.module';
 import { loadViewer, readableVideoWhere, type Viewer } from '../common/db/lesson-access';
@@ -118,10 +118,7 @@ export function toVideoDto(v: VideoRow, viewerId: string, state: LessonState = N
 }
 
 /** `AudioUrl` of the public contract: a short-lived play link (a bearer credential; never logged). */
-export interface AudioUrlDto {
-  url: string;
-  expiresAt: string;
-}
+export type { AudioUrlDto };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -459,15 +456,7 @@ export class VideosService {
         })
       : null;
     if (!video) throw new ProblemException(404, { code: 'video_not_found', detail: 'Video not found' });
-    if (video.source !== 'audio') {
-      throw new ProblemException(409, { code: 'not_audio', detail: 'This lesson is a YouTube video, not an audio file' });
-    }
-    if (!video.audioKey) {
-      throw new ProblemException(409, { code: 'video_not_ready', detail: 'The audio of this lesson is not ready yet' });
-    }
-    const key = video.audioKey;
-    const link = await storeCall(() => this.store.presignGet(key, this.config.defaults.audio.urlTtlS));
-    return { url: link.url, expiresAt: link.expiresAt.toISOString() };
+    return audioPlayLink(this.store, this.config.defaults.audio.urlTtlS, video);
   }
 
   /**

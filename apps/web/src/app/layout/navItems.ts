@@ -20,3 +20,14 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { to: '/reports', label: 'Báo cáo', shortLabel: 'Báo cáo', icon: '☰' },
   { to: '/settings', label: 'Cài đặt', shortLabel: 'Cài đặt', icon: '⚙' },
 ];
+
+/**
+ * "Báo lỗi bài học" (spec 005 T077, contracts/ui-text.md): moderators only, shown before
+ * "Cài đặt" with the open report count. Not "Báo cáo": that is the AI evaluation reports page.
+ */
+export const MODERATOR_REPORTS_ITEM: NavItem = {
+  to: '/moderation/reports',
+  label: 'Báo lỗi bài học',
+  shortLabel: 'Báo lỗi',
+  icon: '⚑',
+};

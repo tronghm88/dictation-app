@@ -4,7 +4,7 @@
   "private": true,
   "description": "NestJS modular monolith (learner API + ingest API).",
   "scripts": {
-    "prebuild": "npm --prefix ../.. run build -w @dictation/grading",
+    "prebuild": "npm --prefix ../.. run build -w @dictation/grading -w @dictation/timeline",
     "build": "nest build",
     "dev": "nest start --watch",
     "start": "node dist/main.js",
@@ -30,6 +30,7 @@
     "@aws-sdk/s3-request-presigner": "^3.1189.0",
     "@dictation/contracts": "*",
     "@dictation/grading": "*",
+    "@dictation/timeline": "*",
     "@google/genai": "^3.10.0",
     "@nestjs/common": "^11.1.0",
     "@nestjs/core": "^11.1.0",

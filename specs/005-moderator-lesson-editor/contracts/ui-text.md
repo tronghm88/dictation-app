@@ -34,7 +34,7 @@ máy tính.").
 | Filter | "Chỉ hiện câu cần xem" |
 | Sentence actions | "Nghe", "Nghe 2 giây trước", "Nghe 2 giây sau", "Tách câu tại đây", "Gộp với câu sau", "Chuyển từ đầu lên câu trước", "Chuyển từ cuối xuống câu sau", "Sửa từ", "Xoá câu", "Đặt đầu câu = vị trí đang phát", "Đặt cuối câu = vị trí đang phát" |
 | Split hint | "Bấm vào khoảng giữa hai từ để tách câu" |
-| Word chips (open row) | "+ từ"; icon buttons with aria-label "Sửa từ {w}", "Xoá từ {w}", "Chuyển từ đầu lên câu trước", "Chuyển từ cuối xuống câu sau" |
+| Word chips (side panel) | "+ từ"; icon buttons with aria-label "Sửa từ {w}", "Xoá từ {w}", "Chuyển từ đầu lên câu trước", "Chuyển từ cuối xuống câu sau" |
 | Cut-word warning | "Mốc thời gian này cắt ngang từ “{w}”." |
 | Word-outside warning | "Từ “{w}” nằm ngoài thời gian của câu. Hãy sửa câu nếu cần." |
 | Save refused | "Chưa lưu được: {n} câu cần sửa." + list "Câu {i}: {problem}" |
@@ -60,3 +60,29 @@ máy tính.").
 | Event | Text |
 |---|---|
 | `409 lesson_updated` | "Bài học vừa được cập nhật. Đang tải lại…" |
+
+## Added at implementation (2026-12-19)
+
+| Where | Text |
+|---|---|
+| Info tab, after save | Đã lưu. |
+| Info tab, title check | Tiêu đề phải có từ 1 đến 200 ký tự. |
+| Info tab, level estimate | Dùng trình độ này |
+| Info tab, tags | Thêm thẻ |
+| Info tab, conflict (`info_conflict` has no `savedBy`) | Bài này vừa được sửa lúc {time}. Thay đổi của bạn vẫn còn ở đây; hãy tải lại và làm lại. |
+
+Moderators choose a category from `GET /library/filters` (categories used by readable library
+lessons); an empty category is not offered to moderators.
+
+Timeline section texts added at implementation: "← Về bài học", "Các từ không theo thứ tự thời
+gian" (`words_out_of_order`), "Từ phải có chữ hoặc số.", "Từ mới" (input label), "Chọn một câu ở
+danh sách bên trái để sửa.", "Lùi/Tiến đầu câu 0,1 giây" and "Lùi/Tiến cuối câu 0,1 giây",
+"Tách câu tại đây: sau “{w}”", "Không lưu được. Hãy thử lại.".
+
+Reports and admin texts added at implementation: "Đã thay đổi", "Trạng thái", "Tất cả bài học",
+"Ghi chú: ", "Không có báo cáo nào.", "Đang tải báo cáo…", "Không tải được danh sách báo cáo.",
+"Trang trước", "Trang sau", "Trang {p} / {n}", nav short label "Báo lỗi"; history panel "Phiên
+bản {n}", "Đang dùng", "Bản gốc", "Lưu hoặc bỏ thay đổi trước khi khôi phục.", "Chưa có thẻ".
+Editor links: `?section=timeline&segment=<id>` (active reported sentence) or `&at=<seconds>`
+(retired sentence: the active sentence containing that time, else the next, else the last);
+`?sentence=N` still works.

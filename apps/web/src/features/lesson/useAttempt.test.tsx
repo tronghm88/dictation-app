@@ -3,9 +3,9 @@ import { defaultGradingConfig } from '@dictation/grading';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApiClient } from '../../api';
 import type { AttemptProgress } from '../../api';
-import { json, mockBackend, noContent, problem } from '../../test/renderApp';
+import { codedProblem, json, mockBackend, noContent, problem } from '../../test/renderApp';
 import type { Segment, SegmentStatus } from './lessonModel';
-import { SAVE_INTERVAL_MS, useAttempt, useLessonSession } from './useAttempt';
+import { SAVE_INTERVAL_MS, useAttempt, useLessonProgress, useLessonSession } from './useAttempt';
 
 const segment: Segment = {
   id: 'seg-1',
@@ -48,6 +48,7 @@ function setup(
     initial?: AttemptProgress | null;
     initialScore?: number | null;
     seg?: Segment;
+    timelineVersion?: number | null;
   } = {},
 ) {
   const fetch = mockBackend({
@@ -63,6 +64,7 @@ function setup(
   const onLessonCompleted = vi.fn();
   const onScoreChange = vi.fn();
   const onNotFound = vi.fn();
+  const onLessonUpdated = vi.fn();
   const hook = renderHook(
     ({ seg }) => {
       const session = useLessonSession(api, 'vid-1');
@@ -79,11 +81,13 @@ function setup(
         onLessonCompleted,
         onScoreChange,
         onNotFound,
+        timelineVersion: opts.timelineVersion,
+        onLessonUpdated,
       });
     },
     { initialProps: { seg: opts.seg ?? segment } },
   );
-  return { fetch, hook, onStatusChange, onLessonCompleted, onScoreChange, onNotFound };
+  return { fetch, hook, onStatusChange, onLessonCompleted, onScoreChange, onNotFound, onLessonUpdated };
 }
 
 beforeEach(() => {
@@ -741,3 +745,124 @@ function setupWith(grading: typeof defaultGradingConfig) {
   });
   return { fetch, hook };
 }
+
+describe('useAttempt — timeline version (spec 005 US6, FR-032)', () => {
+  const updated = () => codedProblem(409, 'lesson_updated', { timelineVersion: 4 });
+
+  it('sends timelineVersion with the create, progress and finish calls', async () => {
+    const { fetch, hook } = setup({}, { timelineVersion: 3 });
+    act(() => hook.result.current.registerPlay('full'));
+    await settle();
+    expect(bodyOf(calls(fetch, 'POST', '/attempts')[0])).toEqual({
+      sessionId: 'ses-1',
+      segmentId: 'seg-1',
+      timelineVersion: 3,
+    });
+    act(() => hook.result.current.registerPlay('full'));
+    await settle(SAVE_INTERVAL_MS);
+    expect(bodyOf(calls(fetch, 'PATCH', '/attempts/att-1')[0])).toMatchObject({ timelineVersion: 3, replaysFull: 1 });
+    act(() => {
+      hook.result.current.check('I am 20.');
+    });
+    await settle();
+    expect(bodyOf(calls(fetch, 'POST', '/attempts/att-1/finish')[0])).toMatchObject({
+      outcome: 'completed',
+      timelineVersion: 3,
+    });
+  });
+
+  it('sends no timelineVersion when the lesson has none (older api)', async () => {
+    const { fetch, hook } = setup({}, { timelineVersion: null });
+    act(() => hook.result.current.registerPlay('full'));
+    await settle();
+    expect(bodyOf(calls(fetch, 'POST', '/attempts')[0])).toEqual({ sessionId: 'ses-1', segmentId: 'seg-1' });
+  });
+
+  it('on 409 lesson_updated when creating, tells the page once and does not retry the session', async () => {
+    const { fetch, hook, onLessonUpdated, onNotFound } = setup(
+      { 'POST /attempts': [updated()] },
+      { timelineVersion: 3 },
+    );
+    act(() => hook.result.current.registerPlay('full'));
+    await settle();
+    expect(onLessonUpdated).toHaveBeenCalledTimes(1);
+    expect(onNotFound).not.toHaveBeenCalled();
+    expect(calls(fetch, 'POST', '/sessions')).toHaveLength(1);
+    expect(calls(fetch, 'POST', '/attempts')).toHaveLength(1);
+    expect(hook.result.current.saveError).toBeNull();
+    // nothing more is sent
+    act(() => hook.result.current.registerPlay('full'));
+    act(() => hook.result.current.retrySave());
+    await settle(SAVE_INTERVAL_MS);
+    expect(calls(fetch, 'POST', '/attempts')).toHaveLength(1);
+    expect(onLessonUpdated).toHaveBeenCalledTimes(1);
+  });
+
+  it('on 409 lesson_updated when saving progress, stops saving and tells the page', async () => {
+    const { fetch, hook, onLessonUpdated } = setup({ 'PATCH /attempts/att-1': [updated()] }, { timelineVersion: 3 });
+    act(() => hook.result.current.registerPlay('full'));
+    await settle();
+    act(() => hook.result.current.registerPlay('full'));
+    await settle(SAVE_INTERVAL_MS);
+    expect(onLessonUpdated).toHaveBeenCalledTimes(1);
+    expect(hook.result.current.saveError).toBeNull();
+    act(() => hook.result.current.registerPlay('full'));
+    await settle(SAVE_INTERVAL_MS * 2);
+    expect(calls(fetch, 'PATCH', '/attempts/att-1')).toHaveLength(1);
+  });
+
+  it('on 409 lesson_updated when finishing, shows no save error and tells the page', async () => {
+    const { hook, onLessonUpdated } = setup({ 'POST /attempts/att-1/finish': [updated()] }, { timelineVersion: 3 });
+    act(() => hook.result.current.registerPlay('full'));
+    await settle();
+    act(() => hook.result.current.skip());
+    await settle();
+    expect(onLessonUpdated).toHaveBeenCalledTimes(1);
+    expect(hook.result.current.saveError).toBeNull();
+  });
+
+  it('keeps the old 409 meaning (finished elsewhere) for other codes', async () => {
+    const { hook, onLessonUpdated } = setup(
+      { 'PATCH /attempts/att-1': [codedProblem(409, 'attempt_finished')] },
+      { timelineVersion: 3 },
+    );
+    act(() => hook.result.current.registerPlay('full'));
+    await settle();
+    act(() => hook.result.current.registerPlay('full'));
+    await settle(SAVE_INTERVAL_MS);
+    expect(onLessonUpdated).not.toHaveBeenCalled();
+    expect(hook.result.current.saveError).toBeNull();
+  });
+});
+
+describe('useLessonProgress (spec 005 FR-032)', () => {
+  function progressSetup(response: Response, timelineVersion: number | null) {
+    const fetch = mockBackend({ 'PUT /progress/vid-1': [response] });
+    const api = createApiClient({ fetch });
+    api.setAccessToken('tok');
+    const onNotFound = vi.fn();
+    const onLessonUpdated = vi.fn();
+    const hook = renderHook(() => useLessonProgress(api, 'vid-1', onNotFound, timelineVersion, onLessonUpdated));
+    return { fetch, hook, onNotFound, onLessonUpdated };
+  }
+
+  it('sends timelineVersion with the position', async () => {
+    const { fetch, hook } = progressSetup(noContent(), 2);
+    act(() => hook.result.current.saveCurrent(5));
+    await settle();
+    expect(bodyOf(calls(fetch, 'PUT', '/progress/vid-1')[0])).toEqual({ currentSegmentIdx: 5, timelineVersion: 2 });
+    expect(hook.result.current.progressError).toBeNull();
+  });
+
+  it('on 409 lesson_updated tells the page instead of showing a save error', async () => {
+    const { hook, onLessonUpdated, onNotFound } = progressSetup(
+      codedProblem(409, 'lesson_updated', { timelineVersion: 3 }),
+      2,
+    );
+    act(() => hook.result.current.saveCurrent(5));
+    await settle();
+    expect(onLessonUpdated).toHaveBeenCalledTimes(1);
+    expect(onNotFound).not.toHaveBeenCalled();
+    expect(hook.result.current.progressError).toBeNull();
+  });
+});

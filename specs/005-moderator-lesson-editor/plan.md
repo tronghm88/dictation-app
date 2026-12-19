@@ -156,7 +156,7 @@ apps/worker/src/worker/
 
 apps/web/src/
 ├── features/lesson-editor/                # NEW lazy chunk: EditorPage, InfoTab, TimelineTab,
-│                                          # SentenceList, SentenceRowEditor, ZoomTimeBar, WordEditor,
+│                                          # SentenceList, SentencePanel, ZoomTimeBar, WordEditor,
 │                                          # editorReducer (undo/redo), ReportsPage, api adapters
 ├── features/lesson/                       # "Sửa bài học" button; 409 lesson_updated reload
 ├── features/library/                      # tile menu entry + report badge

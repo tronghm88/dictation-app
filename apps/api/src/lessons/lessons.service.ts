@@ -1,11 +1,13 @@
 import { vocabStillMatches } from '@dictation/grading';
+import { mapPosition, type Sentence } from '@dictation/timeline';
 import { Inject, Injectable } from '@nestjs/common';
 import type { Prisma, Segment, SegmentReportKind } from '@prisma/client';
 import { uuidv7 } from 'uuidv7';
 import type { AppConfig } from '../common/config/config';
 import { APP_CONFIG } from '../common/config/config.module';
 import { effectiveLearnerConfig, type LearnerConfig } from '../common/config/learner-config';
-import { loadViewer, readableVideoWhere } from '../common/db/lesson-access';
+import { activeSegmentSql, activeSegmentWhere } from '../common/db/active-segments';
+import { libraryAccountId, loadViewer, readableVideoWhere } from '../common/db/lesson-access';
 import { PrismaService } from '../common/db/prisma.service';
 import { requireUserId, userScoped } from '../common/db/user-scoped';
 import { ProblemException } from '../common/http/problem';
@@ -51,6 +53,8 @@ export interface LessonDto {
   /** Per segment in idx order: score of the latest finished attempt of the current pass, else null. */
   segmentScore: Array<number | null>;
   config: LearnerConfig;
+  /** The lesson's timeline version (spec 005 R8); sent back with attempt and progress calls. */
+  timelineVersion: number;
 }
 
 type VocabRow = VocabItemDto & { segmentId: string };
@@ -83,14 +87,16 @@ export class LessonsService {
     }
 
     const [segments, vocab, progress, perSegment, user] = await Promise.all([
-      this.prisma.segment.findMany({ where: { videoId: video.id }, orderBy: { idx: 'asc' } }),
+      this.prisma.segment.findMany({ where: { videoId: video.id, ...activeSegmentWhere }, orderBy: { idx: 'asc' } }),
       this.vocabRows(video.id),
       userScoped(this.prisma.lessonProgress, userId).findFirst({ where: { videoId: video.id } }),
       this.passResults(userId, video.id),
       this.prisma.user.findUniqueOrThrow({ where: { id: requireUserId(userId) }, select: { settings: true } }),
     ]);
 
-    const currentSegmentIdx = progress?.currentSegmentIdx ?? 0;
+    const currentSegmentIdx = progress
+      ? await this.remapPosition(userId, video.id, video.timelineVersion, progress, segments)
+      : 0;
     const current = segments.find((s) => s.idx === currentSegmentIdx);
     // Only an attempt of the current pass is resumed; one left in progress before a restart is not.
     const passStartedAt = progress?.passStartedAt ?? null;
@@ -115,7 +121,43 @@ export class LessonsService {
       segmentStatus: segments.map((s) => ({ segmentId: s.id, status: perSegment.get(s.id)?.status ?? 'none' })),
       segmentScore: segments.map((s) => perSegment.get(s.id)?.score ?? null),
       config: effectiveLearnerConfig(user.settings, this.config.defaults),
+      timelineVersion: video.timelineVersion,
     };
+  }
+
+  /**
+   * Lazy remap of the learner's position after timeline saves (spec 005 FR-030, research R8). When
+   * the stored position belongs to an older version, the start time of that sentence is taken from
+   * the version's `timeline_versions.snapshot` (version 0's snapshot when the row is missing) and
+   * mapped with `mapPosition` to the active sentences, in one step however many versions behind.
+   * The write is scoped by the learner's `user_id` and by the version it read, so it never
+   * overwrites a newer position stored meanwhile. Returns the position to show.
+   */
+  private async remapPosition(
+    userId: string,
+    videoId: string,
+    currentVersion: number,
+    progress: { currentSegmentIdx: number; timelineVersion: number },
+    active: ReadonlyArray<{ start: number; end: number }>,
+  ): Promise<number> {
+    if (progress.timelineVersion >= currentVersion) return progress.currentSegmentIdx;
+    const snapshots = await this.prisma.timelineVersion.findMany({
+      where: { videoId, version: { in: [0, progress.timelineVersion] } },
+      select: { version: true, snapshot: true },
+    });
+    const snapshot =
+      snapshots.find((s) => s.version === progress.timelineVersion) ?? snapshots.find((s) => s.version === 0);
+    const old = snapshotSentences(snapshot?.snapshot);
+    const next = active.map((s) => ({ start: s.start, end: s.end, words: [] }));
+    const idx =
+      old.length > 0
+        ? mapPosition(old, next, progress.currentSegmentIdx)
+        : Math.min(progress.currentSegmentIdx, Math.max(active.length - 1, 0));
+    await userScoped(this.prisma.lessonProgress, userId).updateMany({
+      where: { videoId, timelineVersion: progress.timelineVersion },
+      data: { currentSegmentIdx: idx, timelineVersion: currentVersion },
+    });
+    return idx;
   }
 
   /** Lessons the learner may read (spec 004 research R2). */
@@ -123,10 +165,12 @@ export class LessonsService {
     return readableVideoWhere(await loadViewer(this.prisma, userId), this.config);
   }
 
-  /** A segment of a lesson the learner may read (read, report), or 404. */
+  /** An active segment of a lesson the learner may read (read, report), or 404 (retired: spec 005 R3). */
   private async readableSegment(userId: string, segmentId: string): Promise<Segment> {
     const segment = UUID.test(segmentId)
-      ? await this.prisma.segment.findFirst({ where: { id: segmentId, video: await this.readable(userId) } })
+      ? await this.prisma.segment.findFirst({
+          where: { id: segmentId, ...activeSegmentWhere, video: await this.readable(userId) },
+        })
       : null;
     if (!segment) throw segmentNotFound();
     return segment;
@@ -138,7 +182,9 @@ export class LessonsService {
    */
   private async ownSegment(userId: string, segmentId: string): Promise<Segment> {
     const segment = UUID.test(segmentId)
-      ? await this.prisma.segment.findFirst({ where: { id: segmentId, video: { userId: requireUserId(userId) } } })
+      ? await this.prisma.segment.findFirst({
+          where: { id: segmentId, ...activeSegmentWhere, video: { userId: requireUserId(userId) } },
+        })
       : null;
     if (segment) return segment;
     await this.readableSegment(userId, segmentId); // 404 when the learner cannot read it either
@@ -160,19 +206,41 @@ export class LessonsService {
 
   async reportSegment(userId: string, segmentId: string, kind: SegmentReportKind, note: string | null): Promise<void> {
     const segment = await this.readableSegment(userId, segmentId);
-    await userScoped(this.prisma.segmentReport, userId).create({
-      data: { id: uuidv7(), segmentId: segment.id, kind, note },
+    const libraryId = await libraryAccountId(this.prisma);
+    // spec 005 data-model §5: the lesson, whether it is a library lesson, and the sentence as it
+    // was at report time. The share lock keeps a parallel move to the library (which updates the
+    // row FOR UPDATE) from changing the owner between the read and the insert (security M1).
+    await this.prisma.$transaction(async (tx) => {
+      const [owner] = await tx.$queryRaw<Array<{ userId: string }>>`
+        SELECT user_id::text AS "userId" FROM videos WHERE id = ${segment.videoId}::uuid FOR SHARE`;
+      await userScoped(tx.segmentReport, userId).create({
+        data: {
+          id: uuidv7(),
+          segmentId: segment.id,
+          kind,
+          note,
+          videoId: segment.videoId,
+          onLibrary: owner?.userId === libraryId,
+          snapshotText: segment.editedText ?? segment.text,
+          snapshotStart: segment.start,
+          snapshotEnd: segment.end,
+        },
+      });
     });
   }
 
-  /** Vocabulary of a video (or one segment); `word_range` is int4range, read with lower/upper. */
+  /**
+   * Vocabulary of the active sentences of a video (or one segment); `word_range` is int4range,
+   * read with lower/upper. Items of retired sentences are kept for notebook links, not shown.
+   */
   private vocabRows(videoId: string, segmentId?: string): Promise<VocabRow[]> {
     return this.prisma.$queryRaw<VocabRow[]>`
       SELECT v.id::text, v.segment_id::text AS "segmentId", v.type::text, v.text, v.lemma,
              lower(v.word_range) AS "wordFrom", upper(v.word_range) - 1 AS "wordTo", v.pos,
              v.meaning_en AS "meaningEn", v.meaning_vi AS "meaningVi", v.cefr::text
       FROM vocab_items v JOIN segments g ON g.id = v.segment_id
-      WHERE g.video_id = ${videoId}::uuid AND (${segmentId ?? null}::uuid IS NULL OR g.id = ${segmentId ?? null}::uuid)
+      WHERE g.video_id = ${videoId}::uuid AND ${activeSegmentSql('g')}
+        AND (${segmentId ?? null}::uuid IS NULL OR g.id = ${segmentId ?? null}::uuid)
       ORDER BY g.idx, lower(v.word_range), v.id`;
   }
 
@@ -205,6 +273,15 @@ export class LessonsService {
       ) finished ON finished.segment_id = latest.segment_id`;
     return new Map(rows.map((r) => [r.segmentId, { status: r.status, score: r.score }]));
   }
+}
+
+/** Start and end of each sentence of a `timeline_versions.snapshot` (`[{start, end, words}]`). */
+function snapshotSentences(json: Prisma.JsonValue | undefined): Sentence[] {
+  if (!Array.isArray(json)) return [];
+  return json.flatMap((s) => {
+    const o = s as { start?: unknown; end?: unknown } | null;
+    return o && typeof o.start === 'number' && typeof o.end === 'number' ? [{ start: o.start, end: o.end, words: [] }] : [];
+  });
 }
 
 /**

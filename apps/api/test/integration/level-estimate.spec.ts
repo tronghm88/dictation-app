@@ -3,6 +3,7 @@ import request from 'supertest';
 import { uuidv7 } from 'uuidv7';
 import { seedFixtureLesson } from '../../prisma/seed-fixture-lesson';
 import { expectMatchesContract } from '../contract/openapi-validator';
+import { replaceSentence } from './editor-fixture';
 import { FakeAudioStore } from './fake-audio-store';
 import { sampleResult } from './sample-result';
 import {
@@ -247,6 +248,36 @@ describe('CEFR level estimate (spec 004 US7, api)', () => {
         });
       });
 
+      it('after a timeline edit: payload and hard-word check use active sentences; an edited row counts its own words (spec 005 R4)', async () => {
+        const libraryId = await libraryAccountIdForTest();
+        const lib = await seedFixtureLesson(prisma, libraryId);
+        await prisma.video.update({ where: { id: lib.videoId }, data: { origin: 'admin_link' } });
+        // sentence 1 ("Professor Whitman teaches history at Oxford.", 6 raw words) saved by the editor with 2 words
+        const { retiredId } = await replaceSentence(prisma, lib.videoId, 1, [
+          { w: 'Professor', start: 2.0, end: 2.5, score: 0.95 },
+          { w: 'Whitman.', start: 2.5, end: 3.0, score: null },
+        ]);
+
+        const jobId = (await requestEstimate(lib.videoId)).body.jobId as string;
+        const d = await libraryDevice();
+        const claimed = await next(d.token, ['estimate_level']);
+        expect(claimed.body.jobId).toBe(jobId);
+        const active = await prisma.segment.findMany({ where: { videoId: lib.videoId, retiredAt: null }, orderBy: { idx: 'asc' } });
+        expect(active).toHaveLength(10);
+        expect(claimed.body.payload.sentences).toEqual(active.map((s) => s.text));
+        expect(claimed.body.payload.sentences[1]).toBe('Professor Whitman.');
+        const sentenceWords = active.reduce((n, s) => n + (Array.isArray(s.words) ? s.words.length : s.wordTo - s.wordFrom + 1), 0);
+        const retired = await prisma.segment.findUniqueOrThrow({ where: { id: retiredId } });
+        expect(sentenceWords).toBe(active.reduce((n, s) => n + s.wordTo - s.wordFrom + 1, 0) - (retired.wordTo - retired.wordFrom + 1) + 2);
+        expect(claimed.body.payload.metrics.meanWords).toBe(Math.round((sentenceWords / 10) * 10) / 10);
+
+        // "Oxford" is only in the retired sentence now: removed from the hard words
+        const done = await result(d.token, jobId, { levelEstimate: estimate({ level: 'B2', hardWords: ['Whitman', 'Oxford'] }) });
+        expect(done.status).toBe(204);
+        const video = await prisma.video.findUniqueOrThrow({ where: { id: lib.videoId } });
+        expect(video.levelEstimate).toMatchObject({ level: 'B2', hardWords: ['Whitman'] });
+      });
+
       it('estimate_level result: an invalid estimate is dropped, the job is done, the old estimate stays', async () => {
         const libraryId = await libraryAccountIdForTest();
         const lib = await seedFixtureLesson(prisma, libraryId);
@@ -293,7 +324,7 @@ describe('CEFR level estimate (spec 004 US7, api)', () => {
         };
         expect(await seen()).toMatchObject({ origin: 'library', level: null, levelEstimate: null });
 
-        // the admin confirms another level (PUT /admin/library/{id}/meta sets cefr_level only)
+        // the admin confirms another level (the info save sets cefr_level only)
         await prisma.video.update({ where: { id: lib.videoId }, data: { cefrLevel: 'B1' } });
         expect(await seen()).toMatchObject({ origin: 'library', level: 'B1', levelEstimate: null });
         const video = await prisma.video.findUniqueOrThrow({ where: { id: lib.videoId } });

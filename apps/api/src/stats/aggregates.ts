@@ -6,6 +6,7 @@
  */
 import { Prisma, type PrismaClient, type WordErrorType } from '@prisma/client';
 import type { ServerDefaults } from '../common/config/config';
+import { activeSegmentSql } from '../common/db/active-segments';
 import { requireUserId } from '../common/db/user-scoped';
 
 export interface PracticeWindow {
@@ -59,7 +60,11 @@ export interface PracticeAggregates {
   speech: { normal: SpeechBucket; fast: SpeechBucket };
   /** Repeated mistakes: wrong or misspelt words typed at least `reports.minPairCount` times. */
   errorPairs: ErrorPair[];
-  /** Sentences with the lowest average score below 100, at most `reports.practiceSentences`. */
+  /**
+   * Sentences with the lowest average score below 100, at most `reports.practiceSentences`. Only
+   * active sentences (a retired one cannot be practised again, spec 005 R3); every other number
+   * here is history and keeps the attempts of retired sentences.
+   */
   hardestSegmentIds: string[];
 }
 
@@ -154,6 +159,7 @@ export async function practiceAggregates(
     ORDER BY count(*) DESC, e.expected, e.typed LIMIT ${topErrorPairs}::int`;
   const hardest = await db.$queryRaw<Array<{ id: string }>>`
     SELECT f.segment_id::text AS id FROM ${attempts} f
+    JOIN segments g ON g.id = f.segment_id AND ${activeSegmentSql('g')}
     GROUP BY f.segment_id HAVING avg(f.score) < 100
     ORDER BY avg(f.score), f.segment_id LIMIT ${practiceSentences}::int`;
 

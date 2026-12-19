@@ -81,13 +81,14 @@ admin lesson page links to the editor's Info tab. `PUT /admin/library/category` 
 `{reports}` = `/moderation/reports` or `/admin/reports`.
 
 ### `GET {reports}?status=open|resolved|dismissed&videoId=…&page=1`
-Library lessons only (FR-037). Grouped by sentence, newest report first, 50 groups per page.
+Library lessons only, and only reports made while the lesson was a library lesson
+(`segment_reports.on_library`; FR-037, security review M1). Grouped by sentence, newest report first, 50 groups per page.
 ```json
 { "items": [ {
     "segmentId": "…", "videoId": "…", "videoTitle": "…", "idx": 11, "retired": false,
     "snapshotText": "…", "snapshotStart": 40.1, "count": 2, "latestAt": "…",
     "reports": [ { "id": "…", "kind": "wrong_answer", "note": "…|null", "createdAt": "…",
-                   "status": "open", "reporterLabel": "Minh|an***@gmail.com",
+                   "status": "open", "reporterLabel": "Minh|a***@gmail.com",
                    "statusNote": null, "statusChangedAt": null } ] } ],
   "page": 1, "total": 5 }
 ```
@@ -95,12 +96,18 @@ Library lessons only (FR-037). Grouped by sentence, newest report first, 50 grou
 add `reporterName` and `reporterEmail` per report. Moderator answers never contain a full email
 or a user id (FR-034).
 
+Decisions at implementation (2026-12-19): without `status` the list shows `open` only; path
+templates are `{videoId}` and `{reportId}` exactly as written here (contract tests look them up
+literally); schemas are named `SegmentReport*` (`Report` is the AI report); 422 bodies may carry
+`validation_error` (schema) or the named codes (checked in code).
+
 ### `GET /moderation/reports/count` · `GET /admin/reports/count`
 `200 { open: int, byVideo: { "<videoId>": int } }` — for the button badge (FR-009).
 
 ### `PUT {reports}/{reportId}/status`
 Body `{ status: "open|resolved|dismissed", note: string|null (≤ 500) }` → `200` the report.
-`404` for reports on non-library lessons.
+`404` for reports on non-library lessons and for reports made before the lesson became a library
+lesson (`on_library = false`).
 
 ## Learner API changes
 

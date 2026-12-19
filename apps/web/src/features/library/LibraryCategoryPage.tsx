@@ -5,6 +5,8 @@ import { useQuery } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router';
 import { isApiError } from '../../api';
 import { useApi } from '../../app/auth/AuthContext';
+import { EditLessonLink } from '../../app/EditLessonLink';
+import { useRole } from '../../app/role';
 import { LessonTile } from '../listening/LessonTile';
 import listening from '../listening/listening.module.css';
 import { CATEGORY_NONE, LibraryFilters, NO_LIBRARY_FILTER, isFilterEmpty } from '../videos/LibraryFilters';
@@ -24,6 +26,7 @@ export function LibraryCategoryPage() {
   const api = useApi();
   const { categoryId = UNCATEGORIZED_ID } = useParams();
   const [filters, setFilters] = useState<LibraryFilterValue>(NO_LIBRARY_FILTER);
+  const { isModerator } = useRole();
   const categories = useQuery({
     queryKey: libraryCategoriesQueryKey,
     queryFn: () => api.get('/library/categories'),
@@ -75,7 +78,14 @@ export function LibraryCategoryPage() {
       {items.length > 0 && (
         <ul className={listening.grid} aria-label="Bài học">
           {items.map((v) => (
-            <LessonTile key={v.id} video={v} from={`/library/${categoryId}`} />
+            <LessonTile key={v.id} video={v} from={`/library/${categoryId}`}>
+              {/* Moderators only (spec 005 FR-009); `openReports` is sent to moderators only. */}
+              {isModerator && v.id && (
+                <div className={styles.tileMenu}>
+                  <EditLessonLink videoId={v.id} openReports={v.openReports} />
+                </div>
+              )}
+            </LessonTile>
           ))}
         </ul>
       )}

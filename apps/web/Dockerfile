@@ -4,6 +4,7 @@ WORKDIR /repo
 COPY package.json package-lock.json .npmrc ./
 COPY packages/tsconfig/package.json packages/tsconfig/
 COPY packages/grading/package.json packages/grading/
+COPY packages/timeline/package.json packages/timeline/
 COPY packages/contracts/package.json packages/contracts/
 COPY apps/web/package.json apps/web/
 RUN npm ci --workspace apps/web --include-workspace-root

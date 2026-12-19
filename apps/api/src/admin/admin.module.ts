@@ -2,6 +2,9 @@ import { Module } from '@nestjs/common';
 import { AudioModule } from '../audio/audio.module';
 import { AuditModule } from '../audit/audit.module';
 import { AuthModule } from '../auth/auth.module';
+import { AdminEditorController, AdminReportsController } from '../lesson-editor/admin-editor.controller';
+import { EditorAudioService } from '../lesson-editor/editor-audio.service';
+import { LessonEditorModule } from '../lesson-editor/lesson-editor.module';
 import { AdminAuthController } from './admin-auth.controller';
 import { AdminAuthService } from './admin-auth.service';
 import { AdminCategoriesController } from './admin-categories.controller';
@@ -20,7 +23,7 @@ import { AdminUsersService } from './admin-users.service';
  * LoginRateLimiter; AuthModule never imports this module.
  */
 @Module({
-  imports: [AuditModule, AuthModule, AudioModule],
+  imports: [AuditModule, AuthModule, AudioModule, LessonEditorModule],
   controllers: [
     AdminAuthController,
     AdminUsersController,
@@ -29,6 +32,9 @@ import { AdminUsersService } from './admin-users.service';
     AdminTagsController,
     AdminCategoriesController,
     AdminSuggestionsController,
+    // spec 005 US5: the lesson editor and reports for the admin (LessonEditorModule services)
+    AdminEditorController,
+    AdminReportsController,
   ],
   providers: [
     AdminAuthService,
@@ -39,6 +45,8 @@ import { AdminUsersService } from './admin-users.service';
     // spec 004 US4, US6
     AdminCategoriesService,
     AdminSuggestionsService,
+    // spec 005 US5
+    EditorAudioService,
   ],
 })
 export class AdminModule {}

@@ -5,8 +5,8 @@ import { validateBody } from '../common/http/validate';
 import { type AttemptProgressDto, type ProgressUpdate, toAttemptProgress } from './attempt-progress';
 import {
   FINISH_SCHEMA,
+  PROGRESS_PATCH_SCHEMA,
   PROGRESS_SCHEMA,
-  PROGRESS_UPDATE_SCHEMA,
   START_ATTEMPT_SCHEMA,
   START_SESSION_SCHEMA,
 } from './practice-schemas';
@@ -14,7 +14,9 @@ import { type AttemptResultDto, type FinishInput, PracticeService } from './prac
 
 /**
  * Sessions, attempts and lesson position (contracts/public-api.openapi.yaml, research R11).
- * Invalid bodies → 400 problem; typed text is accepted only once, in `finish`.
+ * Invalid bodies → 400 problem; typed text is accepted only once, in `finish`. Attempt and
+ * progress calls may carry the `timelineVersion` the client loaded: a stale one →
+ * `409 lesson_updated` (spec 005 FR-032).
  */
 @Controller()
 @UseGuards(JwtAuthGuard)
@@ -40,8 +42,12 @@ export class PracticeController {
     @Body() body: unknown,
     @Res({ passthrough: true }) res: Response,
   ): Promise<AttemptProgressDto> {
-    const { sessionId, segmentId } = validateBody<{ sessionId: string; segmentId: string }>(START_ATTEMPT_SCHEMA, body);
-    const { attempt, created } = await this.practice.startAttempt(userId, sessionId, segmentId);
+    const { sessionId, segmentId, timelineVersion } = validateBody<{
+      sessionId: string;
+      segmentId: string;
+      timelineVersion?: number;
+    }>(START_ATTEMPT_SCHEMA, body);
+    const { attempt, created } = await this.practice.startAttempt(userId, sessionId, segmentId, timelineVersion);
     res.status(created ? 201 : 200);
     return toAttemptProgress(attempt);
   }
@@ -49,7 +55,11 @@ export class PracticeController {
   @Patch('attempts/:id')
   @HttpCode(204)
   async saveProgress(@CurrentUserId() userId: string, @Param('id') id: string, @Body() body: unknown): Promise<void> {
-    await this.practice.saveProgress(userId, id, validateBody<ProgressUpdate>(PROGRESS_UPDATE_SCHEMA, body));
+    const { timelineVersion, ...update } = validateBody<ProgressUpdate & { timelineVersion?: number }>(
+      PROGRESS_PATCH_SCHEMA,
+      body,
+    );
+    await this.practice.saveProgress(userId, id, update, timelineVersion);
   }
 
   @Post('attempts/:id/finish')
@@ -72,7 +82,10 @@ export class PracticeController {
     @Param('videoId') videoId: string,
     @Body() body: unknown,
   ): Promise<void> {
-    const { currentSegmentIdx } = validateBody<{ currentSegmentIdx: number }>(PROGRESS_SCHEMA, body);
-    await this.practice.saveLessonProgress(userId, videoId, currentSegmentIdx);
+    const { currentSegmentIdx, timelineVersion } = validateBody<{ currentSegmentIdx: number; timelineVersion?: number }>(
+      PROGRESS_SCHEMA,
+      body,
+    );
+    await this.practice.saveLessonProgress(userId, videoId, currentSegmentIdx, timelineVersion);
   }
 }

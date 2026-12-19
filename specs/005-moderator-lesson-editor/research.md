@@ -130,6 +130,32 @@ are never sent to the learner client (spec 001 clarification Q4).
   learner-corrected, 004 R5).
 - Split/merge/move take times from word timings (FR-018 to FR-020).
 
+**Verified 2026-12-19 (T002)** — code search for `wordFrom`, `wordTo`, `word_from`, `word_to` in
+`apps/api/src` and `apps/worker/src`. Readers and writers of **`segments.word_from/word_to`**:
+
+- Writers: worker `pipeline/segment.py` (`SegmentSpan`), `lesson.py` (ingest body), api
+  `ingest/ingest-payloads.ts` (range check against `words`) and `ingest/store-lesson-data.ts`
+  (insert/update).
+- `admin/admin-suggestions.service.ts` `copyLesson` (spec 004 suggestion copy): copies the two
+  columns as they are.
+- `ingest/ingest.service.ts` `estimateLevelPayload` → `level-estimate-check.ts`
+  `computeLevelMetrics`: **reads them as data** — `meanWords` = Σ (`wordTo` − `wordFrom` + 1) /
+  sentences (spec 004 R12, admin "estimate level" re-run).
+- Worker `pipeline/align.py` (low-confidence index at ingest) and `pipeline/level_metrics.py`
+  use the in-memory span of the first ingest only, not the stored columns.
+- Not related (same names, other meaning): vocabulary `wordFrom/wordTo` (`vocab_items.word_range`,
+  `lessons.service.ts`, `vocab-recheck.ts`, worker `pipeline/vocab.py`) are positions of the
+  whitespace-separated words of the sentence `text`, not indexes into `words.data`.
+
+No learner feature (lesson, practice, grading, stats, notebook) reads the columns.
+**Decision kept** ("raw range by time, informative only"), with two corrections for the api
+work: (1) `estimateLevelPayload` must count words of an editor-saved sentence as
+`segments.words.length` (the raw range by time can differ after word edits) and read only active
+sentences (`retired_at IS NULL`); (2) `copyLesson` copies a learner's own lesson, which the editor
+never changes (spec Assumptions: library lessons only), so it needs no change; filtering it on
+`retired_at IS NULL` is a cheap safety rule (already listed in R3). Vocabulary ranges of a sentence whose words changed are re-made by
+`enrich_sentences` (R7), so they never point into stale text.
+
 **Rationale**: smallest change that lets edited and unedited sentences be handled the same way;
 raw `words` stay untouched for Principle VI (re-segmentation of never-edited lessons).
 
@@ -236,15 +262,17 @@ Principle I); re-run the whole lesson (re-downloads, loses edits).
 DEFAULT open`, `video_id` (copied at insert, for listing), `snapshot_text`, `snapshot_start`,
 `snapshot_end` (the sentence at report time; backfilled from the current segment in the
 migration), `status_changed_at`, `status_changed_by_admin_id`, `status_changed_by_user_id`,
-`status_note` (≤ 500). Listing joins videos of the library account only (FR-037), groups by
+`status_note` (≤ 500). Listing joins videos of the library account only and keeps only reports
+made while the lesson was a library lesson (`on_library`, security review M1) (FR-037), groups by
 `segment_id` with a count, newest first, filters by status and lesson; page size 50.
 "Open in editor" sends `segmentId` and `snapshotStart`; when the segment is retired the editor
 selects the active sentence that contains `snapshotStart`.
 
 Reporter identity (clarifications Q4 and analyze 2026-12-19, FR-034): the moderator DTO has only
 `reporterLabel` = `users.display_name` (from fast change 20261219-113633-learner-name), or, when
-it is NULL, the email masked by a new `maskEmailForModerator` (first 2 characters of the local
-part + `***@` + domain; 1-character local part → that character + `***`). The admin DTO has
+it is NULL, the email masked by a new `maskEmailForModerator` (first character of the local
+part + `***@` + domain, for every local-part length, so a short local part is never shown whole —
+security review L1). The admin DTO has
 `reporterName` and `reporterEmail`. "Last saved by" (FR-034a): moderators get the saver's
 `display_name` (else "Moderator") or "Admin"; the admin gets the full email or "Admin".
 The existing `maskEmail` (1 character, audit rows) is not changed. The learner's typed answer is
@@ -267,22 +295,41 @@ Layout (desktop only, reuse `DesktopOnly`): header with lesson title, two tabs *
 học** and **Timeline** (FR-010), each with its own Save/Discard and an unsaved-changes guard
 (`useBlocker`, FR-011). Timeline tab: player at the top (existing `player-controller`, YouTube
 IFrame or audio element — no waveform, because YouTube audio cannot be read in the browser and
-must not be downloaded, Principle I/Playback). **One page, expanding row** (owner decision
-2026-12-19, analyze discussion): all sentences in one scrolling list of compact rows (number,
-flag chips, report count, start–end, length, words as text; "only flagged" toggle). Clicking a
-row, or ↑/↓, opens it **in place** and closes the previous one; only one row is open, so a
-400-row lesson stays fast. The open row holds, together: a zoomed time bar (sentence ±3 s) with
-word blocks placed by their times (gaps = no speech), draggable start/end handles, click a gap
+must not be downloaded, Principle I/Playback). **List + side panel** (owner decision 2026-12-19, after trying both clickable mockups on the
+canvas "Lesson editor layouts"; both layouts have the same functions): left, one scrolling list
+of compact rows (number, flag chips, report count, start–end, length, words as text; "only
+flagged" toggle); clicking a row, or ↑/↓, selects it. Right, a fixed panel for the selected
+sentence holding, together: a zoomed time bar (sentence ±3 s) with word blocks placed by their
+times (gaps = no speech, neighbours' words dashed), draggable start/end handles, click a gap
 between words to split; a words row of chips (click to change, ✕ to delete, "+ từ" to add, ⇤
 moves the first word to the previous sentence, ⇥ moves the last word to the next one — only
 boundary words can move, because sentences follow each other in time); warnings ("cut word",
 "word outside the sentence", never blocking); buttons Merge with next, Delete, play / play 2 s
-before / after, ±0.1 s nudges, "set to play position". Playback follows the open row. Keyboard
-shortcuts (↑/↓ open previous/next row, Space play, `[`/`]` nudge start, `{`/`}` nudge end, `S`
-split at the playhead word gap, Ctrl+Z/Ctrl+Shift+Z). A "list + side panel" layout was
-mocked up as the alternative (canvas "Lesson editor layouts"). Draft state is a reducer over `@dictation/timeline` operations
+before / after, ±0.1 s nudges, "set to play position". Playback follows the selected sentence.
+Keyboard shortcuts (↑/↓ select previous/next, Space play, `[`/`]` nudge start, `{`/`}` nudge
+end, `S` split at the playhead word gap, Ctrl+Z/Ctrl+Shift+Z). Mockup finding: at ~560 px the
+panel's time bar cannot show word labels; the panel MUST be at least 720 px wide on a 1440 px
+screen (list `minmax(480px, 1fr)`, panel `minmax(720px, 1.4fr)`), and when a block is still
+too narrow its word shows on hover/focus and in the words row below. Draft state is a reducer over `@dictation/timeline` operations
 with an undo stack. A 400-row list uses CSS `content-visibility: auto` (no new dependency);
 **Verify** SC-007 on a 30-minute lesson.
+
+**SC-007 check 2026-12-19** (T063, `apps/web/tests/e2e/lesson-editor-perf.spec.ts`): passed, no
+code change needed.
+- Machine: Mac mini, Apple M4, 10 CPU, 16 GB, macOS 26.7; Playwright 1.65 Chromium (headless),
+  window 1440 × 900; Vite dev server (development build of React, so slower than production).
+- Lesson: stubbed 30-minute YouTube lesson (1,800 s), 400 sentences of 12 words (4 s each),
+  11 rows with a report badge; the api and the player are route stubs, so the numbers are the
+  browser's own work plus the stub round trips.
+- Method: one warm-up open, then 3 opens in new pages. Open time = navigation start → first
+  animation frame after all 400 rows are in the DOM (`performance.now()`); then a click on row
+  200 → row selected (next frame). Scroll: the list (27,836 px) scrolled top → bottom → top by
+  120 px per animation frame (267 frames), gaps between `requestAnimationFrame` calls recorded.
+  Repeated with a 4× CPU slowdown (DevTools emulation) as a stand-in for a slower laptop.
+- Results: open 220–227 ms (median 223 ms; target < 2 s); click → selected 10–12 ms; scroll
+  frame gaps median 16.7 ms, max 16.8 ms, 0 gaps > 50 ms. With 4× CPU slowdown: open 671–693 ms,
+  click → selected 39–40 ms, scroll max gap 16.8 ms, 0 gaps > 50 ms.
+- Not measured here: a real api over the network, the production bundle, a real YouTube player.
 
 **Rationale**: reuse of the player and time bar keeps playback identical to the learner's
 (FR-016); no new frontend dependency (Principle V).

@@ -11,6 +11,8 @@
 // Feature 004: library account, lesson origin, quota ledger, worker day counter, categories,
 // suggestions, level estimates (specs/004-master-library/data-model.md). Partial indexes and
 // CHECK constraints live only in the migrations (Prisma cannot express them).
+// Feature 005: moderators, the lesson editor (retired sentences, timeline versions) and report
+// status (specs/005-moderator-lesson-editor/data-model.md).
 
 generator client {
   provider        = "prisma-client-js"
@@ -60,6 +62,13 @@ enum AuditKind {
   level_estimate_request
   /// spec 004 contracts/setup-cli.md: `device:library` on/off (operator CLI, no admin id)
   device_library
+  // spec 005 (data-model §7)
+  moderator_on
+  moderator_off
+  lesson_info_set
+  timeline_save
+  timeline_restore
+  report_status_set
 
   @@map("audit_kind")
 }
@@ -126,6 +135,8 @@ enum JobType {
   transcribe_audio
   /// spec 004: re-estimate the CEFR level of a ready lesson
   estimate_level
+  /// spec 005: translations and vocabulary of sentences saved by the lesson editor (research R7)
+  enrich_sentences
 
   @@map("job_type")
 }
@@ -164,6 +175,15 @@ enum SegmentReportKind {
   wrong_proper_noun
 
   @@map("segment_report_kind")
+}
+
+/// spec 005 FR-036: any → any (reopen allowed); each change writes a `report_status_set` audit row.
+enum SegmentReportStatus {
+  open
+  resolved
+  dismissed
+
+  @@map("segment_report_status")
 }
 
 /// `in_progress` → `completed | skipped | revealed` (terminal). Redo = new row (clarification Q2).
@@ -216,6 +236,9 @@ model User {
   dailyLessonQuota          Int?       @map("daily_lesson_quota")
   /// spec 004: true = no daily limit (wins over the number)
   dailyLessonQuotaUnlimited Boolean    @default(false) @map("daily_lesson_quota_unlimited")
+  /// spec 005 FR-001: set only by the admin; effective only for an active learner (research R1).
+  /// CHECK (kind = 'learner' OR NOT is_moderator) and a partial index live in the migration.
+  isModerator               Boolean    @default(false) @map("is_moderator")
 
   refreshTokens      RefreshToken[]
   devices            Device[]
@@ -295,43 +318,53 @@ model DeviceAuthRequest {
 /// `audio_lessons` keeps the source columns consistent: youtube → `youtube_id` set and no audio
 /// columns; audio → no `youtube_id`, `audio_sha256` and `audio_key` set.
 model Video {
-  id              String       @id @db.Uuid
-  userId          String       @map("user_id") @db.Uuid
-  source          LessonSource @default(youtube)
+  id                     String       @id @db.Uuid
+  userId                 String       @map("user_id") @db.Uuid
+  source                 LessonSource @default(youtube)
   /// 11 chars [A-Za-z0-9_-]; NULL for audio lessons
-  youtubeId       String?      @map("youtube_id")
+  youtubeId              String?      @map("youtube_id")
   /// Lower-case hex SHA-256 of the original audio file; NULL for YouTube lessons
-  audioSha256     String?      @map("audio_sha256") @db.Char(64)
+  audioSha256            String?      @map("audio_sha256") @db.Char(64)
   /// Opaque object key of the playback file in the audio store (`audio/{uuid}.m4a`)
-  audioKey        String?      @map("audio_key")
+  audioKey               String?      @map("audio_key")
   /// Size of the stored playback file, from HeadObject
-  audioBytes      BigInt?      @map("audio_bytes")
+  audioBytes             BigInt?      @map("audio_bytes")
   /// Original file name (≤ 255 chars); shown nowhere, kept for support
-  sourceName      String?      @map("source_name")
-  title           String?
-  durationS       Float?       @map("duration_s")
-  status          VideoStatus  @default(queued)
+  sourceName             String?      @map("source_name")
+  title                  String?
+  durationS              Float?       @map("duration_s")
+  status                 VideoStatus  @default(queued)
   /// Latest job error (NFR-10)
-  lastError       String?      @map("last_error")
-  pipelineVersion String?      @map("pipeline_version")
-  createdAt       DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt       DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+  lastError              String?      @map("last_error")
+  pipelineVersion        String?      @map("pipeline_version")
+  createdAt              DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt              DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
   // spec 004 (data-model §2)
-  origin          LessonOrigin @default(learner)
+  origin                 LessonOrigin @default(learner)
   /// Set only when `origin = moved` and the row belongs to the library account (FR-009a)
-  movedFromUserId String?      @map("moved_from_user_id") @db.Uuid
+  movedFromUserId        String?      @map("moved_from_user_id") @db.Uuid
   /// Library rows only: soft remove (research R3)
-  removedAt       DateTime?    @map("removed_at") @db.Timestamptz(6)
+  removedAt              DateTime?    @map("removed_at") @db.Timestamptz(6)
   /// Library rows only
-  categoryId      String?      @map("category_id") @db.Uuid
+  categoryId             String?      @map("category_id") @db.Uuid
   /// Admin-confirmed level, library rows only (FR-033, FR-042)
-  cefrLevel       Cefr?        @map("cefr_level")
+  cefrLevel              Cefr?        @map("cefr_level")
   /// Library rows only; ≤ 10, normalised lower case (research R13)
-  tags            String[]     @default([])
+  tags                   String[]     @default([])
   /// Latest valid level estimate `{level, confidence, reasons, hardWords, metrics, promptVersion, model, createdAt}`
-  levelEstimate   Json?        @map("level_estimate")
+  levelEstimate          Json?        @map("level_estimate")
   /// Original learner upload (`uploads/{user_id}/{uuid}`) while queued/processing
-  uploadKey       String?      @map("upload_key")
+  uploadKey              String?      @map("upload_key")
+  // spec 005 (data-model §2)
+  /// +1 on every timeline save or restore; 0 = never edited (conflict check, research R6)
+  timelineVersion        Int          @default(0) @map("timeline_version")
+  timelineSavedAt        DateTime?    @map("timeline_saved_at") @db.Timestamptz(6)
+  /// No foreign key (like audit rows)
+  timelineSavedByAdminId String?      @map("timeline_saved_by_admin_id") @db.Uuid
+  /// Moderator; no foreign key
+  timelineSavedByUserId  String?      @map("timeline_saved_by_user_id") @db.Uuid
+  /// Last info save; conflict check of the editor's info section
+  infoUpdatedAt          DateTime?    @map("info_updated_at") @db.Timestamptz(6)
 
   user             User                @relation("VideoOwner", fields: [userId], references: [id], onDelete: Cascade)
   movedFrom        User?               @relation("VideoMovedFrom", fields: [movedFromUserId], references: [id], onDelete: SetNull)
@@ -345,6 +378,8 @@ model Video {
   suggestionCopies LibrarySuggestion[] @relation("SuggestionCopy")
   levelEstimates   LevelEstimate[]
   completions      LessonCompletion[]
+  segmentReports   SegmentReport[]
+  timelineVersions TimelineVersion[]
 
   @@unique([userId, youtubeId])
   @@unique([userId, audioSha256])
@@ -393,23 +428,34 @@ model VideoWords {
 }
 
 model Segment {
-  id                   String   @id @db.Uuid
-  videoId              String   @map("video_id") @db.Uuid
+  id                   String    @id @db.Uuid
+  videoId              String    @map("video_id") @db.Uuid
   /// 0-based
   idx                  Int
   start                Float
   end                  Float
   text                 String
   /// Learner correction (FR-030); grading uses coalesce(edited_text, text)
-  editedText           String?  @map("edited_text")
-  translationVi        String?  @map("translation_vi")
+  editedText           String?   @map("edited_text")
+  translationVi        String?   @map("translation_vi")
   /// Indexes into words.data (inclusive)
-  wordFrom             Int      @map("word_from")
-  wordTo               Int      @map("word_to")
+  wordFrom             Int       @map("word_from")
+  wordTo               Int       @map("word_to")
   /// Words per second (F-32)
-  speechRate           Float    @map("speech_rate")
-  lowConfidenceWordIdx Int[]    @default([]) @map("low_confidence_word_idx")
-  properNouns          String[] @default([]) @map("proper_nouns")
+  speechRate           Float     @map("speech_rate")
+  lowConfidenceWordIdx Int[]     @default([]) @map("low_confidence_word_idx")
+  properNouns          String[]  @default([]) @map("proper_nouns")
+  // spec 005 (data-model §3, research R3, R4)
+  /// Set when the editor replaces or deletes the sentence. Retired rows are never shown in
+  /// lessons and never practised; history reads keep them (active = `retired_at IS NULL`).
+  retiredAt            DateTime? @map("retired_at") @db.Timestamptz(6)
+  /// The `videos.timeline_version` that created the row
+  timelineVersion      Int       @default(0) @map("timeline_version")
+  /// `[{w, start, end, score}]` of a sentence saved by the editor; NULL = never edited (words are
+  /// `words.data[word_from..word_to]`). Never sent to learner endpoints.
+  words                Json?
+  /// true = translation and vocabulary must be made by an `enrich_sentences` job (research R7)
+  enrichPending        Boolean   @default(false) @map("enrich_pending")
 
   video           Video            @relation(fields: [videoId], references: [id], onDelete: Cascade)
   vocabItems      VocabItem[]
@@ -417,7 +463,11 @@ model Segment {
   attempts        SegmentAttempt[]
   notebookEntries NotebookEntry[]
 
-  @@unique([videoId, idx])
+  // spec 005: the unique (video_id, idx) is the partial unique index
+  // segments_video_id_idx_active_key ... WHERE retired_at IS NULL, plus the partial index
+  // segments_enrich_pending_idx; both live in the migration moderator_lesson_editor. The plain
+  // index keeps lookups of all rows of a lesson (retired too: cascade delete, history) fast.
+  @@index([videoId])
   @@map("segments")
 }
 
@@ -444,18 +494,39 @@ model VocabItem {
 
 /// Learner reports of a wrong expected answer or a wrong proper-noun hint (FR-029, H-09).
 model SegmentReport {
-  id        String            @id @db.Uuid
-  userId    String            @map("user_id") @db.Uuid
-  segmentId String            @map("segment_id") @db.Uuid
-  kind      SegmentReportKind
+  id                     String              @id @db.Uuid
+  userId                 String              @map("user_id") @db.Uuid
+  segmentId              String              @map("segment_id") @db.Uuid
+  kind                   SegmentReportKind
   /// ≤ 500 chars
-  note      String?
-  createdAt DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  note                   String?
+  createdAt              DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  // spec 005 (data-model §5, research R9)
+  status                 SegmentReportStatus @default(open)
+  /// Copied from the segment at insert (listing by lesson)
+  videoId                String              @map("video_id") @db.Uuid
+  /// `coalesce(edited_text, text)` of the sentence at report time
+  snapshotText           String              @map("snapshot_text")
+  snapshotStart          Float               @map("snapshot_start") @db.Real
+  snapshotEnd            Float               @map("snapshot_end") @db.Real
+  /// The lesson was a library lesson at report time (security review M1); only these rows are
+  /// listed for moderators and the admin. No default: every insert sets it.
+  onLibrary              Boolean             @map("on_library")
+  statusChangedAt        DateTime?           @map("status_changed_at") @db.Timestamptz(6)
+  /// No foreign key
+  statusChangedByAdminId String?             @map("status_changed_by_admin_id") @db.Uuid
+  /// Moderator; no foreign key
+  statusChangedByUserId  String?             @map("status_changed_by_user_id") @db.Uuid
+  /// ≤ 500 chars
+  statusNote             String?             @map("status_note")
 
   user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
   segment Segment @relation(fields: [segmentId], references: [id], onDelete: Cascade)
+  video   Video   @relation(fields: [videoId], references: [id], onDelete: Cascade)
 
   @@index([userId, segmentId])
+  /// `created_at DESC` in the migration
+  @@index([videoId, status, createdAt(sort: Desc)])
   @@map("segment_reports")
 }
 
@@ -483,6 +554,9 @@ model LessonProgress {
   /// Start of the current pass (last "restart lesson", FR-032a); null = never restarted. The
   /// lesson outline, scores, open attempt and completion use only attempts started at or after it.
   passStartedAt     DateTime? @map("pass_started_at") @db.Timestamptz(6)
+  /// spec 005 data-model §3a: the lesson's `timeline_version` that `current_segment_idx` belongs
+  /// to; written by `PUT /progress` and the lazy remap (research R8), never by a timeline save
+  timelineVersion   Int       @default(0) @map("timeline_version")
   updatedAt         DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -647,7 +721,10 @@ model AuditEvent {
   targetEmailMasked String?   @map("target_email_masked")
   ip                String?   @db.Inet
   /// spec 004 data-model §6: ids, masked emails and changed values only; never lesson text
+  /// (spec 005 R11: library lesson titles allowed in `lesson_info_set`, never sentence text)
   detail            Json?
+  /// spec 005: the moderator who acted (no foreign key); `admin_id` stays for the admin
+  actorUserId       String?   @map("actor_user_id") @db.Uuid
 
   @@index([at])
   @@map("audit_events")
@@ -826,4 +903,29 @@ model Report {
   @@index([userId, createdAt(sort: Desc)])
   @@index([aiStatus, aiNextAttemptAt])
   @@map("reports")
+}
+
+/// A saved timeline of a library lesson (spec 005 data-model §6, research R11). Version 0 = the
+/// original timeline, stored at the first save. Lesson content, not learner data (no user id).
+model TimelineVersion {
+  id              String   @id @db.Uuid
+  videoId         String   @map("video_id") @db.Uuid
+  version         Int
+  savedAt         DateTime @default(now()) @map("saved_at") @db.Timestamptz(6)
+  /// Exactly one of the two is set, except version 0 (both NULL); no foreign keys
+  savedByAdminId  String?  @map("saved_by_admin_id") @db.Uuid
+  savedByUserId   String?  @map("saved_by_user_id") @db.Uuid
+  /// Set by a restore
+  restoredFrom    Int?     @map("restored_from")
+  /// `{unchanged, changed, added, retired, splits, merges, deletes, wordEdits}` counts
+  summary         Json
+  sentencesBefore Int      @map("sentences_before")
+  sentencesAfter  Int      @map("sentences_after")
+  /// `[{start, end, words: [{w, start, end, score}]}]` after the save
+  snapshot        Json
+
+  video Video @relation(fields: [videoId], references: [id], onDelete: Cascade)
+
+  @@unique([videoId, version])
+  @@map("timeline_versions")
 }

@@ -188,7 +188,8 @@
             "enum": [
               "transcribe",
               "transcribe_audio",
-              "estimate_level"
+              "estimate_level",
+              "enrich_sentences"
             ]
           }
         }
@@ -211,7 +212,8 @@
           "enum": [
             "transcribe",
             "transcribe_audio",
-            "estimate_level"
+            "estimate_level",
+            "enrich_sentences"
           ]
         },
         "attempt": {
@@ -795,6 +797,147 @@
         "maxWords": {
           "type": "integer",
           "minimum": 500
+        }
+      }
+    },
+    "EnrichSentencesPayload": {
+      "description": "Payload of an `enrich_sentences` job (spec 005 research R7): the active sentences with enrich_pending, built at claim time; at most 500. No account data, no word timings, no audio.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sentences"
+      ],
+      "properties": {
+        "sentences": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 500,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "segmentId",
+              "text"
+            ],
+            "properties": {
+              "segmentId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1000
+              }
+            }
+          }
+        }
+      }
+    },
+    "EnrichVocabItem": {
+      "description": "A vocabulary item of one sentence of an `enrich_sentences` result; like VocabItem without segmentIdx. wordFrom/wordTo index the words of the sentence text sent in the claim; the api re-checks them (recheckVocabItems) and drops items that fail.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "text",
+        "lemma",
+        "wordFrom",
+        "wordTo",
+        "pos",
+        "meaningEn",
+        "meaningVi"
+      ],
+      "properties": {
+        "type": {
+          "enum": [
+            "word",
+            "collocation",
+            "phrasal_verb",
+            "idiom"
+          ]
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "lemma": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "wordFrom": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "wordTo": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "pos": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "meaningEn": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "meaningVi": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "cefr": {
+          "enum": [
+            "A1",
+            "A2",
+            "B1",
+            "B2",
+            "C1",
+            "C2",
+            null
+          ]
+        }
+      }
+    },
+    "EnrichSentencesResult": {
+      "description": "POST /ingest/jobs/{id}/result body of an `enrich_sentences` job (spec 005 research R7). Body ≤ 2 MB. Written only to rows that are still active with the same text; unknown or retired segmentId is ignored. Idempotent.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sentences"
+      ],
+      "properties": {
+        "sentences": {
+          "type": "array",
+          "maxItems": 500,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "segmentId",
+              "translationVi",
+              "vocab"
+            ],
+            "properties": {
+              "segmentId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "translationVi": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 2000
+              },
+              "vocab": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/EnrichVocabItem"
+                }
+              }
+            }
+          }
         }
       }
     }

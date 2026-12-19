@@ -42,7 +42,7 @@ In `/admin/users`, open an active learner → "Đặt làm moderator". Check: th
 
 1. As two learners, use "Báo đáp án sai" on the same library sentence.
 2. As the moderator, open "Báo lỗi bài học". Check: one row "2 báo cáo", reporter shown by
-   name (or `xx***@domain` when they have no name); "Mở trong trình sửa" selects that sentence; "Đánh dấu đã xử lý" moves it out
+   name (or `x***@domain` when they have no name); "Mở trong trình sửa" selects that sentence; "Đánh dấu đã xử lý" moves it out
    of "Đang mở". As admin, the same row shows full emails.
 
 ## 6. Remove the role

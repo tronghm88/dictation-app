@@ -8,6 +8,8 @@ export interface AuditRecord {
   kind: AuditKind;
   outcome: string;
   adminId?: string;
+  /** spec 005: the moderator (learner account) who acted; `adminId` stays for the admin. */
+  actorUserId?: string;
   targetUserId?: string;
   /** Plain email of the target learner; only its masked form is stored. */
   targetEmail?: string;
@@ -24,20 +26,67 @@ export type AuditDetail = { readonly [key: string]: Prisma.InputJsonValue | null
 
 const ids = (list: readonly string[]): string[] => [...list];
 
+/** Counts of one timeline save (spec 005 data-model §6); the same shape as `timeline_versions.summary`. */
+export interface TimelineSummaryCounts {
+  unchanged: number;
+  changed: number;
+  added: number;
+  retired: number;
+  splits: number;
+  merges: number;
+  deletes: number;
+  wordEdits: number;
+}
+
+const SUMMARY_KEYS = [
+  'unchanged',
+  'changed',
+  'added',
+  'retired',
+  'splits',
+  'merges',
+  'deletes',
+  'wordEdits',
+] as const;
+
+/** Copies the known count fields only, so no sentence text can reach the audit row. */
+const summaryCounts = (s: TimelineSummaryCounts): Record<(typeof SUMMARY_KEYS)[number], number> =>
+  Object.fromEntries(SUMMARY_KEYS.map((k) => [k, Number(s[k])])) as Record<
+    (typeof SUMMARY_KEYS)[number],
+    number
+  >;
+
+/** Changed lesson information as `[old, new]` pairs (spec 005 R11); absent = unchanged. */
+export interface LessonInfoChanges {
+  title?: readonly [string | null, string | null];
+  cefrLevel?: readonly [string | null, string | null];
+  categoryId?: readonly [string | null, string | null];
+  tags?: readonly [readonly string[], readonly string[]];
+}
+
+export type ReportStatusValue = 'open' | 'resolved' | 'dismissed';
+
 /**
- * Detail builders for the spec 004 audit kinds. They take ids and changed values only, so lesson
- * titles, sentences and full emails cannot end up in the audit log (spec 003 R7 rules).
- * A category name is library organisation data, not lesson text or account data.
+ * Detail builders for the audit kinds. They take ids and changed values only, so sentences and
+ * full emails cannot end up in the audit log (spec 003 R7 rules). Library lesson details (a
+ * category name; the old and new title and tags in `lesson_info_set`, spec 005 data-model §7) are
+ * library organisation data, not learner data.
  */
 export const auditDetail = {
   /** `library_access_on` / `library_access_off` */
   libraryAccess: (enabled: boolean): AuditDetail => ({ enabled }),
   /** `quota_set`: old and new value */
-  quotaSet: (before: QuotaSetting, after: QuotaSetting): AuditDetail => ({ before: { ...before }, after: { ...after } }),
+  quotaSet: (before: QuotaSetting, after: QuotaSetting): AuditDetail => ({
+    before: { ...before },
+    after: { ...after },
+  }),
   /** `library_add_link` */
   libraryAddLink: (videoId: string, youtubeId: string): AuditDetail => ({ videoId, youtubeId }),
   /** `library_move`: the learner's lesson ids (ownership changes, ids stay) */
-  libraryMove: (fromUserId: string, videoIds: readonly string[]): AuditDetail => ({ fromUserId, videoIds: ids(videoIds) }),
+  libraryMove: (fromUserId: string, videoIds: readonly string[]): AuditDetail => ({
+    fromUserId,
+    videoIds: ids(videoIds),
+  }),
   /** `library_remove`: `mode` is `delete` here; `return` is logged as `library_return` */
   libraryRemove: (videoId: string, mode: 'return' | 'delete'): AuditDetail => ({ videoId, mode }),
   /** `library_return` */
@@ -62,7 +111,11 @@ export const auditDetail = {
     name,
   }),
   /** `category_rename` */
-  categoryRename: (categoryId: string, before: string, after: string): AuditDetail => ({ categoryId, before, after }),
+  categoryRename: (categoryId: string, before: string, after: string): AuditDetail => ({
+    categoryId,
+    before,
+    after,
+  }),
   /** `category_reorder`: the new order */
   categoryReorder: (categoryIds: readonly string[]): AuditDetail => ({ categoryIds: ids(categoryIds) }),
   /** `category_remove` */
@@ -80,6 +133,57 @@ export const auditDetail = {
   levelEstimateRequest: (videoId: string, jobId: string): AuditDetail => ({ videoId, jobId }),
   /** `device_library`: set by the operator CLI `device:library` (no admin id) */
   deviceLibrary: (deviceId: string, enabled: boolean): AuditDetail => ({ actor: 'cli', deviceId, enabled }),
+
+  // spec 005 (data-model §7, research R11). Library lesson titles are lesson metadata and may be
+  // logged in `lesson_info_set`; sentence text never is.
+  /** `moderator_on`: the target is in `target_user_id` / `target_email_masked` */
+  moderatorOn: (): AuditDetail => ({}),
+  /** `moderator_off` */
+  moderatorOff: (): AuditDetail => ({}),
+  /** `lesson_info_set`: `[old, new]` of the changed fields only */
+  lessonInfoSet: (videoId: string, changes: LessonInfoChanges): AuditDetail => ({
+    videoId,
+    changes: {
+      ...(changes.title !== undefined ? { title: [changes.title[0], changes.title[1]] } : {}),
+      ...(changes.cefrLevel !== undefined ? { cefrLevel: [changes.cefrLevel[0], changes.cefrLevel[1]] } : {}),
+      ...(changes.categoryId !== undefined
+        ? { categoryId: [changes.categoryId[0], changes.categoryId[1]] }
+        : {}),
+      ...(changes.tags !== undefined ? { tags: [ids(changes.tags[0]), ids(changes.tags[1])] } : {}),
+    },
+  }),
+  /** `timeline_save`: versions and summary counts only */
+  timelineSave: (
+    videoId: string,
+    fromVersion: number,
+    toVersion: number,
+    summary: TimelineSummaryCounts,
+  ): AuditDetail => ({
+    videoId,
+    fromVersion,
+    toVersion,
+    summary: summaryCounts(summary),
+  }),
+  /** `timeline_restore`: like `timeline_save`, plus the version that was restored */
+  timelineRestore: (
+    videoId: string,
+    fromVersion: number,
+    toVersion: number,
+    summary: TimelineSummaryCounts,
+    restoredFrom: number,
+  ): AuditDetail => ({ videoId, fromVersion, toVersion, summary: summaryCounts(summary), restoredFrom }),
+  /** `report_status_set` */
+  reportStatusSet: (
+    reportId: string,
+    videoId: string,
+    from: ReportStatusValue,
+    to: ReportStatusValue,
+  ): AuditDetail => ({
+    reportId,
+    videoId,
+    from,
+    to,
+  }),
 };
 
 /**
@@ -91,13 +195,17 @@ export class AuditService {
   constructor(private readonly prisma: PrismaService) {}
 
   /** `db`: the caller's transaction, when the row must be saved together with the change. */
-  async record(r: AuditRecord, db: Pick<Prisma.TransactionClient, 'auditEvent'> = this.prisma): Promise<void> {
+  async record(
+    r: AuditRecord,
+    db: Pick<Prisma.TransactionClient, 'auditEvent'> = this.prisma,
+  ): Promise<void> {
     await db.auditEvent.create({
       data: {
         id: uuidv7(),
         kind: r.kind,
         outcome: r.outcome,
         adminId: r.adminId ?? null,
+        actorUserId: r.actorUserId ?? null,
         targetUserId: r.targetUserId ?? null,
         targetEmailMasked: r.targetEmail ? maskEmail(r.targetEmail) : null,
         ip: normalizeIp(r.ip),

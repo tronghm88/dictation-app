@@ -102,6 +102,8 @@ export interface PlayerController {
   /** Plays a range of the sentence (clamped) with the same stop loop; returns the played range. */
   playRange(sentence: TimeSpan, range: TimeRange, rate?: number): TimeRange;
   stop(): void;
+  /** Where the media is now, in seconds (the lesson editor's playhead and "set to play position"). */
+  currentTime(): number;
   readonly playing: boolean;
   subscribe(listener: (playing: boolean) => void): () => void;
   dispose(): void;
@@ -183,6 +185,9 @@ export function createPlayerController(
       cancelLoop();
       if (wasLooping || playing) player.pauseVideo();
       setPlaying(false);
+    },
+    currentTime() {
+      return player.getCurrentTime();
     },
     get playing() {
       return playing;

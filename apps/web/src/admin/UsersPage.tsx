@@ -9,6 +9,7 @@ import type {
   AdminUser,
   AdminUserLessons,
   AdminUserPage,
+  SetModeratorRequest,
   UserStatus,
 } from './adminClient';
 import { libraryQueryKey } from './LibraryPage';
@@ -63,6 +64,16 @@ export const accessConfirmText = (u: AdminUser, enable: boolean) =>
     ? `Cho ${u.email} xem thư viện? Các bài thư viện sẽ hiện trong danh sách của người này.`
     : `Tắt quyền xem thư viện của ${u.email}? Các bài thư viện sẽ biến mất khỏi danh sách; tiến độ vẫn được giữ.`;
 
+/** The moderator role can be given to active learners only; it can always be removed (spec 005 FR-001). */
+const canGiveModerator = (u: AdminUser) => u.status === 'active' && !u.isModerator;
+
+/** Confirmation before giving the moderator role (spec 005 contracts/ui-text.md). */
+export const moderatorConfirmText = (u: AdminUser) =>
+  `Cho ${u.email} quyền sửa bài trong thư viện và xem báo cáo?`;
+
+const MODERATOR_ON = 'Đặt làm moderator';
+const MODERATOR_OFF = 'Bỏ quyền moderator';
+
 const dateFmt = new Intl.DateTimeFormat('vi-VN', { dateStyle: 'short', timeStyle: 'short' });
 const formatDate = (iso: string | null) => (iso ? dateFmt.format(new Date(iso)) : 'Chưa từng');
 
@@ -84,9 +95,10 @@ export function UsersPage() {
   const queryClient = useQueryClient();
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState<UserStatus | ''>('');
+  const [onlyModerators, setOnlyModerators] = useState(false);
   const q = useDebounced(search.trim(), 300);
   // The page goes back to 1 whenever the filter changes.
-  const filterKey = `${q}|${status}`;
+  const filterKey = `${q}|${status}|${onlyModerators}`;
   const [paging, setPaging] = useState({ key: filterKey, page: 1 });
   const page = paging.key === filterKey ? paging.page : 1;
   const setPage = (p: number) => setPaging({ key: filterKey, page: p });
@@ -96,11 +108,17 @@ export function UsersPage() {
   const [quotaFor, setQuotaFor] = useState<AdminUser | null>(null);
   const [accessFor, setAccessFor] = useState<AdminUser | null>(null);
   const [moveFor, setMoveFor] = useState<AdminUser | null>(null);
+  const [moderatorFor, setModeratorFor] = useState<AdminUser | null>(null);
 
   const users = useQuery({
-    queryKey: ['admin', 'users', q, status, page],
+    queryKey: ['admin', 'users', q, status, onlyModerators, page],
     queryFn: () =>
-      client.get<AdminUserPage>('/users', { q: q || undefined, status: status || undefined, page }),
+      client.get<AdminUserPage>('/users', {
+        q: q || undefined,
+        status: status || undefined,
+        moderator: onlyModerators ? 'true' : undefined,
+        page,
+      }),
     placeholderData: keepPreviousData,
   });
 
@@ -133,6 +151,23 @@ export function UsersPage() {
     onError: () => setMessage({ kind: 'error', text: 'Không đổi được quyền xem thư viện. Hãy thử lại.' }),
     onSettled: () => {
       setAccessFor(null);
+      void reload();
+    },
+  });
+
+  const moderator = useMutation({
+    mutationFn: ({ user, enabled }: { user: AdminUser; enabled: boolean }) =>
+      client.put<AdminUser>(`/users/${encodeURIComponent(user.id)}/moderator`, {
+        enabled,
+      } satisfies SetModeratorRequest),
+    onSuccess: () => setMessage(null),
+    onError: (err) =>
+      setMessage({
+        kind: 'error',
+        text: problemCode(err) === 'not_active' ? CHANGED : 'Không thực hiện được. Hãy thử lại.',
+      }),
+    onSettled: () => {
+      setModeratorFor(null);
       void reload();
     },
   });
@@ -187,6 +222,14 @@ export function UsersPage() {
             <option value="disabled">{STATUS_LABEL.disabled}</option>
           </select>
         </div>
+        <label className={styles.toolbarCheck}>
+          <input
+            type="checkbox"
+            checked={onlyModerators}
+            onChange={(e) => setOnlyModerators(e.target.checked)}
+          />{' '}
+          Chỉ moderator
+        </label>
       </div>
 
       {users.isError && !data && (
@@ -210,6 +253,7 @@ export function UsersPage() {
               <th scope="col">Ngày đăng ký</th>
               <th scope="col">Đăng nhập gần nhất</th>
               <th scope="col">Thư viện</th>
+              <th scope="col">Moderator</th>
               <th scope="col">Bài mới mỗi ngày</th>
               <th scope="col">Thao tác</th>
             </tr>
@@ -225,6 +269,7 @@ export function UsersPage() {
                 <td>{formatDate(u.createdAt)}</td>
                 <td>{formatDate(u.lastSignInAt)}</td>
                 <td>{u.libraryAccess ? 'Có' : 'Không'}</td>
+                <td>{u.isModerator ? <span className={styles.badge}>Moderator</span> : '—'}</td>
                 <td>{quotaLabel(u.dailyLessonQuota)}</td>
                 <td>
                   <div className={styles.actions}>
@@ -268,6 +313,31 @@ export function UsersPage() {
                         }}
                       >
                         {u.libraryAccess ? 'Tắt thư viện' : 'Bật thư viện'}
+                      </button>
+                    )}
+                    {canGiveModerator(u) && (
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        aria-label={`${MODERATOR_ON} ${u.email}`}
+                        disabled={moderator.isPending}
+                        onClick={() => {
+                          setMessage(null);
+                          setModeratorFor(u);
+                        }}
+                      >
+                        {MODERATOR_ON}
+                      </button>
+                    )}
+                    {u.isModerator && (
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        aria-label={`${MODERATOR_OFF} ${u.email}`}
+                        disabled={moderator.isPending}
+                        onClick={() => moderator.mutate({ user: u, enabled: false })}
+                      >
+                        {MODERATOR_OFF}
                       </button>
                     )}
                     <button
@@ -344,6 +414,25 @@ export function UsersPage() {
               {accessFor.libraryAccess ? 'Tắt thư viện' : 'Bật thư viện'}
             </button>
             <button type="button" className="btn btn-secondary" onClick={() => setAccessFor(null)}>
+              Hủy
+            </button>
+          </div>
+        </div>
+      )}
+
+      {moderatorFor && (
+        <div role="dialog" aria-modal="true" aria-labelledby="moderator-title" className={styles.dialog}>
+          <p id="moderator-title">{moderatorConfirmText(moderatorFor)}</p>
+          <div className={styles.actions}>
+            <button
+              type="button"
+              className="btn"
+              disabled={moderator.isPending}
+              onClick={() => moderator.mutate({ user: moderatorFor, enabled: true })}
+            >
+              {MODERATOR_ON}
+            </button>
+            <button type="button" className="btn btn-secondary" onClick={() => setModeratorFor(null)}>
               Hủy
             </button>
           </div>

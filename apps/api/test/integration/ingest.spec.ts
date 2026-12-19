@@ -1,4 +1,4 @@
-import type { INestApplication } from '@nestjs/common';
+import { type INestApplication, Logger } from '@nestjs/common';
 import request from 'supertest';
 import { SERVER_DEFAULTS } from '../../src/common/config/config';
 import { sampleResult } from './sample-result';
@@ -268,6 +268,58 @@ describe('ingest API (US1)', () => {
       shorter.segments = [shorter.segments[0]!];
       expect((await result(device.token, jobId, shorter)).status).toBe(204);
       expect(await testPrisma().segment.count({ where: { videoId } })).toBe(1);
+    });
+
+    it('a re-run never touches the sentences, vocabulary or words of a lesson changed by the editor (spec 005 R3)', async () => {
+      const { device, videoId } = await setup();
+      const jobId = await claim(device.token);
+      await result(device.token, jobId);
+      // the lesson editor saved a timeline: sentence 1 was replaced by a new row
+      const prisma = testPrisma();
+      const old = await prisma.segment.findFirstOrThrow({ where: { videoId, idx: 1 } });
+      await prisma.segment.update({ where: { id: old.id }, data: { retiredAt: new Date() } });
+      await prisma.segment.create({
+        data: {
+          ...old,
+          id: '01a28cd4-0000-7000-8000-000000000001',
+          text: 'Good morning everyone',
+          lowConfidenceWordIdx: [],
+          properNouns: [],
+          retiredAt: null,
+          timelineVersion: 1,
+          words: [{ w: 'Good', start: 1.2, end: 1.5, score: 0.9 }],
+        },
+      });
+      await prisma.video.update({ where: { id: videoId }, data: { timelineVersion: 1 } });
+      const segmentsBefore = await prisma.segment.findMany({ where: { videoId }, orderBy: [{ idx: 'asc' }, { id: 'asc' }] });
+      const vocabBefore = await prisma.vocabItem.findMany({ orderBy: { id: 'asc' } });
+      const wordsBefore = (await prisma.videoWords.findUniqueOrThrow({ where: { videoId } })).data;
+      const warn = jest.spyOn(Logger.prototype, 'warn');
+
+      // the job runs again with another result
+      await prisma.job.update({ where: { id: jobId }, data: { status: 'queued', lockedAt: null } });
+      await claim(device.token);
+      const changed = sampleResult({ title: 'A new title' });
+      changed.segments = [changed.segments[0]!];
+      changed.segments[0]!.text = 'Hello there';
+      changed.words[1]!.w = 'there';
+      changed.vocabItems = [];
+      expect((await result(device.token, jobId, changed)).status).toBe(204);
+
+      expect(await prisma.segment.findMany({ where: { videoId }, orderBy: [{ idx: 'asc' }, { id: 'asc' }] })).toEqual(
+        segmentsBefore,
+      );
+      expect(await prisma.vocabItem.findMany({ orderBy: { id: 'asc' } })).toEqual(vocabBefore);
+      // the raw words stay too: unedited sentences find theirs by word_from/word_to; the title is updated
+      const words = await prisma.videoWords.findUniqueOrThrow({ where: { videoId } });
+      expect(words.data).toEqual(wordsBefore);
+      expect((words.data as Array<{ w: string }>).map((w) => w.w)).toEqual(['Hello', 'world', 'Good', 'morning']);
+      expect((await prisma.video.findUniqueOrThrow({ where: { id: videoId } })).title).toBe('A new title');
+      // a warning names the lesson id only (no transcript text)
+      const messages = warn.mock.calls.map((c) => String(c[0]));
+      expect(messages.some((m) => m.includes(videoId) && /timeline/i.test(m))).toBe(true);
+      expect(messages.join(' ')).not.toContain('Hello there');
+      warn.mockRestore();
     });
 
     it('409 for a job held by another device of the same learner', async () => {

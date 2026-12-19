@@ -29,6 +29,9 @@ export type {
   AudioUploadUrlRequest,
   AudioUploadUrlResponse,
   AudioLessonIn,
+  EnrichSentencesPayload,
+  EnrichVocabItem,
+  EnrichSentencesResult,
 } from './generated/ingest';
 
 /** Current major version of the ingest contract (header `X-Ingest-Contract`). */

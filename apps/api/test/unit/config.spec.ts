@@ -141,6 +141,68 @@ describe('loadConfig', () => {
     });
   });
 
+  describe('lesson editor (spec 005 data-model §9, research R12)', () => {
+    it('applies the defaults', () => {
+      expect(loadConfig(base).editor).toEqual({
+        longSentenceS: 15,
+        longSentenceWords: 25,
+        silenceS: 2,
+        gapS: 3,
+        nudgeS: 0.1,
+        minWordS: 0.05,
+        lowConfidenceScore: 0.3,
+      });
+    });
+
+    it('reads every variable from the environment, decimals allowed for seconds and the score', () => {
+      const c = loadConfig({
+        ...base,
+        EDITOR_LONG_SENTENCE_S: '12.5',
+        EDITOR_LONG_SENTENCE_WORDS: '30',
+        EDITOR_SILENCE_S: '1.5',
+        EDITOR_GAP_S: '4',
+        EDITOR_NUDGE_S: '0.05',
+        EDITOR_MIN_WORD_S: '0.02',
+        EDITOR_LOW_CONFIDENCE_SCORE: '0.5',
+      });
+      expect(c.editor).toEqual({
+        longSentenceS: 12.5,
+        longSentenceWords: 30,
+        silenceS: 1.5,
+        gapS: 4,
+        nudgeS: 0.05,
+        minWordS: 0.02,
+        lowConfidenceScore: 0.5,
+      });
+      expect(loadConfig({ ...base, EDITOR_LOW_CONFIDENCE_SCORE: '0' }).editor.lowConfidenceScore).toBe(0);
+    });
+
+    it.each([
+      ['EDITOR_LONG_SENTENCE_S', '0'],
+      ['EDITOR_LONG_SENTENCE_S', 'abc'],
+      ['EDITOR_LONG_SENTENCE_WORDS', '0'],
+      ['EDITOR_LONG_SENTENCE_WORDS', '2.5'],
+      ['EDITOR_SILENCE_S', '-1'],
+      ['EDITOR_GAP_S', '0'],
+      ['EDITOR_NUDGE_S', 'fast'],
+      ['EDITOR_NUDGE_S', '0'],
+      ['EDITOR_MIN_WORD_S', '-0.05'],
+      ['EDITOR_LOW_CONFIDENCE_SCORE', '1.5'],
+      ['EDITOR_LOW_CONFIDENCE_SCORE', '-0.1'],
+      ['EDITOR_LOW_CONFIDENCE_SCORE', 'Infinity'],
+    ])('stops start-up for %s=%s, naming the variable and not the value', (name, value) => {
+      let error: unknown;
+      try {
+        loadConfig({ ...base, [name]: value });
+      } catch (e) {
+        error = e;
+      }
+      expect(error).toBeInstanceOf(ConfigError);
+      expect((error as ConfigError).invalid.join(' ')).toContain(name);
+      expect((error as Error).message).not.toContain(`=${value}`);
+    });
+  });
+
   it('has the sign-up, shared-worker and admin settings, with both switches off (spec 003 R1)', () => {
     const c = loadConfig(base);
     expect(c.signup).toEqual({ enabled: false, rateLimit: { max: 5, windowS: 900 }, dataNoteVersion: '2026-12-2' });

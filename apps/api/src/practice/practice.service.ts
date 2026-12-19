@@ -5,6 +5,7 @@ import { uuidv7 } from 'uuidv7';
 import type { AppConfig } from '../common/config/config';
 import { APP_CONFIG } from '../common/config/config.module';
 import { effectiveLearnerConfig } from '../common/config/learner-config';
+import { activeSegmentSql, activeSegmentWhere } from '../common/db/active-segments';
 import { loadViewer, readableVideoWhere } from '../common/db/lesson-access';
 import { PrismaService } from '../common/db/prisma.service';
 import { requireUserId, userScoped } from '../common/db/user-scoped';
@@ -31,6 +32,8 @@ export interface FinishInput {
   /** Typed text of the first check: used once for accuracy and word errors; never stored as a whole. */
   firstSubmitText?: string | null;
   finalProgress?: ProgressUpdate;
+  /** The lesson version the client loaded (spec 005 FR-032); absent from old clients. */
+  timelineVersion?: number;
 }
 
 export interface AttemptResultDto {
@@ -79,12 +82,15 @@ export class PracticeService {
   ) {}
 
   /** A lesson the learner may read (spec 004 research R2), or null. */
-  private async readableVideo(userId: string, videoId: string): Promise<{ id: string; status: VideoStatus } | null> {
+  private async readableVideo(
+    userId: string,
+    videoId: string,
+  ): Promise<{ id: string; status: VideoStatus; timelineVersion: number } | null> {
     if (!UUID.test(videoId)) return null;
     const viewer = await loadViewer(this.prisma, userId);
     return this.prisma.video.findFirst({
       where: { AND: [{ id: videoId }, readableVideoWhere(viewer, this.config)] },
-      select: { id: true, status: true },
+      select: { id: true, status: true, timelineVersion: true },
     });
   }
 
@@ -98,13 +104,13 @@ export class PracticeService {
   }
 
   /** A ready lesson the learner may read (own or readable library lesson), or 404 / 409. */
-  private async readyVideo(userId: string, videoId: string): Promise<{ id: string }> {
+  private async readyVideo(userId: string, videoId: string): Promise<{ id: string; timelineVersion: number }> {
     const video = await this.readableVideo(userId, videoId);
     if (!video) throw notFound('video');
     if (video.status !== 'ready') {
       throw new ProblemException(409, { code: 'video_not_ready', detail: 'This video is not ready for practice yet' });
     }
-    return { id: video.id };
+    return { id: video.id, timelineVersion: video.timelineVersion };
   }
 
   async startSession(userId: string, videoId: string): Promise<{ id: string }> {
@@ -130,11 +136,15 @@ export class PracticeService {
    * row is locked so parallel calls create at most one in-progress attempt per pass.
    * Only an attempt of the current pass is resumed: one left in progress before the last
    * "restart lesson" stays as it is and a new attempt is created (FR-032a).
+   * A sentence retired by the lesson editor, or a sent `timelineVersion` that is not the lesson's
+   * → `409 lesson_updated` with the lesson's current `timelineVersion`, so the page reloads the
+   * lesson (spec 005 FR-032, research R3).
    */
   async startAttempt(
     userId: string,
     sessionId: string,
     segmentId: string,
+    timelineVersion?: number,
   ): Promise<{ attempt: SegmentAttempt; created: boolean }> {
     const session = await userScoped(this.prisma.practiceSession, userId).findFirst({ where: { id: sessionId } });
     if (!session) throw notFound('session');
@@ -143,14 +153,17 @@ export class PracticeService {
     }
     await this.assertReadable(userId, session.videoId);
     return this.prisma.$transaction(async (tx) => {
-      const locked = await tx.$queryRaw<Array<{ id: string }>>`
-        SELECT id::text FROM segments WHERE id = ${segmentId}::uuid AND video_id = ${session.videoId}::uuid FOR UPDATE`;
+      const locked = await tx.$queryRaw<Array<{ id: string; retired: boolean }>>`
+        SELECT id::text, retired_at IS NOT NULL AS retired
+        FROM segments WHERE id = ${segmentId}::uuid AND video_id = ${session.videoId}::uuid FOR UPDATE`;
       if (locked.length === 0) {
         throw new ProblemException(422, {
           code: 'segment_not_in_lesson',
           detail: 'The sentence does not belong to the video of this session',
         });
       }
+      if (locked[0]!.retired) throw lessonUpdated(await lessonVersion(tx, session.videoId));
+      await assertCurrentVersion(tx, session.videoId, timelineVersion);
       const progress = await tx.lessonProgress.findUnique({
         where: { userId_videoId: { userId: requireUserId(userId), videoId: session.videoId } },
         select: { passStartedAt: true },
@@ -204,8 +217,11 @@ export class PracticeService {
     };
   }
 
-  /** Debounced progress save. 409 when the attempt is already finished. */
-  async saveProgress(userId: string, attemptId: string, update: ProgressUpdate): Promise<void> {
+  /**
+   * Debounced progress save. 409 when the attempt is already finished, `409 lesson_updated` when
+   * the sent `timelineVersion` is not the lesson's (spec 005 FR-032).
+   */
+  async saveProgress(userId: string, attemptId: string, update: ProgressUpdate, timelineVersion?: number): Promise<void> {
     await this.prisma.$transaction(async (tx) => {
       const attempt = await this.lockAttempt(tx, userId, attemptId);
       if (attempt.status !== 'in_progress') throw attemptFinished();
@@ -214,6 +230,7 @@ export class PracticeService {
         select: { text: true, editedText: true, videoId: true },
       });
       await this.assertReadable(userId, segment.videoId);
+      await assertCurrentVersion(tx, segment.videoId, timelineVersion);
       const count = wordCount(segment);
       assertRevealedInRange(update, count);
       const merged = mergeProgress(PracticeService.stored(attempt), update, count);
@@ -261,6 +278,8 @@ export class PracticeService {
         };
         return { result, firstCompletionOf: null };
       }
+      // a repeated finish (above) returns its stored result; a new one needs the current lesson
+      await assertCurrentVersion(tx, segment.videoId, input.timelineVersion);
 
       const user = await tx.user.findUniqueOrThrow({ where: { id: requireUserId(userId) }, select: { settings: true, timezone: true } });
       const config = effectiveLearnerConfig(user.settings, this.config.defaults);
@@ -319,8 +338,8 @@ export class PracticeService {
 
   /**
    * True when, in the current pass (attempts started at or after `pass_started_at`; all when it
-   * is null), the latest attempt of every sentence of the lesson is finished (completed, skipped
-   * or revealed) — FR-072.
+   * is null), the latest attempt of every active sentence of the lesson is finished (completed,
+   * skipped or revealed) — FR-072. Retired sentences do not count (spec 005 R3).
    */
   private async lessonCompleted(tx: Prisma.TransactionClient, userId: string, videoId: string): Promise<boolean> {
     const uid = requireUserId(userId);
@@ -334,7 +353,7 @@ export class PracticeService {
           AND (p.pass_started_at IS NULL OR a.started_at >= p.pass_started_at)
         ORDER BY a.started_at DESC, a.id DESC LIMIT 1
       ) latest ON true
-      WHERE g.video_id = ${videoId}::uuid`;
+      WHERE g.video_id = ${videoId}::uuid AND ${activeSegmentSql('g')}`;
     return rows[0]?.done === true;
   }
 
@@ -347,28 +366,64 @@ export class PracticeService {
     const video = await this.readyVideo(userId, videoId);
     const id = requireUserId(userId);
     const passStartedAt = new Date();
+    const { timelineVersion } = video; // sentence 0 of the current timeline (spec 005 R8)
     await this.prisma.lessonProgress.upsert({
       where: { userId_videoId: { userId: id, videoId: video.id } },
-      create: { userId: id, videoId: video.id, currentSegmentIdx: 0, passStartedAt },
-      update: { currentSegmentIdx: 0, passStartedAt },
+      create: { userId: id, videoId: video.id, currentSegmentIdx: 0, passStartedAt, timelineVersion },
+      update: { currentSegmentIdx: 0, passStartedAt, timelineVersion },
     });
   }
 
-  /** Saves the current sentence (F-18). Last write wins across devices (FR-032). */
-  async saveLessonProgress(userId: string, videoId: string, currentSegmentIdx: number): Promise<void> {
+  /**
+   * Saves the current sentence (F-18). Last write wins across devices (FR-032). The row stores the
+   * lesson's current `timeline_version` (the version the index belongs to, spec 005 R8); a sent
+   * `timelineVersion` that is not the current one → `409 lesson_updated`, nothing written.
+   */
+  async saveLessonProgress(
+    userId: string,
+    videoId: string,
+    currentSegmentIdx: number,
+    sentVersion?: number,
+  ): Promise<void> {
     const id = requireUserId(userId);
     const video = await this.readableVideo(id, videoId);
     if (!video) throw notFound('video');
-    const exists = await this.prisma.segment.count({ where: { videoId: video.id, idx: currentSegmentIdx } });
+    if (sentVersion !== undefined && sentVersion !== video.timelineVersion) throw lessonUpdated(video.timelineVersion);
+    const { timelineVersion } = video;
+    const exists = await this.prisma.segment.count({
+      where: { videoId: video.id, idx: currentSegmentIdx, ...activeSegmentWhere },
+    });
     if (exists === 0) {
       throw new ProblemException(422, { code: 'segment_idx_out_of_range', detail: 'The lesson has no sentence with this index' });
     }
     await this.prisma.lessonProgress.upsert({
       where: { userId_videoId: { userId: id, videoId: video.id } },
-      create: { userId: id, videoId: video.id, currentSegmentIdx },
-      update: { currentSegmentIdx },
+      create: { userId: id, videoId: video.id, currentSegmentIdx, timelineVersion },
+      update: { currentSegmentIdx, timelineVersion },
     });
   }
+}
+
+/** The lesson's current timeline version. */
+async function lessonVersion(tx: Prisma.TransactionClient, videoId: string): Promise<number> {
+  const video = await tx.video.findUniqueOrThrow({ where: { id: videoId }, select: { timelineVersion: true } });
+  return video.timelineVersion;
+}
+
+/** `409 lesson_updated` when the client sent a version that is not the lesson's (old clients send none). */
+async function assertCurrentVersion(tx: Prisma.TransactionClient, videoId: string, sent: number | undefined): Promise<void> {
+  if (sent === undefined) return;
+  const current = await lessonVersion(tx, videoId);
+  if (sent !== current) throw lessonUpdated(current);
+}
+
+/** The lesson's timeline changed (spec 005 FR-032): the client reloads the lesson. */
+function lessonUpdated(timelineVersion: number): ProblemException {
+  return new ProblemException(409, {
+    code: 'lesson_updated',
+    detail: 'The lesson was updated; reload it',
+    timelineVersion,
+  });
 }
 
 function attemptFinished(): ProblemException {
