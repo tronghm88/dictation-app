@@ -1,39 +1,31 @@
 <!--
 Sync Impact Report
 ==================
-Version change: 4.0.0 → 5.0.0
-Bump rationale: MAJOR — Principles I and III are redefined so that lesson content can be shared
-through an admin-curated master library (feature 004-master-library), learners can upload their
-own audio files (feature 002, updated), and admins can see the content of library lessons and of
-lessons learners suggest or the admin moves. Approved by the project owner on 2026-12-13
-(/speckit-plan for spec 004: "Approve v5.0.0").
+Version change: 5.0.0 → 6.0.0
+Bump rationale: MAJOR — Principles I and III are redefined to add a Moderator role (feature
+005-moderator-lesson-editor): a learner chosen by the admin may read and edit the content of
+library lessons and read wrong-answer reports on library lessons, with the reporter's email
+partly hidden. Approved by the project owner on 2026-12-19 (/speckit-plan for spec 005:
+"Approve v6.0.0").
 
 Modified principles:
-  I.  Privacy and Controlled AI Use — "owner audio" becomes "lesson audio": library audio and
-      learner-uploaded audio may be kept in the private object store, playable only by accounts
-      that may open the lesson. Lesson content (not learner data) may be shared only through the
-      admin-curated library, to learners the admin gave access. A CEFR level estimate is lesson
-      preparation and stays local.
-  III. Per-User Isolation — library content belongs to one system "library" account so
-       `user_id` scoping stays; admins may see lesson content of library lessons and of lessons a
-       learner suggested or the admin moves, never learners' practice data.
-  V.  Simplicity First — the object store holds lesson audio (owner, library, learner uploads).
-  VI. Resilient, Idempotent Pipeline — idempotency key wording: owning account (learner or
-      library) + source identity.
-  VII. Configuration over Hard-Coding — limit list updated (daily quotas, worker cap, length and
-       size limits).
+  I.  Privacy and Controlled AI Use — learning data stays visible only to its learner, except
+      wrong-answer reports on library lessons (kind, note, sentence, date, reporter), which
+      moderators (reporter's display name, or partly hidden email when there is none) and
+      administrators (full email) may read; typed answers and all other practice data never.
+  III. Per-User Isolation — new bullet: moderators are learner accounts with a role set only by
+       the admin; moderator functions are separate from administrator functions; lesson content
+       writes by moderators are limited to library lessons and audited; the cross-learner
+       listing of library wrong-answer reports is the one named exception to `user_id` scoping.
+  Depends on the learner display name (fast change 20261219-113633-learner-name).
 
-Modified constraints and workflow:
-  Playback, Audio storage — extended to library and learner audio.
-  Scope — "No content sharing between users" now reads: no sharing between learners except
-  lessons the admin puts in the library.
-  Workflow gate — the library ships switched off and is opened only to a private group chosen by
-  the admin; opening it to everyone needs legal advice.
-
+Modified constraints and workflow: none
 Added sections: none
 Removed sections: none
 
 History:
+  5.0.0 (2026-12-13) — master library (feature 004): Principles I, III, V, VI, VII and the Scope
+  constraint redefined; library ships switched off.
   4.0.0 (2026-12-12) — Principle III redefined for phase B (admin accounts, system tables, shared
   worker); phase-B features ship switched off until legal advice (feature 003).
   3.0.0 (2026-12-12) — owner audio files may be stored in one private object store and played
@@ -48,12 +40,13 @@ Templates:
   ✅ .specify/templates/plan-template.md   — gates read from this file; no change needed
   ✅ .specify/templates/spec-template.md   — no change needed
   ✅ .specify/templates/tasks-template.md  — no change needed
-  ✅ specs/004-master-library/*            — written for 5.0.0
+  ✅ specs/004-master-library/*            — written for 5.0.0; unaffected by 6.0.0
+  ✅ specs/005-moderator-lesson-editor/*   — written for 6.0.0
   ✅ specs/002-audio-file-dictation/spec.md — updated for the library and learner uploads
   ⚠ specs/002-audio-file-dictation/plan.md, tasks.md — written for 3.0.0; superseded where
                                              specs/004-master-library/research.md R14 says so;
                                              tasks to be regenerated
-  ✅ CLAUDE.md                             — points to the 004 plan
+  ✅ CLAUDE.md                             — points to the 005 plan
   ⚠ "PRD – YouTube Dictation App.md"       — does not describe the library; owner to update
   ⚠ Legal advice (PRD §10)                 — not obtained; sign-up, shared worker and library
                                              stay off or private-group only until it is
@@ -91,7 +84,13 @@ Deferred TODOs: none
   to the owning learner. Lesson content (transcript, translations, vocabulary, audio) MUST be
   visible only to the owning account, except library lessons: content the admin puts in the
   master library MAY be read by learners the admin gave library access, while the library is
-  switched on. No other sharing and no cross-user cache.
+  switched on. Wrong-answer reports on library lessons (report kind, the learner's note, the
+  sentence, the date and who reported) MAY be read by moderators and administrators
+  (Principle III). Moderators see the reporter's display name, or the email partly hidden when
+  the learner has no name; administrators MAY see the full email. Moderators MAY see the display
+  name of the moderator who last saved a lesson. A moderator MUST NOT see a full email, typed
+  answers or any other practice data of another learner. No other sharing and no cross-user
+  cache.
 - Secrets MUST NOT be committed. Configuration comes from environment variables.
 
 Rationale: personal-use scope and YouTube terms (PRD §10, R-01, R-02; NFR-04). Report input is
@@ -127,10 +126,21 @@ Rationale: prevents fabricated vocabulary and statistics (PRD §5, F-22, F-35, R
   that every content row still has an owning `user_id`.
 - Administrators MAY see account data, and the lesson content of library lessons, of lessons a
   learner suggested for the library, and the titles of a learner's lessons when moving them to
-  the library. Administrators MUST NOT see learners' practice data (answers, scores, notebook,
-  statistics, reports); counts are allowed.
+  the library. Administrators MAY read wrong-answer reports on library lessons. Administrators
+  MUST NOT see learners' practice data (answers, scores, notebook, statistics, AI evaluation
+  reports); counts are allowed.
 - Learner and administrator accounts MUST be separate. A learner credential MUST NOT reach an
   administrator function, and an administrator credential MUST NOT reach a learner function.
+- Moderators are learner accounts that the admin gave the moderator role; only the admin sets
+  or removes it, and the role is checked on every request. Moderator functions MUST be separate
+  from administrator functions (own routes and guard). A moderator MAY read and change the
+  content of library lessons (title, level, category, tags, sentences and their words) and MAY
+  read and resolve wrong-answer reports on library lessons. A moderator MUST NOT read or change
+  learners' own lessons or any practice data. Every moderator change MUST be in the audit log,
+  and the previous sentences of a lesson MUST be kept so the admin can restore them.
+- Listing wrong-answer reports of library lessons across learners is the only read of a learner
+  table that is not scoped by `user_id`; it is allowed only for moderators and administrators
+  and MUST be limited to library lessons.
 - Each worker MUST authenticate with its own revocable device token, stored only as a hash,
   and belongs to one account. Device tokens MUST be limited to `/ingest/*`.
 - The operator MAY mark a worker as shared. A shared worker MAY claim jobs of any active
@@ -250,4 +260,4 @@ Rationale: many values in the PRD are marked "tạm, để test" (temporary, for
 - Code review MUST check compliance with these principles. `CLAUDE.md` and the current
   `plan.md` provide runtime development guidance.
 
-**Version**: 5.0.0 | **Ratified**: 2026-12-05 | **Last Amended**: 2026-12-13
+**Version**: 6.0.0 | **Ratified**: 2026-12-05 | **Last Amended**: 2026-12-19
