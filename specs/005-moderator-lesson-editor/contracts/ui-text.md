@@ -1,0 +1,62 @@
+# Contract: Routes and UI text (Vietnamese, as the rest of the app)
+
+## Routes
+
+| App | Route | Who |
+|---|---|---|
+| learner | `/videos/:videoId/edit?section=info\|timeline&sentence=N` | moderator |
+| learner | `/moderation/reports` | moderator |
+| admin | `/admin/library/:id/edit?section=…&sentence=N` | admin |
+| admin | `/admin/reports` | admin |
+
+Desktop only (existing `DesktopOnly`, text: "Trình sửa bài học cần màn hình lớn hơn. Hãy dùng
+máy tính.").
+
+## Entry
+
+| Place | Text |
+|---|---|
+| Lesson page header, library tile menu, admin library row | "Sửa bài học" + badge with open report count |
+| Learner nav (moderator only) | "Báo lỗi bài học" (the existing "/reports" page is the AI evaluation reports; do not reuse its name) |
+| Admin nav | "Báo lỗi bài học" |
+| Admin users: column / filter / action | "Moderator" / "Chỉ moderator" / "Đặt làm moderator", "Bỏ quyền moderator" |
+| Confirm on | "Cho {email} quyền sửa bài trong thư viện và xem báo cáo?" |
+
+## Editor
+
+| Element | Text |
+|---|---|
+| Tabs | "Thông tin bài học", "Timeline" |
+| Info fields | "Tiêu đề", "Trình độ (CEFR)", "AI ước lượng: {level}", "Chủ đề", "Thẻ" |
+| Buttons | "Lưu", "Bỏ thay đổi", "Hoàn tác", "Làm lại" |
+| Unsaved guard | "Bạn có thay đổi chưa lưu." → "Lưu" / "Bỏ thay đổi" / "Ở lại" |
+| Flag chips | "Trống", "Có đoạn im lặng", "Quá dài", "Chồng lên câu sau", "Khoảng trống dài", "{n} báo cáo" |
+| Filter | "Chỉ hiện câu cần xem" |
+| Sentence actions | "Nghe", "Nghe 2 giây trước", "Nghe 2 giây sau", "Tách câu tại đây", "Gộp với câu sau", "Chuyển từ đầu lên câu trước", "Chuyển từ cuối xuống câu sau", "Sửa từ", "Xoá câu", "Đặt đầu câu = vị trí đang phát", "Đặt cuối câu = vị trí đang phát" |
+| Split hint | "Bấm vào khoảng giữa hai từ để tách câu" |
+| Word chips (open row) | "+ từ"; icon buttons with aria-label "Sửa từ {w}", "Xoá từ {w}", "Chuyển từ đầu lên câu trước", "Chuyển từ cuối xuống câu sau" |
+| Cut-word warning | "Mốc thời gian này cắt ngang từ “{w}”." |
+| Word-outside warning | "Từ “{w}” nằm ngoài thời gian của câu. Hãy sửa câu nếu cần." |
+| Save refused | "Chưa lưu được: {n} câu cần sửa." + list "Câu {i}: {problem}" |
+| Problems | "Kết thúc trước khi bắt đầu", "Chồng lên câu khác", "Ngoài độ dài bài", "Câu không có từ", "Bài phải có ít nhất 1 câu", "Từ dài quá 50 ký tự" |
+| Conflict | "Bài này vừa được {savedBy} sửa lúc {time}. Thay đổi của bạn vẫn còn ở đây; hãy tải lại và làm lại." |
+| Saved | "Đã lưu. Học viên sẽ thấy câu mới khi mở lại bài." |
+| Translation pending | "Đang tạo bản dịch…" |
+| Role removed | "Bạn không còn quyền sửa bài học." |
+| Lesson removed | "Bài học này không còn tồn tại." |
+| History (admin) | "Lịch sử", "Khôi phục phiên bản {n}" |
+
+## Reports view
+
+| Element | Text |
+|---|---|
+| Filters | "Đang mở", "Đã xử lý", "Bỏ qua", "Bài học" |
+| Row | "Câu {n}", "{count} báo cáo", "Người báo: {name or masked email}" |
+| Actions | "Mở trong trình sửa", "Đánh dấu đã xử lý", "Bỏ qua", "Mở lại", "Ghi chú" |
+| Retired sentence | "Câu này đã được sửa; mở câu hiện tại ở cùng thời điểm." |
+
+## Learner
+
+| Event | Text |
+|---|---|
+| `409 lesson_updated` | "Bài học vừa được cập nhật. Đang tải lại…" |
