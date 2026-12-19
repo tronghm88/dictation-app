@@ -25,6 +25,7 @@ from worker.models.ingest import (
     AudioLookupResponse,
     AudioUploadUrlRequest,
     AudioUploadUrlResponse,
+    EnrichSentencesResult,
     EstimateLevelResult,
     JobAudioUploadUrlResponse,
     JobEnvelope,
@@ -281,6 +282,17 @@ class ApiClient:
         """Result of an `estimate_level` job: body `{ levelEstimate }` only (spec 004 R12)."""
         model = (
             result if isinstance(result, EstimateLevelResult) else EstimateLevelResult.model_validate(result)
+        )
+        response = self._request("POST", f"/api/ingest/jobs/{job_id}/result", json=_dump(model))
+        self._raise_for_status(response)
+
+    def post_enrich_result(self, job_id: str, result: EnrichSentencesResult | dict[str, Any]) -> None:
+        """Result of an `enrich_sentences` job: body `{ sentences: [{ segmentId, translationVi,
+        vocab }] }` (spec 005 R7, contracts/ingest-api-delta.md)."""
+        model = (
+            result
+            if isinstance(result, EnrichSentencesResult)
+            else EnrichSentencesResult.model_validate(result)
         )
         response = self._request("POST", f"/api/ingest/jobs/{job_id}/result", json=_dump(model))
         self._raise_for_status(response)
