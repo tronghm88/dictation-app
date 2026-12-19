@@ -1,9 +1,12 @@
 import { NavLink, Outlet } from 'react-router';
 import { useAdminAuth } from './AdminAuthContext';
+import { useAdminReportCount } from './useAdminReportCount';
+import badge from '../app/EditLessonLink.module.css';
 import styles from './admin.module.css';
 
 export function AdminLayout() {
   const { session, logout } = useAdminAuth();
+  const reports = useAdminReportCount();
   return (
     <div className={styles.shell}>
       <header className={styles.header}>
@@ -29,6 +32,21 @@ export function AdminLayout() {
             className={({ isActive }) => (isActive ? styles.navActive : undefined)}
           >
             Chủ đề
+          </NavLink>
+          <NavLink
+            to="/admin/reports"
+            className={({ isActive }) => (isActive ? styles.navActive : undefined)}
+          >
+            Báo lỗi bài học
+            {reports.open > 0 && (
+              <>
+                {' '}
+                <span className={badge.badge} data-testid="open-reports">
+                  <span aria-hidden="true">{reports.open}</span>
+                  <span className={badge.srOnly}>({reports.open} báo cáo đang mở)</span>
+                </span>
+              </>
+            )}
           </NavLink>
         </nav>
         <div>

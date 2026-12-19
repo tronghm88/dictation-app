@@ -5,6 +5,8 @@ import { AppProviders } from '../app/AppProviders';
 import { createQueryClient } from '../app/queryClient';
 import { fakeAudioElement } from '../test/fakeAudio';
 import { codedProblem, json, mockBackend } from '../test/renderApp';
+import { AudioUrlSourceContext } from './audioUrlSource';
+import type { AudioUrlSource } from './audioUrlSource';
 import { DEFAULT_PLAYER_CONFIG } from './player-controller';
 import { usePlayer } from './usePlayer';
 import type { PlayerSource } from './usePlayer';
@@ -58,12 +60,18 @@ function Harness({ source }: { source: PlayerSource }) {
   );
 }
 
-function renderHook(source: PlayerSource, routes: Parameters<typeof mockBackend>[0] = {}) {
+function renderHook(
+  source: PlayerSource,
+  routes: Parameters<typeof mockBackend>[0] = {},
+  audioSource: AudioUrlSource | null = null,
+) {
   const fetch = mockBackend({ 'POST /auth/refresh': [json(200, { accessToken: 'tok' })], ...routes });
   const api = createApiClient({ fetch });
   render(
     <AppProviders api={api} queryClient={createQueryClient()}>
-      <Harness source={source} />
+      <AudioUrlSourceContext.Provider value={audioSource}>
+        <Harness source={source} />
+      </AudioUrlSourceContext.Provider>
     </AppProviders>,
   );
   const audioCalls = () =>
@@ -116,6 +124,25 @@ describe('usePlayer source switch (spec 002 T042)', () => {
     );
     await waitFor(() => expect(status()).toBe('error'));
     expect(createAudioPlayer).not.toHaveBeenCalled();
+  });
+});
+
+describe('usePlayer injected audio source (spec 005 US5)', () => {
+  it('gets the audio link from AudioUrlSourceContext instead of the learner api', async () => {
+    const source = vi.fn<AudioUrlSource>(() => Promise.resolve({ url: URL_2 }));
+    const { audioCalls } = renderHook({ kind: 'audio', videoId: VIDEO }, {}, source);
+    await waitFor(() => expect(status()).toBe('ready'));
+    expect(source).toHaveBeenCalledWith(VIDEO);
+    expect(audioCalls()).toHaveLength(0);
+    expect(createAudioPlayer).toHaveBeenCalledWith(expect.any(HTMLElement), URL_2, expect.anything());
+  });
+
+  it('goes to error when the injected source refuses', async () => {
+    const { audioCalls } = renderHook({ kind: 'audio', videoId: VIDEO }, {}, () =>
+      Promise.reject(new Error('no audio')),
+    );
+    await waitFor(() => expect(status()).toBe('error'));
+    expect(audioCalls()).toHaveLength(0);
   });
 });
 

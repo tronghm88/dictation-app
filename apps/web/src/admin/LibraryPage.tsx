@@ -3,10 +3,12 @@ import type { FormEvent } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation } from 'react-router';
 import { isApiError, problemCode, problemMember } from '../api';
+import { AdminEditLink } from './AdminEditLink';
 import { useAdminAuth } from './AdminAuthContext';
 import type { AdminLibraryItem, AdminLibraryPage } from './adminClient';
 import { LIBRARY_STATUS_LABEL, SOURCE_LABEL, formatLength, libraryTitle } from './libraryFormat';
 import { CATEGORY_NONE, LEVEL_NOT_SET, categoriesQueryKey, useCategories } from './MetaFields';
+import { useAdminReportCount } from './useAdminReportCount';
 import styles from './admin.module.css';
 
 export const libraryQueryKey = ['admin', 'library'] as const;
@@ -218,6 +220,7 @@ export function LibraryPage() {
   const notice = (location.state as { notice?: string } | null)?.notice;
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<string[]>([]);
+  const reports = useAdminReportCount();
   const library = useQuery({
     queryKey: [...libraryQueryKey, page],
     queryFn: () => client.get<AdminLibraryPage>('/library', { page }),
@@ -292,6 +295,11 @@ export function LibraryPage() {
                 </td>
                 <td>
                   <Link to={`/admin/library/${encodeURIComponent(item.id)}`}>{libraryTitle(item)}</Link>
+                  {item.status === 'ready' && item.removedAt === null && (
+                    <div>
+                      <AdminEditLink videoId={item.id} openReports={reports.byVideo(item.id)} />
+                    </div>
+                  )}
                 </td>
                 <td>{SOURCE_LABEL[item.source]}</td>
                 <td>{formatLength(item.durationS)}</td>
