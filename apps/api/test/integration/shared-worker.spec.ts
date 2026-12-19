@@ -65,6 +65,8 @@ describe('shared worker (spec 003 US5)', () => {
       const shared = await sharedDevice();
       const a = await learner();
       const b = await learner();
+      // fast 20261219-113633: the learner's name never goes to a worker (FR-042)
+      await testPrisma().user.update({ where: { id: a.id }, data: { displayName: 'Zyxwvu' } });
       await addVideo(a.token, 'aaaaaaaaaaa');
       await addVideo(b.token, 'bbbbbbbbbbb');
 
@@ -73,6 +75,7 @@ describe('shared worker (spec 003 US5)', () => {
       expect(Object.keys(first.body).sort()).toEqual(['attempt', 'jobId', 'payload', 'type']);
       expect(Object.keys(first.body.payload).sort()).toEqual(['config', 'levelEstimate', 'limits', 'youtubeId']);
       expect(first.body.payload.youtubeId).toBe('aaaaaaaaaaa');
+      expect(JSON.stringify(first.body)).not.toContain('Zyxwvu');
       // a repeated call returns the held job
       expect((await next(shared.token)).body.jobId).toBe(first.body.jobId);
     });

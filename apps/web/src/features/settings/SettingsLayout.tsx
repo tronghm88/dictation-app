@@ -16,6 +16,9 @@ export function SettingsLayout() {
         <NavLink to="/settings/language" className={tabClass}>
           Ngôn ngữ báo cáo
         </NavLink>
+        <NavLink to="/settings/profile" className={tabClass}>
+          Hồ sơ
+        </NavLink>
       </nav>
       <Outlet />
     </section>

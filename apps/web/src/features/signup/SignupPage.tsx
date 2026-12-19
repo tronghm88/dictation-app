@@ -5,6 +5,7 @@ import { useMutation } from '@tanstack/react-query';
 import { problemCode, problemMember } from '../../api';
 import { useApi, useAuth } from '../../app/auth/AuthContext';
 import { useMeta } from '../../app/meta';
+import { NAME_RULE, validName } from '../name';
 import settingsStyles from '../settings/settings.module.css';
 import styles from './signup.module.css';
 
@@ -22,10 +23,11 @@ export const DATA_NOTE =
 const MIN_PASSWORD = 8;
 const MAX_PASSWORD = 256;
 
-type Field = 'email' | 'password' | 'again' | 'accept';
+type Field = 'name' | 'email' | 'password' | 'again' | 'accept';
 type FieldErrors = Partial<Record<Field, string>>;
 
 const MESSAGES = {
+  name: NAME_RULE,
   email: 'Hãy nhập một địa chỉ email hợp lệ.',
   short: 'Mật khẩu cần ít nhất 8 ký tự.',
   long: 'Mật khẩu dài quá 256 ký tự.',
@@ -40,7 +42,8 @@ function serverFieldErrors(err: unknown): FieldErrors | null {
   if (!Array.isArray(list)) return null;
   const out: FieldErrors = {};
   for (const e of list as Array<{ path?: string; keyword?: string; message?: string }>) {
-    if (e.path === '/email') out.email = MESSAGES.email;
+    if (e.path === '/name') out.name = MESSAGES.name;
+    else if (e.path === '/email') out.email = MESSAGES.email;
     else if (e.path === '/password')
       out.password = e.keyword === 'maxLength' ? MESSAGES.long : MESSAGES.short;
     else if (e.path === '/acceptDataNote' || e.message?.includes('acceptDataNote'))
@@ -66,6 +69,7 @@ export function SignupPage() {
   const api = useApi();
   const meta = useMeta();
 
+  const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [again, setAgain] = useState('');
@@ -74,7 +78,7 @@ export function SignupPage() {
   const [error, setError] = useState<string | null>(null);
 
   const signup = useMutation({
-    mutationFn: (body: { email: string; password: string; acceptDataNote: true }) =>
+    mutationFn: (body: { name: string; email: string; password: string; acceptDataNote: true }) =>
       api.post('/auth/signup', { body }),
     onError: (err) => {
       setPassword('');
@@ -130,13 +134,15 @@ export function SignupPage() {
     e.preventDefault();
     setError(null);
     const errs: FieldErrors = {};
+    const checkedName = validName(name);
+    if (checkedName === null) errs.name = MESSAGES.name;
     if (password.length < MIN_PASSWORD) errs.password = MESSAGES.short;
     else if (password.length > MAX_PASSWORD) errs.password = MESSAGES.long;
     if (again !== password) errs.again = MESSAGES.mismatch;
     if (!accept) errs.accept = MESSAGES.accept;
     setFieldErrors(errs);
     if (Object.keys(errs).length) return;
-    signup.mutate({ email: email.trim(), password, acceptDataNote: true });
+    signup.mutate({ name: checkedName!, email: email.trim(), password, acceptDataNote: true });
   }
 
   const describedBy = (f: Field) => (fieldErrors[f] ? `signup-${f}-error` : undefined);
@@ -156,6 +162,24 @@ export function SignupPage() {
             {error}
           </p>
         )}
+        <div className="field">
+          <label className="field-label" htmlFor="signup-name">
+            Tên
+          </label>
+          <input
+            id="signup-name"
+            className="input"
+            type="text"
+            autoComplete="nickname"
+            required
+            maxLength={40}
+            aria-invalid={Boolean(fieldErrors.name)}
+            aria-describedby={describedBy('name')}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
+          {fieldError('name')}
+        </div>
         <div className="field">
           <label className="field-label" htmlFor="signup-email">
             Email

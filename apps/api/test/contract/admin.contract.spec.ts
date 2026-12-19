@@ -2,6 +2,8 @@ import { validateResponse } from './openapi-validator';
 
 const user = {
   id: '0193b6a0-0000-7000-8000-000000000000',
+  // fast 20261219-113633 (spec 003 FR-030 changed 2026-12-19)
+  name: null,
   email: 'a@example.com',
   status: 'pending',
   createdAt: '2026-12-12T08:00:00Z',
@@ -12,7 +14,7 @@ const user = {
 };
 
 describe('admin api contract (spec 003 FR-032, spec 004 FR-011/FR-021)', () => {
-  it('AdminUser has exactly id, email, status, createdAt, lastSignInAt, libraryAccess, dailyLessonQuota', () => {
+  it('AdminUser has exactly id, name, email, status, createdAt, lastSignInAt, libraryAccess, dailyLessonQuota', () => {
     const page = { items: [user], page: 1, pageSize: 50, total: 1, pendingCount: 1 };
     expect(validateResponse('GET', '/admin/users', 200, page).valid).toBe(true);
     expect(
@@ -20,6 +22,9 @@ describe('admin api contract (spec 003 FR-032, spec 004 FR-011/FR-021)', () => {
     ).toBe(false);
     const { lastSignInAt: _dropped, ...missing } = user;
     expect(validateResponse('GET', '/admin/users', 200, { ...page, items: [missing] }).valid).toBe(false);
+    const { name: _noName, ...noName } = user;
+    expect(validateResponse('GET', '/admin/users', 200, { ...page, items: [noName] }).valid).toBe(false);
+    expect(validateResponse('GET', '/admin/users', 200, { ...page, items: [{ ...user, name: 'Windy' }] }).valid).toBe(true);
   });
 
   it('libraryAccess and dailyLessonQuota are required on every user item (spec 004 FR-011/FR-021)', () => {

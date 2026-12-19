@@ -7,6 +7,7 @@ import { expect, test, type BrowserContext, type Route } from '@playwright/test'
 type Status = 'pending' | 'active' | 'disabled';
 interface User {
   id: string;
+  name: string;
   email: string;
   password: string;
   status: Status;
@@ -17,9 +18,12 @@ interface User {
 class FakeAccounts {
   users: User[] = [];
   adminSession = false;
+  /** the learner signed in with `learner-token` */
+  signedIn: User | null = null;
 
   item = (u: User) => ({
     id: u.id,
+    name: u.name,
     email: u.email,
     status: u.status,
     createdAt: u.createdAt,
@@ -58,6 +62,7 @@ async function prepare(context: BrowserContext, fake: FakeAccounts) {
         if (!fake.users.some((u) => u.email === email)) {
           fake.users.push({
             id: `00000000-0000-4000-8000-00000000000${fake.users.length + 1}`,
+            name: String(body.name).trim(),
             email,
             password: String(body.password),
             status: 'pending',
@@ -74,8 +79,15 @@ async function prepare(context: BrowserContext, fake: FakeAccounts) {
         if (!u) return problem(route, 401, 'invalid_credentials');
         if (u.status !== 'active') return problem(route, 403, `account_${u.status}`);
         u.lastSignInAt = new Date().toISOString();
+        fake.signedIn = u;
         return ok(route, 200, { accessToken: 'learner-token', expiresIn: 900 });
       }
+      if (method === 'GET' && path === '/me/settings' && fake.signedIn)
+        return ok(route, 200, {
+          locale: 'vi',
+          name: fake.signedIn.name,
+          activity: { idleGapS: 120, flushS: 60 },
+        });
       if (method === 'GET' && path === '/videos') return ok(route, 200, []);
       if (method === 'GET' && path === '/devices') return ok(route, 200, []);
 
@@ -92,7 +104,13 @@ async function prepare(context: BrowserContext, fake: FakeAccounts) {
       if (!fake.adminSession && path.startsWith('/admin/'))
         return problem(route, 401, 'admin_session_required');
       if (method === 'GET' && path === '/admin/users') {
-        const items = fake.users.slice().reverse().map(fake.item);
+        // part of the email or the name, any case (fast 20261219-113633)
+        const q = (url.searchParams.get('q') ?? '').toLowerCase();
+        const items = fake.users
+          .filter((u) => !q || u.email.includes(q) || u.name.toLowerCase().includes(q))
+          .slice()
+          .reverse()
+          .map(fake.item);
         return ok(route, 200, {
           items,
           page: 1,
@@ -131,6 +149,7 @@ test('sign up, approval, sign-in and disable', async ({ browser }) => {
   await expect(learner).toHaveURL(/\/signup$/);
   await expect(learner.getByRole('button', { name: 'Tạo tài khoản' })).toBeVisible();
   await learner.waitForLoadState('networkidle');
+  await learner.getByLabel('Tên').fill('Anna');
   await learner.getByLabel('Email').fill('Anna@Example.com');
   await learner.getByLabel('Mật khẩu', { exact: true }).fill('learner password 1');
   await learner.getByLabel('Nhập lại mật khẩu').fill('learner password 1');
@@ -174,6 +193,70 @@ test('sign up, approval, sign-in and disable', async ({ browser }) => {
   await again.getByLabel('Mật khẩu').fill('learner password 1');
   await again.getByRole('button', { name: 'Đăng nhập' }).click();
   await expect(again.getByRole('alert')).toHaveText('Tài khoản này đã bị khóa. Hãy liên hệ quản trị viên.');
+
+  await learnerCtx.close();
+  await adminCtx.close();
+});
+
+test('@fast-20261219-113633 sign up with a name; the admin finds it by name; the header greets', async ({
+  browser,
+}) => {
+  const fake = new FakeAccounts();
+  fake.users.push({
+    id: '00000000-0000-4000-8000-000000000009',
+    name: 'Other',
+    email: 'other@example.com',
+    password: 'x',
+    status: 'active',
+    createdAt: new Date().toISOString(),
+    lastSignInAt: null,
+  });
+  const learnerCtx = await browser.newContext();
+  const adminCtx = await browser.newContext();
+  await prepare(learnerCtx, fake);
+  await prepare(adminCtx, fake);
+  const learner = await learnerCtx.newPage();
+  const admin = await adminCtx.newPage();
+
+  // a name outside the rule is refused on the page
+  await learner.goto('/signup');
+  await learner.waitForLoadState('networkidle');
+  await learner.getByLabel('Tên').fill('Hoàng');
+  await learner.getByLabel('Email').fill('mai@example.com');
+  await learner.getByLabel('Mật khẩu', { exact: true }).fill('learner password 1');
+  await learner.getByLabel('Nhập lại mật khẩu').fill('learner password 1');
+  await learner.getByRole('checkbox', { name: 'Tôi đã hiểu và đồng ý.' }).check();
+  await learner.getByRole('button', { name: 'Tạo tài khoản' }).click();
+  await expect(
+    learner.getByText('Tên chỉ gồm chữ cái không dấu, số và dấu cách, dài 1–30 ký tự.'),
+  ).toBeVisible();
+
+  // a valid name is sent trimmed
+  await learner.getByLabel('Tên').fill('  Windy H ');
+  await learner.getByLabel('Mật khẩu', { exact: true }).fill('learner password 1');
+  await learner.getByLabel('Nhập lại mật khẩu').fill('learner password 1');
+  await learner.getByRole('button', { name: 'Tạo tài khoản' }).click();
+  await expect(learner.getByRole('status')).toContainText('Tài khoản đang chờ quản trị viên duyệt');
+
+  // the admin sees the name and finds the account by part of it
+  await admin.goto('/admin/login');
+  await admin.getByLabel('Email').fill('admin@example.com');
+  await admin.getByLabel('Mật khẩu').fill('admin password 1');
+  await admin.getByRole('button', { name: 'Đăng nhập' }).click();
+  await expect(admin.getByRole('columnheader', { name: 'Tên' })).toBeVisible();
+  await admin.getByLabel('Tìm email hoặc tên').fill('WIND');
+  await expect(admin.getByRole('row', { name: /other@example\.com/ })).toHaveCount(0);
+  const row = admin.getByRole('row', { name: /mai@example\.com/ });
+  await expect(row.getByRole('cell').first()).toHaveText('Windy H');
+  await admin.getByRole('button', { name: 'Duyệt mai@example.com' }).click();
+  await expect(row).toContainText('Đang hoạt động');
+
+  // the learner signs in and is greeted by name
+  await learner.goto('/login');
+  await learner.getByLabel('Email').fill('mai@example.com');
+  await learner.getByLabel('Mật khẩu').fill('learner password 1');
+  await learner.getByRole('button', { name: 'Đăng nhập' }).click();
+  await expect(learner.getByText('Xin chào, Windy H')).toBeVisible();
 
   await learnerCtx.close();
   await adminCtx.close();

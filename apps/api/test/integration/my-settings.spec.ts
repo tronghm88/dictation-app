@@ -28,6 +28,7 @@ describe('/me/settings', () => {
       patch: async (body: object) => request(app.getHttpServer()).patch('/api/me/settings').set(...auth).send(body),
       store: (settings: Prisma.InputJsonValue) => prisma.user.update({ where: { id: userId }, data: { settings } }),
       stored: async () => (await prisma.user.findUniqueOrThrow({ where: { id: userId } })).settings,
+      storedName: async () => (await prisma.user.findUniqueOrThrow({ where: { id: userId } })).displayName,
     };
   }
 
@@ -41,7 +42,7 @@ describe('/me/settings', () => {
     const res = await me.get();
     expect(res.status).toBe(200);
     expectMatchesContract(res, 'get', '/me/settings');
-    expect(res.body).toEqual({ locale: 'vi', activity: { idleGapS: 120, flushS: 60 } });
+    expect(res.body).toEqual({ locale: 'vi', name: null, activity: { idleGapS: 120, flushS: 60 } });
   });
 
   it('changes the language of this learner only', async () => {
@@ -50,7 +51,7 @@ describe('/me/settings', () => {
     const res = await me.patch({ locale: 'en' });
     expect(res.status).toBe(200);
     expectMatchesContract(res, 'patch', '/me/settings');
-    expect(res.body).toEqual({ locale: 'en', activity: { idleGapS: 120, flushS: 60 } });
+    expect(res.body).toEqual({ locale: 'en', name: null, activity: { idleGapS: 120, flushS: 60 } });
     expect((await me.get()).body.locale).toBe('en');
     expect((await other.get()).body.locale).toBe('vi');
     expect((await me.patch({ locale: 'vi' })).body.locale).toBe('vi');
@@ -93,5 +94,40 @@ describe('/me/settings', () => {
     expect(res.status).toBe(400);
     expectMatchesContract(res, 'patch', '/me/settings');
     expect(await me.stored()).toEqual({});
+  });
+
+  describe('name (fast 20261219-113633)', () => {
+    it('returns the stored name', async () => {
+      const me = await learner();
+      await prisma.user.update({ where: { email: 'owner@example.com' }, data: { displayName: 'Windy' } });
+      expect((await me.get()).body.name).toBe('Windy');
+    });
+
+    it('changes the name of this learner only, trimmed, and keeps the language', async () => {
+      const me = await learner('me@example.com');
+      const other = await learner('other@example.com');
+      await me.patch({ locale: 'en' });
+      const res = await me.patch({ name: '  Windy H ' });
+      expect(res.status).toBe(200);
+      expectMatchesContract(res, 'patch', '/me/settings');
+      expect(res.body).toEqual({ locale: 'en', name: 'Windy H', activity: { idleGapS: 120, flushS: 60 } });
+      expect(await me.storedName()).toBe('Windy H');
+      expect((await other.get()).body.name).toBeNull();
+    });
+
+    it('changes the language without touching the name', async () => {
+      const me = await learner();
+      await me.patch({ name: 'Mai 2' });
+      expect((await me.patch({ locale: 'en' })).body).toMatchObject({ locale: 'en', name: 'Mai 2' });
+    });
+
+    it.each(['', '   ', 'a'.repeat(31), 'Hoàng', 'Windy_H', 'Windy  H', null])('refuses the name %j with 400', async (name) => {
+      const me = await learner();
+      await me.patch({ name: 'Windy' });
+      const res = await me.patch({ name });
+      expect(res.status).toBe(400);
+      expectMatchesContract(res, 'patch', '/me/settings');
+      expect(await me.storedName()).toBe('Windy');
+    });
   });
 });

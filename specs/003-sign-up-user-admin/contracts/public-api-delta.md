@@ -22,22 +22,26 @@ Request:
 ```yaml
 SignupRequest:
   type: object
-  required: [email, password, acceptDataNote]
+  required: [name, email, password, acceptDataNote]
   additionalProperties: false
   properties:
+    name: { $ref: LearnerName }   # added 2026-12-19, #20261219-113633 (FR-002a)
     email: { type: string, format: email, maxLength: 320 }
     password: { type: string, minLength: 8, maxLength: 256 }
     acceptDataNote: { const: true }
 ```
 The web form also has "password again"; it is checked in the browser and is not sent.
+`LearnerName` (FR-002a): `minLength 1`, `maxLength 30`, `pattern ^[A-Za-z0-9]+( [A-Za-z0-9]+)*$`,
+checked after the api trims the value. `GET/PATCH /me/settings` also carry `name` (FR-014);
+see `packages/contracts/openapi.yaml`, the source of truth.
 
 Responses:
 - `202` — `{ "status": "pending" }`. The **same** body and about the same time for a new
   account and for an email that already has an account (FR-010). No cookie and no token are
   set: the person is not signed in (FR-007).
-- `422 validation_error` — `errors[]` with `path` in `/email | /password | /acceptDataNote`
+- `422 validation_error` — `errors[]` with `path` in `/name | /email | /password | /acceptDataNote`
   (or `/` with keyword `required` for a missing member) and `keyword` in
-  `format | maxLength | minLength | required | const`.
+  `format | maxLength | minLength | pattern | required | const`.
 - `429 too_many_signup_attempts` — `Retry-After` header (seconds) (FR-011).
 - `404 signup_closed` — `SIGNUP_ENABLED=false`.
 
