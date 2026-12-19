@@ -1,12 +1,327 @@
-// TODO(spec 005 T062): placeholder so the `/videos/:videoId/edit` route (T061) builds on its own.
-// The real editor page (header, Info and Timeline tabs) replaces this file at merge.
-import { useParams } from 'react-router';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link, useBlocker, useParams, useSearchParams } from 'react-router';
+import { useApi } from '../../app/auth/AuthContext';
+import { Modal } from '../../app/Modal';
+import { roleQueryKey } from '../../app/role';
+import { DesktopOnly, useIsDictationCapable } from '../lesson/DesktopOnly';
+import { EditorGuardContext } from './editorGuard';
+import type { SaveHandler } from './editorGuard';
+import { createModeratorEditorApi, editorFailure } from './editorApi';
+import type { EditorApi, EditorLesson, SegmentReportCore, TimelineSaveResponse } from './editorApi';
+import { TEXT } from './editorText';
+import { InfoTab } from './InfoTab';
+import { TimelineTab } from './TimelineTab';
+import styles from './editor.module.css';
 
+export type EditorSection = 'info' | 'timeline';
+
+/** Query key of the loaded lesson of the editor (per route family). */
+export const editorLessonKey = (kind: EditorApi['kind'], videoId: string) => ['lesson-editor', kind, videoId] as const;
+
+/**
+ * Search part of an editor link: `?section=…&sentence=N`, where `N` is the sentence number as
+ * shown ("Câu N", 1-based).
+ */
+export function editorSearch(section: EditorSection, sentence?: number): string {
+  const q = new URLSearchParams({ section });
+  if (sentence !== undefined) q.set('sentence', String(sentence));
+  return `?${q.toString()}`;
+}
+
+/**
+ * Route `/videos/:videoId/edit` of the learner app (moderators; spec 005 T054, T061). Desktop
+ * only; the api decides who may edit (`403 not_moderator`).
+ */
 export function EditorPage() {
   const { videoId = '' } = useParams();
+  const client = useApi();
+  const api = useMemo(() => createModeratorEditorApi(client), [client]);
+  const capable = useIsDictationCapable();
+  const backTo = `/videos/${videoId}`;
+  if (!capable) {
+    return <DesktopOnly title={TEXT.desktopOnly} text={null} link={{ to: backTo, label: BACK_LABEL }} />;
+  }
+  return <LessonEditor api={api} videoId={videoId} backTo={backTo} />;
+}
+
+/** Not in ui-text: the link back to the lesson. */
+const BACK_LABEL = '← Về bài học';
+
+export interface LessonEditorProps {
+  api: EditorApi<SegmentReportCore>;
+  videoId: string;
+  /** Where "← Về bài học" goes (the learner's lesson page, or the admin library row). */
+  backTo: string;
+}
+
+type Pending = { kind: 'tab'; to: EditorSection } | { kind: 'leave' };
+
+/**
+ * The lesson editor (spec 005 FR-010, FR-011, research R10): header with the lesson title and two
+ * tabs from `?section` — "Thông tin bài học" and "Timeline" — each with its own Save and Discard.
+ * Both tabs stay mounted once opened (the hidden one keeps its saved state); switching tabs or
+ * leaving the page with unsaved changes asks "Lưu" / "Bỏ thay đổi" / "Ở lại".
+ * Used by both apps with their own `EditorApi` (the admin route of US5 passes its adapter).
+ */
+export function LessonEditor({ api, videoId, backTo }: LessonEditorProps) {
+  const queryClient = useQueryClient();
+  const [params, setParams] = useSearchParams();
+  const section: EditorSection = params.get('section') === 'info' ? 'info' : 'timeline';
+  const sentenceParam = Number(params.get('sentence'));
+  const [initialSentence] = useState(() =>
+    Number.isInteger(sentenceParam) && sentenceParam >= 1 ? sentenceParam - 1 : null,
+  );
+  const key = editorLessonKey(api.kind, videoId);
+  const lesson = useQuery({
+    queryKey: key,
+    queryFn: ({ signal }) => api.load(videoId, signal),
+    // The editor holds drafts: never refetch behind the moderator's back.
+    staleTime: Number.POSITIVE_INFINITY,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+    retry: false,
+  });
+
+  const [dirty, setDirty] = useState<Record<EditorSection, boolean>>({ info: false, timeline: false });
+  const onInfoDirty = useCallback((d: boolean) => setDirty((s) => (s.info === d ? s : { ...s, info: d })), []);
+  const onTimelineDirty = useCallback(
+    (d: boolean) => setDirty((s) => (s.timeline === d ? s : { ...s, timeline: d })),
+    [],
+  );
+  const anyDirty = dirty.info || dirty.timeline;
+
+  /** Save of each section, registered by the section (`useRegisterSave`). */
+  const savers = useRef<Record<EditorSection, SaveHandler | null>>({ info: null, timeline: null });
+  const [canSave, setCanSave] = useState<Record<EditorSection, boolean>>({ info: false, timeline: false });
+  const registerInfo = useCallback((h: SaveHandler | null) => {
+    savers.current.info = h;
+    setCanSave((s) => ({ ...s, info: h !== null }));
+  }, []);
+  const registerTimeline = useCallback((h: SaveHandler | null) => {
+    savers.current.timeline = h;
+    setCanSave((s) => ({ ...s, timeline: h !== null }));
+  }, []);
+
+  /** Bumped to throw away a section's draft ("Bỏ thay đổi" in the guard). */
+  const [epochs, setEpochs] = useState<Record<EditorSection, number>>({ info: 0, timeline: 0 });
+  const [opened, setOpened] = useState<Record<EditorSection, boolean>>({
+    info: section === 'info',
+    timeline: section === 'timeline',
+  });
+  // A section is mounted the first time it is shown, then kept (adjusting state while rendering).
+  if (!opened[section]) setOpened((o) => ({ ...o, [section]: true }));
+
+  const blocker = useBlocker(
+    ({ currentLocation, nextLocation }) => anyDirty && currentLocation.pathname !== nextLocation.pathname,
+  );
+  const [tabPending, setPending] = useState<Pending | null>(null);
+  const pending: Pending | null = tabPending ?? (blocker.state === 'blocked' ? { kind: 'leave' } : null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!anyDirty) return undefined;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [anyDirty]);
+
+  const showSection = (to: EditorSection) =>
+    setParams(
+      (p) => {
+        const next = new URLSearchParams(p);
+        next.set('section', to);
+        return next;
+      },
+      { replace: true },
+    );
+
+  const switchTo = (to: EditorSection) => {
+    if (to === section) return;
+    if (dirty[section]) setPending({ kind: 'tab', to });
+    else showSection(to);
+  };
+
+  /** The section(s) the guard is about. */
+  const guarded: EditorSection[] =
+    pending?.kind === 'tab' ? [section] : (['info', 'timeline'] as const).filter((s) => dirty[s]);
+
+  const finish = (go: boolean) => {
+    const p = pending;
+    setPending(null);
+    if (p?.kind === 'tab') {
+      if (go) showSection(p.to);
+    } else if (blocker.state === 'blocked') {
+      if (go) blocker.proceed();
+      else blocker.reset();
+    }
+  };
+
+  const onGuardSave = async () => {
+    setBusy(true);
+    try {
+      for (const s of guarded) {
+        const ok = (await savers.current[s]?.()) ?? false;
+        if (!ok) {
+          // The section shows why; show it and stay.
+          if (s !== section) showSection(s);
+          finish(false);
+          return;
+        }
+      }
+      finish(true);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const onGuardDiscard = async () => {
+    setBusy(true);
+    try {
+      if (pending?.kind === 'tab') {
+        // Start the section again from the stored lesson (a save made in this tab is included).
+        await queryClient.refetchQueries({ queryKey: key, exact: true });
+        setEpochs((e) => ({ ...e, ...Object.fromEntries(guarded.map((s) => [s, e[s] + 1])) }));
+        setDirty((d) => ({ ...d, ...Object.fromEntries(guarded.map((s) => [s, false])) }));
+      }
+      finish(true);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const onTimelineSaved = useCallback(
+    (result: TimelineSaveResponse) => {
+      queryClient.setQueryData<EditorLesson>(editorLessonKey(api.kind, videoId), (old) =>
+        old ? { ...old, timeline: { ...old.timeline, version: result.version, sentences: result.sentences } } : old,
+      );
+    },
+    [queryClient, api.kind, videoId],
+  );
+
+  const roleGone = lesson.isError && editorFailure(lesson.error).kind === 'not_moderator';
+  useEffect(() => {
+    if (roleGone) void queryClient.invalidateQueries({ queryKey: roleQueryKey });
+  }, [roleGone, queryClient]);
+
+  if (lesson.isPending) {
+    return (
+      <p role="status" className="page-status">
+        {TEXT.loading}
+      </p>
+    );
+  }
+  if (lesson.isError) {
+    const f = editorFailure(lesson.error);
+    const text =
+      f.kind === 'not_found' ? TEXT.lessonRemoved : f.kind === 'not_moderator' ? TEXT.roleRemoved : TEXT.loadFailed;
+    return (
+      <section>
+        <p role="alert" className="alert-error">
+          {text}
+        </p>
+        <p>
+          <Link to={backTo}>{BACK_LABEL}</Link>
+          {f.kind === 'other' && (
+            <>
+              {' · '}
+              <button type="button" className="btn btn-secondary" onClick={() => void lesson.refetch()}>
+                {TEXT.retry}
+              </button>
+            </>
+          )}
+        </p>
+      </section>
+    );
+  }
+
+  const data = lesson.data;
+  const tab = (id: EditorSection, label: string) => (
+    <button
+      type="button"
+      role="tab"
+      id={`editor-tab-${id}`}
+      aria-selected={section === id}
+      aria-controls={`editor-panel-${id}`}
+      tabIndex={section === id ? 0 : -1}
+      className={`${styles.tab} ${section === id ? styles.tabActive : ''}`}
+      onClick={() => switchTo(id)}
+      onKeyDown={(e) => {
+        if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+          e.preventDefault();
+          const other = id === 'info' ? 'timeline' : 'info';
+          document.getElementById(`editor-tab-${other}`)?.focus();
+        }
+      }}
+    >
+      {label}
+    </button>
+  );
+
   return (
-    <section data-video-id={videoId}>
-      <h1>Sửa bài học</h1>
+    <section className={styles.page}>
+      <header className={styles.header}>
+        <Link to={backTo} className={styles.back}>
+          {BACK_LABEL}
+        </Link>
+        <h1>{data.video.title ?? 'Bài học'}</h1>
+        <div role="tablist" aria-label="Phần của bài học" className={styles.tabs}>
+          {tab('info', TEXT.tabInfo)}
+          {tab('timeline', TEXT.tabTimeline)}
+        </div>
+      </header>
+
+      {opened.info && (
+        <div
+          role="tabpanel"
+          id="editor-panel-info"
+          aria-labelledby="editor-tab-info"
+          hidden={section !== 'info'}
+        >
+          <EditorGuardContext.Provider value={registerInfo}>
+            <InfoTab key={epochs.info} api={api} videoId={videoId} lesson={data} onDirtyChange={onInfoDirty} />
+          </EditorGuardContext.Provider>
+        </div>
+      )}
+      {opened.timeline && (
+        <div
+          role="tabpanel"
+          id="editor-panel-timeline"
+          aria-labelledby="editor-tab-timeline"
+          hidden={section !== 'timeline'}
+        >
+          <EditorGuardContext.Provider value={registerTimeline}>
+            <TimelineTab
+              key={epochs.timeline}
+              api={api}
+              videoId={videoId}
+              lesson={data}
+              active={section === 'timeline'}
+              initialSentence={initialSentence}
+              onDirtyChange={onTimelineDirty}
+              onSaved={onTimelineSaved}
+            />
+          </EditorGuardContext.Provider>
+        </div>
+      )}
+
+      {pending && (
+        <Modal title={TEXT.unsaved} onClose={() => finish(false)} locked={busy}>
+          <div className={styles.dialogActions}>
+            {guarded.every((s) => canSave[s]) && (
+              <button type="button" className="btn" disabled={busy} onClick={() => void onGuardSave()}>
+                {TEXT.save}
+              </button>
+            )}
+            <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => void onGuardDiscard()}>
+              {TEXT.discard}
+            </button>
+            <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => finish(false)}>
+              {TEXT.stay}
+            </button>
+          </div>
+        </Modal>
+      )}
     </section>
   );
 }

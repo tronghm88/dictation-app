@@ -1,0 +1,588 @@
+/* Lesson editor (spec 005 research R10, layout B): list on the left, side panel on the right. */
+
+.page {
+  max-width: 1440px;
+  margin: 0 auto;
+}
+
+.header {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+
+.header h1 {
+  margin: 0;
+}
+
+.back {
+  align-self: flex-start;
+  font-size: 0.875rem;
+}
+
+.tabs {
+  display: flex;
+  gap: 8px;
+  border-bottom: 1px solid var(--color-line);
+}
+
+.tab {
+  padding: 10px 12px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--color-muted);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tab:hover {
+  color: var(--color-text);
+}
+
+.tabActive {
+  border-bottom-color: var(--color-primary);
+  color: var(--color-primary);
+}
+
+.dialogActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+/* ---------- Timeline section ---------- */
+
+.timeline {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.topBar {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+  padding: 12px 0;
+  background: var(--color-bg);
+}
+
+.playerBox {
+  position: relative;
+  flex: none;
+  width: 320px;
+  aspect-ratio: 16 / 9;
+  background: #000;
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.audioCover {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #1b2633;
+  color: #e6edf3;
+  font-size: 2.5rem;
+  pointer-events: none;
+}
+
+.toolbar {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.toolbarButtons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.messages {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.messages p {
+  margin: 0;
+}
+
+.unsaved {
+  color: var(--color-amber);
+  font-weight: 500;
+}
+
+.problemList {
+  margin: 4px 0 0;
+  padding-left: 20px;
+  max-height: 8em;
+  overflow-y: auto;
+}
+
+.linkButton {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.columns {
+  display: grid;
+  /* Research R10: the panel needs at least 720px on a 1440px screen to show word labels. */
+  grid-template-columns: minmax(480px, 1fr) minmax(720px, 1.4fr);
+  gap: 16px;
+  align-items: start;
+}
+
+@media (max-width: 1279px) {
+  .columns {
+    grid-template-columns: minmax(320px, 1fr) minmax(560px, 1.4fr);
+  }
+}
+
+.muted {
+  color: var(--color-muted);
+}
+
+.hint {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: 0.8125rem;
+}
+
+/* ---------- Sentence list ---------- */
+
+.list {
+  max-height: calc(100dvh - 260px);
+  min-height: 320px;
+  overflow-y: auto;
+  border: 1px solid var(--color-line);
+  border-radius: 12px;
+  background: var(--color-panel);
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) auto 56px;
+  gap: 10px;
+  align-items: center;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--color-line);
+  border-left: 3px solid transparent;
+  cursor: pointer;
+  /* SC-007: rows out of view are not laid out or painted. */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 56px;
+}
+
+.row:hover {
+  background: var(--color-hover);
+}
+
+.rowSelected {
+  background: var(--color-primary-soft);
+  border-left-color: var(--color-primary);
+}
+
+.rowSelected:hover {
+  background: var(--color-primary-soft);
+}
+
+.rowProblem {
+  border-left-color: var(--color-red);
+}
+
+.rowNumber {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.rowMain {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.rowText {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.rowTime,
+.rowLength {
+  color: var(--color-muted);
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.rowLength {
+  text-align: right;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: #fef3c7;
+  color: var(--color-amber);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.chipReport {
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+
+.chipProblem {
+  background: var(--color-red-soft);
+  color: var(--color-red);
+}
+
+/* ---------- Side panel ---------- */
+
+.panelColumn {
+  position: sticky;
+  top: 220px;
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 20px;
+  border: 1px solid var(--color-line);
+  border-radius: 12px;
+  background: var(--color-panel);
+}
+
+.panelHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px 12px;
+}
+
+.panelHeader h2 {
+  margin: 0;
+}
+
+.panelPlay {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.edges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+}
+
+.edge {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.edgeLabel {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--color-muted);
+}
+
+.nudge {
+  min-width: 36px;
+  padding: 4px 8px;
+}
+
+.small {
+  padding: 4px 10px;
+  font-size: 0.8125rem;
+}
+
+.timeInput {
+  width: 96px;
+  font-variant-numeric: tabular-nums;
+}
+
+.timeInput[aria-invalid='true'] {
+  border-color: var(--color-red);
+}
+
+.warning {
+  padding: 8px 12px;
+  border-radius: var(--radius);
+  background: #fef3c7;
+  color: var(--color-amber);
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+
+.warning p {
+  margin: 0;
+}
+
+.panelActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--color-line);
+}
+
+/* ---------- Zoomed time bar ---------- */
+
+.zoom {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.zoomTrack {
+  position: relative;
+  height: 72px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius);
+  /* Hatched = no word recognised there. */
+  background: repeating-linear-gradient(135deg, #eef2f6 0 6px, #f8fafc 6px 12px);
+  touch-action: none;
+}
+
+.zoomRegion {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: #15803d22;
+}
+
+.zoomHandle {
+  top: 50%;
+  z-index: 3;
+}
+
+.zoomHandle::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: -30px;
+  bottom: -30px;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--color-green);
+  pointer-events: none;
+}
+
+.word {
+  position: absolute;
+  top: 18px;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border: 1px solid var(--color-primary);
+  border-radius: 4px;
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+  font-size: 0.75rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* A word too narrow for its block shows in full on hover (and in the chips below). */
+.word:hover {
+  z-index: 2;
+  overflow: visible;
+}
+
+.word:hover .wordLabel {
+  padding: 2px 4px;
+  border-radius: 4px;
+  background: var(--color-text);
+  color: var(--color-panel);
+}
+
+.wordLabel {
+  padding: 0 2px;
+}
+
+.wordNeighbour {
+  border-style: dashed;
+  border-color: var(--color-muted);
+  background: var(--color-panel);
+  color: var(--color-muted);
+  font-weight: 400;
+}
+
+.wordCut,
+.wordOutside {
+  border-color: var(--color-amber);
+  background: #fef3c7;
+  color: var(--color-amber);
+}
+
+.gap {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  z-index: 1;
+  width: 16px;
+  margin-left: -8px;
+  padding: 0;
+  display: flex;
+  justify-content: center;
+  border: 0;
+  background: none;
+  cursor: col-resize;
+}
+
+.gapLine {
+  width: 0;
+  height: 100%;
+  border-left: 2px dashed transparent;
+}
+
+.gap:hover .gapLine,
+.gap:focus-visible .gapLine {
+  border-left-color: var(--color-primary);
+}
+
+.playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--color-red);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.zoomScale {
+  display: flex;
+  justify-content: space-between;
+  color: var(--color-muted);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Word chips ---------- */
+
+.words {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.wordRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.iconBtn {
+  min-width: 36px;
+  padding: 4px 8px;
+}
+
+.wordChip {
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  border: 1px solid var(--color-line);
+  border-radius: 999px;
+  background: var(--color-panel);
+  overflow: hidden;
+}
+
+.wordChipMarked {
+  border-color: var(--color-amber);
+  background: #fef3c7;
+}
+
+.wordChipText,
+.wordChipX {
+  height: 100%;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.wordChipText {
+  padding: 0 6px 0 12px;
+  cursor: text;
+}
+
+.wordChipX {
+  width: 28px;
+  color: var(--color-muted);
+}
+
+.wordChipText:hover,
+.wordChipX:hover:not(:disabled) {
+  background: var(--color-hover);
+}
+
+.wordChipX:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.wordInput {
+  height: 32px;
+  padding: 0 10px;
+  border: 2px solid var(--color-primary);
+  border-radius: 999px;
+}
+
+.wordInput[aria-invalid='true'] {
+  border-color: var(--color-red);
+}
+
+.addWord {
+  padding: 4px 12px;
+  border-style: dashed;
+  border-radius: 999px;
+}
+
+.fieldError {
+  margin: 0;
+  color: var(--color-red);
+  font-size: 0.8125rem;
+}

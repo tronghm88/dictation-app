@@ -25,20 +25,36 @@ export function useIsDictationCapable(): boolean {
   return useSyncExternalStore(subscribe, snapshot, () => true);
 }
 
-/** Shown instead of the lesson on phones: no player and no input (spec US2 scenario 9). */
-export function DesktopOnly() {
+interface DesktopOnlyProps {
+  /** Heading; the dictation text by default. */
+  title?: string;
+  /** Paragraph under the heading; `null` shows none. */
+  text?: string | null;
+  /** Where the button goes and what it says. */
+  link?: { to: string; label: string };
+}
+
+const DICTATION_TEXT =
+  'Luyện nghe chép cần bàn phím và màn hình lớn. Hãy mở bài học này trên máy tính. Trên điện thoại bạn vẫn có thể thêm video, xem danh sách video và ôn thẻ ghi nhớ.';
+
+/**
+ * Shown instead of the lesson on phones: no player and no input (spec US2 scenario 9). The lesson
+ * editor (spec 005) shows it with its own text.
+ */
+export function DesktopOnly({
+  title = 'Hãy dùng máy tính để luyện nghe chép',
+  text = DICTATION_TEXT,
+  link = { to: '/videos', label: 'Về danh sách video' },
+}: DesktopOnlyProps = {}) {
   return (
     <section className={styles.desktopOnly} aria-labelledby="desktop-only-title">
       <span className={styles.desktopIcon} aria-hidden="true">
         💻
       </span>
-      <h1 id="desktop-only-title">Hãy dùng máy tính để luyện nghe chép</h1>
-      <p>
-        Luyện nghe chép cần bàn phím và màn hình lớn. Hãy mở bài học này trên máy tính. Trên điện thoại bạn
-        vẫn có thể thêm video, xem danh sách video và ôn thẻ ghi nhớ.
-      </p>
-      <Link to="/videos" className="btn">
-        Về danh sách video
+      <h1 id="desktop-only-title">{title}</h1>
+      {text !== null && <p>{text}</p>}
+      <Link to={link.to} className="btn">
+        {link.label}
       </Link>
     </section>
   );
