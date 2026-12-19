@@ -219,9 +219,9 @@ learner; restore a previous version.
 
 ## Phase 9: Polish & Cross-Cutting
 
-- [ ] T085 [P] Contract tests for the new routes against `packages/contracts/openapi.yaml` in `apps/api/test/contract/editor.contract.spec.ts`
+- [X] T085 [P] Contract tests for the new routes against `packages/contracts/openapi.yaml` in `apps/api/test/contract/editor.contract.spec.ts`
 - [ ] T086 [P] Security review of the moderator surface (role check on every route, no email/user id in moderator DTOs, word timings only on editor routes, library-only queries) with the `speckit:security-auditor` agent; record findings in `specs/005-moderator-lesson-editor/checklists/security.md`
-- [ ] T087 [P] Update the moderator/editor sections of `README.md` (roles, routes, `EDITOR_*`) and the data-handling note if its text mentions who can see reports (`apps/web/src/app/meta.ts` or the note's source)
+- [X] T087 [P] Update the moderator/editor sections of `README.md` (roles, routes, `EDITOR_*`) and the data-handling note if its text mentions who can see reports (`apps/web/src/app/meta.ts` or the note's source)
 - [ ] T087a Usability check (SC-001, SC-002, SC-006): prepare a 10-minute library lesson with 5 bad sentences (silence, too long, wrong word, extra word, empty); run a timed session with 2–5 real moderators on a dev stack, no help given; record per person the time for one split/trim, the total time for the lesson and first-try success, plus the main problems, in `specs/005-moderator-lesson-editor/usability.md`; fix the worst problems before release
 - [ ] T088 Run `specs/005-moderator-lesson-editor/quickstart.md` §1–§7 on a dev stack and fix any gap
 - [ ] T089 Full regression: `npm run lint && npm run typecheck && npm test`, `cd apps/worker && uv run pytest`, `npx playwright test` in `apps/web`
