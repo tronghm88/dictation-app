@@ -10,11 +10,13 @@ const user = {
   lastSignInAt: null,
   // spec 004 FR-011, FR-021 (contracts/admin-api-delta.md)
   libraryAccess: false,
+  // spec 005 FR-001, FR-004
+  isModerator: false,
   dailyLessonQuota: { mode: 'default', value: 1 },
 };
 
 describe('admin api contract (spec 003 FR-032, spec 004 FR-011/FR-021)', () => {
-  it('AdminUser has exactly id, name, email, status, createdAt, lastSignInAt, libraryAccess, dailyLessonQuota', () => {
+  it('AdminUser has exactly id, name, email, status, createdAt, lastSignInAt, libraryAccess, isModerator, dailyLessonQuota', () => {
     const page = { items: [user], page: 1, pageSize: 50, total: 1, pendingCount: 1 };
     expect(validateResponse('GET', '/admin/users', 200, page).valid).toBe(true);
     expect(
@@ -38,6 +40,16 @@ describe('admin api contract (spec 003 FR-032, spec 004 FR-011/FR-021)', () => {
       true,
     );
     expect(validateResponse('POST', '/admin/users/{id}/approve', 200, noQuota).valid).toBe(false);
+  });
+
+  it('isModerator is a required boolean on every user item and on the moderator action (spec 005 FR-004)', () => {
+    const page = (item: object) => ({ items: [item], page: 1, pageSize: 50, total: 1, pendingCount: 0 });
+    const { isModerator: _m, ...noRole } = user;
+    expect(validateResponse('GET', '/admin/users', 200, page(noRole)).valid).toBe(false);
+    expect(validateResponse('GET', '/admin/users', 200, page({ ...user, isModerator: 'yes' })).valid).toBe(false);
+    expect(validateResponse('PUT', '/admin/users/{id}/moderator', 200, { ...user, isModerator: true }).valid).toBe(true);
+    expect(validateResponse('PUT', '/admin/users/{id}/moderator', 200, noRole).valid).toBe(false);
+    expect(validateResponse('POST', '/admin/users/{id}/disable', 200, noRole).valid).toBe(false);
   });
 
   it('dailyLessonQuota is { mode: default | custom | unlimited, value: 0–1000 | null } and nothing else', () => {

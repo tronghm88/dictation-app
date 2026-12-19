@@ -15,6 +15,7 @@ const LIST_QUERY_SCHEMA = {
   properties: {
     q: { type: 'string', minLength: 1, maxLength: 320 },
     status: { enum: ['pending', 'active', 'disabled'] },
+    moderator: { enum: ['true', 'false'] },
     page: { type: 'string', pattern: '^[1-9][0-9]{0,5}$' },
   },
 } as const;
@@ -33,7 +34,8 @@ const DAILY_QUOTA_SCHEMA = {
   properties: { mode: { enum: ['default', 'custom', 'unlimited'] }, value: {} },
 } as const;
 
-const LIBRARY_ACCESS_SCHEMA = {
+/** `{ enabled: boolean }`: library access and the moderator role (spec 005). */
+const ENABLED_SCHEMA = {
   type: 'object',
   required: ['enabled'],
   additionalProperties: false,
@@ -71,8 +73,17 @@ export class AdminUsersController {
 
   @Get()
   list(@Query() query: unknown): Promise<AdminUserPageDto> {
-    const q = validateBody<{ q?: string; status?: UserStatus; page?: string }>(LIST_QUERY_SCHEMA, query, 422);
-    return this.users.list({ q: q.q, status: q.status, page: q.page ? Number(q.page) : 1 });
+    const q = validateBody<{ q?: string; status?: UserStatus; moderator?: 'true' | 'false'; page?: string }>(
+      LIST_QUERY_SCHEMA,
+      query,
+      422,
+    );
+    return this.users.list({
+      q: q.q,
+      status: q.status,
+      moderator: q.moderator === undefined ? undefined : q.moderator === 'true',
+      page: q.page ? Number(q.page) : 1,
+    });
   }
 
   @Post(':id/approve')
@@ -134,8 +145,23 @@ export class AdminUsersController {
     @CurrentAdmin() admin: AdminIdentity,
     @Req() req: Request,
   ): Promise<AdminUserDto> {
-    const { enabled } = validateBody<{ enabled: boolean }>(LIBRARY_ACCESS_SCHEMA, body, 422);
+    const { enabled } = validateBody<{ enabled: boolean }>(ENABLED_SCHEMA, body, 422);
     return this.users.setLibraryAccess(id, enabled, { adminId: admin.adminId, ip: req.ip });
+  }
+
+  /**
+   * spec 005 FR-001 to FR-004: 200 user item; 409 not_active when turning the role on for a
+   * pending or disabled account; 404 unknown id or the library account; 422 bad body.
+   */
+  @Put(':id/moderator')
+  setModerator(
+    @Param('id') id: string,
+    @Body() body: unknown,
+    @CurrentAdmin() admin: AdminIdentity,
+    @Req() req: Request,
+  ): Promise<AdminUserDto> {
+    const { enabled } = validateBody<{ enabled: boolean }>(ENABLED_SCHEMA, body, 422);
+    return this.users.setModerator(id, enabled, { adminId: admin.adminId, ip: req.ip });
   }
 
   @Post(':id/password')

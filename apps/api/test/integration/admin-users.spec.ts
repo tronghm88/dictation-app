@@ -79,6 +79,7 @@ describe('admin user management (spec 003 US4, US6, US7)', () => {
         'dailyLessonQuota',
         'email',
         'id',
+        'isModerator',
         'lastSignInAt',
         'libraryAccess',
         'name',
@@ -554,6 +555,124 @@ describe('admin user management (spec 003 US4, US6, US7)', () => {
       expect(row.libraryAccess).toBe(false);
       const item = (await list()).body.items.find((i: { id: string }) => i.id === row.id);
       expect(item).toMatchObject({ libraryAccess: false });
+    });
+  });
+
+  describe('spec 005 US1: moderator role (FR-001 to FR-004)', () => {
+    const setModerator = (id: string, body: unknown) =>
+      http()
+        .put(`/api/admin/users/${id}/moderator`)
+        .set('Origin', TEST_ORIGIN)
+        .set('Cookie', cookie)
+        .send(body as object);
+    const stored = async (id: string) =>
+      (await testPrisma().user.findUniqueOrThrow({ where: { id }, select: { isModerator: true } })).isModerator;
+
+    it('turns the role on and off with one audit row each; isModerator is in the row', async () => {
+      const u = await createUser('mod@example.com', 'some password 1');
+
+      const on = await setModerator(u.id, { enabled: true });
+      expect(on.status).toBe(200);
+      expectMatchesContract(on, 'PUT', '/admin/users/{id}/moderator');
+      expect(on.body).toMatchObject({ id: u.id, isModerator: true, status: 'active' });
+      expect(await stored(u.id)).toBe(true);
+      // turning it on again is allowed (idempotent)
+      expect((await setModerator(u.id, { enabled: true })).status).toBe(200);
+
+      const off = await setModerator(u.id, { enabled: false });
+      expect(off.status).toBe(200);
+      expectMatchesContract(off, 'PUT', '/admin/users/{id}/moderator');
+      expect(off.body.isModerator).toBe(false);
+      expect(await stored(u.id)).toBe(false);
+
+      const audit = await testPrisma().auditEvent.findMany({
+        where: { kind: { in: ['moderator_on', 'moderator_off'] } },
+        orderBy: { at: 'asc' },
+      });
+      expect(audit.map((a) => [a.kind, a.outcome, a.targetUserId, a.detail])).toEqual([
+        ['moderator_on', 'ok', u.id, {}],
+        ['moderator_on', 'ok', u.id, {}],
+        ['moderator_off', 'ok', u.id, {}],
+      ]);
+      expect(audit[0]!.adminId).not.toBeNull();
+      expect(audit[0]!.targetEmailMasked).toBe('m***@example.com');
+      expect(JSON.stringify(audit)).not.toContain('mod@example.com');
+    });
+
+    it.each(['pending', 'disabled'] as const)('409 not_active when turning the role on for a %s account; nothing changes', async (status) => {
+      const u = await createUser(`${status}@example.com`, 'some password 1', status);
+      const res = await setModerator(u.id, { enabled: true });
+      expect(res.status).toBe(409);
+      expectMatchesContract(res, 'PUT', '/admin/users/{id}/moderator');
+      expect(res.body.code).toBe('not_active');
+      expect(await stored(u.id)).toBe(false);
+      expect(await testPrisma().auditEvent.count({ where: { kind: 'moderator_on', outcome: 'ok' } })).toBe(0);
+    });
+
+    it('keeps the flag when the account is disabled, and allows turning it off then', async () => {
+      const u = await createUser('mod@example.com', 'some password 1');
+      await setModerator(u.id, { enabled: true });
+      const disabled = await act(u.id, 'disable');
+      expect(disabled.status).toBe(200);
+      expect(disabled.body).toMatchObject({ status: 'disabled', isModerator: true });
+      expect(await stored(u.id)).toBe(true);
+      const enabled = await act(u.id, 'enable');
+      expect(enabled.body).toMatchObject({ status: 'active', isModerator: true });
+
+      await act(u.id, 'disable');
+      const off = await setModerator(u.id, { enabled: false });
+      expect(off.status).toBe(200);
+      expect(off.body).toMatchObject({ status: 'disabled', isModerator: false });
+    });
+
+    it('lists isModerator on every row and filters with ?moderator=true|false', async () => {
+      const a = await createUser('a@example.com', 'some password 1');
+      const b = await createUser('b@example.com', 'some password 1');
+      await createUser('c@example.com', 'some password 1', 'pending');
+      await setModerator(a.id, { enabled: true });
+
+      const all = await list();
+      expectMatchesContract(all, 'GET', '/admin/users');
+      expect(
+        Object.fromEntries(all.body.items.map((u: { email: string; isModerator: boolean }) => [u.email, u.isModerator])),
+      ).toEqual({ 'a@example.com': true, 'b@example.com': false, 'c@example.com': false });
+
+      const mods = await list({ moderator: 'true' });
+      expect(mods.status).toBe(200);
+      expectMatchesContract(mods, 'GET', '/admin/users');
+      expect(mods.body.items.map((u: { id: string }) => u.id)).toEqual([a.id]);
+      expect(mods.body.total).toBe(1);
+      expect(mods.body.pendingCount).toBe(1);
+
+      const others = await list({ moderator: 'false', status: 'active' });
+      expect(others.body.items.map((u: { id: string }) => u.id)).toEqual([b.id]);
+      expect((await list({ moderator: 'yes' })).status).toBe(422);
+    });
+
+    it('404 for an unknown id and for the library account; 422 for a bad body; needs an admin session and the Origin', async () => {
+      expect((await setModerator(uuidv7(), { enabled: true })).status).toBe(404);
+      expect((await setModerator('not-a-uuid', { enabled: true })).status).toBe(404);
+      const library = await testPrisma().user.findFirstOrThrow({ where: { kind: 'library' } });
+      expect((await setModerator(library.id, { enabled: true })).status).toBe(404);
+
+      const u = await createUser('a@example.com', 'some password 1');
+      for (const body of [{}, { enabled: 'yes' }, { enabled: true, extra: 1 }]) {
+        expect((await setModerator(u.id, body)).status).toBe(422);
+      }
+      expect(
+        (await http().put(`/api/admin/users/${u.id}/moderator`).set('Origin', TEST_ORIGIN).send({ enabled: true })).status,
+      ).toBe(401);
+      expect(
+        (await http().put(`/api/admin/users/${u.id}/moderator`).set('Cookie', cookie).send({ enabled: true })).status,
+      ).toBe(403);
+      // a learner token never reaches /admin/* (Principle III), even a moderator's
+      await setModerator(u.id, { enabled: true });
+      const token = (await login(u.email, u.password)).body.accessToken as string;
+      expect(
+        (await http().put(`/api/admin/users/${u.id}/moderator`).set('Origin', TEST_ORIGIN).set('Authorization', `Bearer ${token}`).send({ enabled: false })).status,
+      ).toBe(401);
+      expect(await stored(u.id)).toBe(true);
+      expect(await testPrisma().auditEvent.count({ where: { kind: { in: ['moderator_on', 'moderator_off'] } } })).toBe(1);
     });
   });
 });

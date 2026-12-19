@@ -19,6 +19,8 @@ export interface AdminUserDto {
   lastSignInAt: string | null;
   /** spec 004 FR-011 */
   libraryAccess: boolean;
+  /** spec 005 FR-001: the stored flag; kept while the account is disabled */
+  isModerator: boolean;
   /** spec 004 FR-021: for `default` the value is the current LESSON_DAILY_QUOTA_DEFAULT */
   dailyLessonQuota: { mode: 'default' | 'custom' | 'unlimited'; value: number | null };
 }
@@ -39,6 +41,7 @@ const FIELDS = {
   createdAt: true,
   lastSignInAt: true,
   libraryAccess: true,
+  isModerator: true,
   dailyLessonQuota: true,
   dailyLessonQuotaUnlimited: true,
 } as const;
@@ -52,6 +55,7 @@ type Row = {
   createdAt: Date;
   lastSignInAt: Date | null;
   libraryAccess: boolean;
+  isModerator: boolean;
   dailyLessonQuota: number | null;
   dailyLessonQuotaUnlimited: boolean;
 };
@@ -73,6 +77,7 @@ function toDto(r: Row, quotaDefault: number): AdminUserDto {
     createdAt: r.createdAt.toISOString(),
     lastSignInAt: r.lastSignInAt ? r.lastSignInAt.toISOString() : null,
     libraryAccess: r.libraryAccess,
+    isModerator: r.isModerator,
     dailyLessonQuota: {
       mode: q.mode,
       value: q.mode === 'unlimited' ? null : q.mode === 'default' ? quotaDefault : q.value,
@@ -103,7 +108,13 @@ export class AdminUsersService {
     @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
 
-  async list(filter: { q?: string; status?: UserStatus; page: number }): Promise<AdminUserPageDto> {
+  async list(filter: {
+    q?: string;
+    status?: UserStatus;
+    /** spec 005 FR-004: true = only moderators, false = only non-moderators */
+    moderator?: boolean;
+    page: number;
+  }): Promise<AdminUserPageDto> {
     const pageSize = SERVER_DEFAULTS.admin.pageSize;
     // learners only: the system library account is never listed (spec 004 research R1)
     const conditions: Prisma.Sql[] = [Prisma.sql`kind = 'learner'`];
@@ -113,13 +124,14 @@ export class AdminUsersService {
       conditions.push(Prisma.sql`(email ILIKE ${like} OR display_name ILIKE ${like})`);
     }
     if (filter.status) conditions.push(Prisma.sql`status = ${filter.status}::user_status`);
+    if (filter.moderator !== undefined) conditions.push(Prisma.sql`is_moderator = ${filter.moderator}`);
     const where = Prisma.sql`WHERE ${Prisma.join(conditions, ' AND ')}`;
     const offset = (filter.page - 1) * pageSize;
 
     const [items, counts] = await Promise.all([
       this.prisma.$queryRaw<Row[]>`
         SELECT id, display_name AS "displayName", email::text AS email, status, created_at AS "createdAt", last_sign_in_at AS "lastSignInAt",
-               library_access AS "libraryAccess", daily_lesson_quota AS "dailyLessonQuota",
+               library_access AS "libraryAccess", is_moderator AS "isModerator", daily_lesson_quota AS "dailyLessonQuota",
                daily_lesson_quota_unlimited AS "dailyLessonQuotaUnlimited"
         FROM users ${where}
         ORDER BY created_at DESC, id DESC
@@ -262,6 +274,50 @@ export class AdminUsersService {
       targetEmail: before.email,
       ip: actor.ip,
       detail: auditDetail.libraryAccess(enabled),
+    });
+    return this.toDto(await this.prisma.user.findUniqueOrThrow({ where: { id }, select: FIELDS }));
+  }
+
+  /**
+   * Gives or removes the moderator role (spec 005 FR-001 to FR-004, research R1). On only for an
+   * active learner: a conditional update, so a pending or disabled account (or one disabled
+   * meanwhile) gives `409 not_active` and nothing changes. Off always works, also for a disabled
+   * account (the flag is otherwise kept when the account is disabled). The role is read on every
+   * request, so the change applies at the learner's next request. Audit `moderator_on` /
+   * `moderator_off`.
+   */
+  async setModerator(id: string, enabled: boolean, actor: Actor): Promise<AdminUserDto> {
+    const before = await this.find(id);
+    const kind: AuditKind = enabled ? 'moderator_on' : 'moderator_off';
+    const res = await this.prisma.user.updateMany({
+      where: enabled ? { id, kind: 'learner', status: 'active' } : { id, kind: 'learner' },
+      data: { isModerator: enabled },
+    });
+    if (res.count === 0) {
+      const now = await this.prisma.user.findUnique({ where: { id }, select: { status: true } });
+      await this.audit.record({
+        kind,
+        outcome: 'not_active',
+        adminId: actor.adminId,
+        targetUserId: id,
+        targetEmail: before.email,
+        ip: actor.ip,
+        detail: enabled ? auditDetail.moderatorOn() : auditDetail.moderatorOff(),
+      });
+      throw new ProblemException(409, {
+        code: 'not_active',
+        detail: 'Only an active account can be made a moderator.',
+        currentStatus: now?.status ?? null,
+      });
+    }
+    await this.audit.record({
+      kind,
+      outcome: 'ok',
+      adminId: actor.adminId,
+      targetUserId: id,
+      targetEmail: before.email,
+      ip: actor.ip,
+      detail: enabled ? auditDetail.moderatorOn() : auditDetail.moderatorOff(),
     });
     return this.toDto(await this.prisma.user.findUniqueOrThrow({ where: { id }, select: FIELDS }));
   }
