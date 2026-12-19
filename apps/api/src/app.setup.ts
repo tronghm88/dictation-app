@@ -9,10 +9,11 @@ import { problemType, sendProblem, statusTitle } from './common/http/problem';
 
 /**
  * Timeline saves and restores of the lesson editor (spec 005 contracts/editor-api.md): bodies up
- * to 2 MB, else `413 payload_too_large`. Every other route keeps the global limit.
+ * to 2 MB, else `413 payload_too_large`. Every other route keeps the global limit. Case-insensitive,
+ * like Express routing, so `/api/Moderation/...` cannot skip the limit.
  */
 const EDITOR_TIMELINE_PATH =
-  /^\/api\/(?:moderation\/lessons\/[^/]+\/timeline|admin\/library\/[^/]+\/editor\/(?:timeline|restore))\/?$/;
+  /^\/api\/(?:moderation\/lessons\/[^/]+\/timeline|admin\/library\/[^/]+\/editor\/(?:timeline|restore))\/?$/i;
 
 /** JSON body parser whose errors (malformed JSON, too large) are answered as problem details. */
 function jsonBody(limit: string, tooLargeCode = 'body_too_large') {

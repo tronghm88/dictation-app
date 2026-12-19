@@ -261,6 +261,12 @@ describe('PUT /moderation/lessons/{videoId}/timeline (spec 005 US2)', () => {
     const res = await saveTimeline(app, mod.accessToken, lesson.videoId, big);
     expect(res.status).toBe(413);
     expect(res.body.code).toBe('payload_too_large');
+    // routing ignores case, so the limit does too (security review L2)
+    const upper = await request(app.getHttpServer())
+      .put(`/api/Moderation/lessons/${lesson.videoId}/Timeline`)
+      .set('Authorization', `Bearer ${mod.accessToken}`)
+      .send(big);
+    expect(upper.status).toBe(413);
     // the global limit is unchanged: a 3 MB body elsewhere is not refused as too large
     const other = await request(app.getHttpServer())
       .post('/api/auth/login')

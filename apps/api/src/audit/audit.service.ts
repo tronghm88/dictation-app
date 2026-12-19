@@ -67,9 +67,10 @@ export interface LessonInfoChanges {
 export type ReportStatusValue = 'open' | 'resolved' | 'dismissed';
 
 /**
- * Detail builders for the spec 004 audit kinds. They take ids and changed values only, so lesson
- * titles, sentences and full emails cannot end up in the audit log (spec 003 R7 rules).
- * A category name is library organisation data, not lesson text or account data.
+ * Detail builders for the audit kinds. They take ids and changed values only, so sentences and
+ * full emails cannot end up in the audit log (spec 003 R7 rules). Library lesson details (a
+ * category name; the old and new title and tags in `lesson_info_set`, spec 005 data-model §7) are
+ * library organisation data, not learner data.
  */
 export const auditDetail = {
   /** `library_access_on` / `library_access_off` */
