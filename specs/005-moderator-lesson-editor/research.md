@@ -267,20 +267,22 @@ Layout (desktop only, reuse `DesktopOnly`): header with lesson title, two tabs *
 học** and **Timeline** (FR-010), each with its own Save/Discard and an unsaved-changes guard
 (`useBlocker`, FR-011). Timeline tab: player at the top (existing `player-controller`, YouTube
 IFrame or audio element — no waveform, because YouTube audio cannot be read in the browser and
-must not be downloaded, Principle I/Playback). **One page, expanding row** (owner decision
-2026-12-19, analyze discussion): all sentences in one scrolling list of compact rows (number,
-flag chips, report count, start–end, length, words as text; "only flagged" toggle). Clicking a
-row, or ↑/↓, opens it **in place** and closes the previous one; only one row is open, so a
-400-row lesson stays fast. The open row holds, together: a zoomed time bar (sentence ±3 s) with
-word blocks placed by their times (gaps = no speech), draggable start/end handles, click a gap
+must not be downloaded, Principle I/Playback). **List + side panel** (owner decision 2026-12-19, after trying both clickable mockups on the
+canvas "Lesson editor layouts"; both layouts have the same functions): left, one scrolling list
+of compact rows (number, flag chips, report count, start–end, length, words as text; "only
+flagged" toggle); clicking a row, or ↑/↓, selects it. Right, a fixed panel for the selected
+sentence holding, together: a zoomed time bar (sentence ±3 s) with word blocks placed by their
+times (gaps = no speech, neighbours' words dashed), draggable start/end handles, click a gap
 between words to split; a words row of chips (click to change, ✕ to delete, "+ từ" to add, ⇤
 moves the first word to the previous sentence, ⇥ moves the last word to the next one — only
 boundary words can move, because sentences follow each other in time); warnings ("cut word",
 "word outside the sentence", never blocking); buttons Merge with next, Delete, play / play 2 s
-before / after, ±0.1 s nudges, "set to play position". Playback follows the open row. Keyboard
-shortcuts (↑/↓ open previous/next row, Space play, `[`/`]` nudge start, `{`/`}` nudge end, `S`
-split at the playhead word gap, Ctrl+Z/Ctrl+Shift+Z). A "list + side panel" layout was
-mocked up as the alternative (canvas "Lesson editor layouts"). Draft state is a reducer over `@dictation/timeline` operations
+before / after, ±0.1 s nudges, "set to play position". Playback follows the selected sentence.
+Keyboard shortcuts (↑/↓ select previous/next, Space play, `[`/`]` nudge start, `{`/`}` nudge
+end, `S` split at the playhead word gap, Ctrl+Z/Ctrl+Shift+Z). Mockup finding: at ~560 px the
+panel's time bar cannot show word labels; the panel MUST be at least 720 px wide on a 1440 px
+screen (list `minmax(480px, 1fr)`, panel `minmax(720px, 1.4fr)`), and when a block is still
+too narrow its word shows on hover/focus and in the words row below. Draft state is a reducer over `@dictation/timeline` operations
 with an undo stack. A 400-row list uses CSS `content-visibility: auto` (no new dependency);
 **Verify** SC-007 on a 30-minute lesson.
 

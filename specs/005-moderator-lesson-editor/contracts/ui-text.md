@@ -34,7 +34,7 @@ máy tính.").
 | Filter | "Chỉ hiện câu cần xem" |
 | Sentence actions | "Nghe", "Nghe 2 giây trước", "Nghe 2 giây sau", "Tách câu tại đây", "Gộp với câu sau", "Chuyển từ đầu lên câu trước", "Chuyển từ cuối xuống câu sau", "Sửa từ", "Xoá câu", "Đặt đầu câu = vị trí đang phát", "Đặt cuối câu = vị trí đang phát" |
 | Split hint | "Bấm vào khoảng giữa hai từ để tách câu" |
-| Word chips (open row) | "+ từ"; icon buttons with aria-label "Sửa từ {w}", "Xoá từ {w}", "Chuyển từ đầu lên câu trước", "Chuyển từ cuối xuống câu sau" |
+| Word chips (side panel) | "+ từ"; icon buttons with aria-label "Sửa từ {w}", "Xoá từ {w}", "Chuyển từ đầu lên câu trước", "Chuyển từ cuối xuống câu sau" |
 | Cut-word warning | "Mốc thời gian này cắt ngang từ “{w}”." |
 | Word-outside warning | "Từ “{w}” nằm ngoài thời gian của câu. Hãy sửa câu nếu cần." |
 | Save refused | "Chưa lưu được: {n} câu cần sửa." + list "Câu {i}: {problem}" |
