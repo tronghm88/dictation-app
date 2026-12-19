@@ -737,6 +737,62 @@ describe('LessonPage library lesson (spec 004 US1, T022)', () => {
   });
 });
 
+describe('LessonPage "Sửa bài học" (spec 005 FR-009, T061)', () => {
+  const libraryLesson = (openReports?: number) =>
+    lesson({
+      video: {
+        id: VIDEO,
+        youtubeId: 'abcdefghijk',
+        title: 'Small talk',
+        status: 'ready',
+        origin: 'library',
+        canCorrect: false,
+        ...(openReports === undefined ? {} : { openReports }),
+      },
+    });
+  const editLink = () => screen.queryByRole('link', { name: /^Sửa bài học/ });
+
+  it('shows moderators the editor link with the open report count in the header', async () => {
+    await openLesson(
+      backend({
+        [`GET /videos/${VIDEO}/lesson`]: [json(200, libraryLesson(2))],
+        'GET /me/role': [json(200, { isModerator: true })],
+      }),
+    );
+    const link = await screen.findByRole('link', { name: 'Sửa bài học (2 báo cáo)' });
+    expect(link).toHaveAttribute('href', `/videos/${VIDEO}/edit`);
+    expect(link.closest('header')).not.toBeNull();
+  });
+
+  it('shows no badge without open reports', async () => {
+    await openLesson(
+      backend({
+        [`GET /videos/${VIDEO}/lesson`]: [json(200, libraryLesson(0))],
+        'GET /me/role': [json(200, { isModerator: true })],
+      }),
+    );
+    expect(await screen.findByRole('link', { name: 'Sửa bài học' })).toBeInTheDocument();
+    expect(screen.queryByTestId('open-reports')).not.toBeInTheDocument();
+  });
+
+  it('shows nothing to a learner who is not a moderator', async () => {
+    const fetch = backend({
+      [`GET /videos/${VIDEO}/lesson`]: [json(200, libraryLesson())],
+      'GET /me/role': [json(200, { isModerator: false })],
+    });
+    await openLesson(fetch);
+    await waitFor(() => expect(calls(fetch, 'GET', '/me/role')).toHaveLength(1));
+    expect(editLink()).not.toBeInTheDocument();
+  });
+
+  it('shows nothing on own lessons of a moderator', async () => {
+    const fetch = backend({ 'GET /me/role': [json(200, { isModerator: true })] });
+    await openLesson(fetch);
+    await waitFor(() => expect(calls(fetch, 'GET', '/me/role')).toHaveLength(1));
+    expect(editLink()).not.toBeInTheDocument();
+  });
+});
+
 describe('LessonPage suggest to library (spec 004 US4, T053)', () => {
   const limitsBody = (access: boolean) => ({
     dailyLessonQuota: 1,

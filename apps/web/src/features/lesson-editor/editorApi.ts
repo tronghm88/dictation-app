@@ -35,6 +35,12 @@ export interface ReportPage<R extends SegmentReportCore = SegmentReport> {
   total: number;
 }
 
+/** Choices of the Info tab (spec 005 FR-012): the categories and existing tags it can offer. */
+export interface InfoOptions {
+  categories: Array<Schemas['Category']>;
+  tags: string[];
+}
+
 export interface ReportQuery {
   /** Without a status the api lists open reports only. */
   status?: SegmentReportStatus;
@@ -49,6 +55,11 @@ export interface EditorApi<R extends SegmentReportCore = SegmentReport> {
   load(videoId: string, signal?: AbortSignal): Promise<EditorLesson>;
   /** `PUT {base}/info`; `409 info_conflict`, `422 invalid_title|invalid_tags`, `404 category_not_found`. */
   saveInfo(videoId: string, body: InfoSaveRequest): Promise<EditorVideo>;
+  /**
+   * Categories and existing tags for the Info tab. Optional: without it the tab offers only the
+   * lesson's own category and no tag suggestions.
+   */
+  infoOptions?(signal?: AbortSignal): Promise<InfoOptions>;
   /** `PUT {base}/timeline`; `409 timeline_conflict`, `422 invalid_timeline`, `413 payload_too_large`. */
   saveTimeline(videoId: string, body: TimelineSaveRequest): Promise<TimelineSaveResponse>;
   /** `GET {base}/history`, newest first. */
@@ -69,6 +80,12 @@ export function createModeratorEditorApi(api: ApiClient): EditorApi {
     kind: 'moderator',
     load: (videoId, signal) => api.get('/moderation/lessons/{videoId}', { params: { videoId }, signal }),
     saveInfo: (videoId, body) => api.put('/moderation/lessons/{videoId}/info', { params: { videoId }, body }),
+    // No moderator category list exists: the library filters hold every category and tag used by
+    // a readable library lesson (a category without any lesson is not offered).
+    infoOptions: async (signal) => {
+      const f = await api.get('/library/filters', { signal });
+      return { categories: f.categories, tags: f.tags };
+    },
     saveTimeline: (videoId, body) =>
       api.put('/moderation/lessons/{videoId}/timeline', { params: { videoId }, body }),
     history: (videoId, signal) =>
