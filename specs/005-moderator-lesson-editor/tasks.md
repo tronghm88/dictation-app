@@ -205,9 +205,9 @@ restore.
 **Independent test**: spec US5 — as admin, edit timeline and info of a library lesson, check as a
 learner; restore a previous version.
 
-- [ ] T079 [P] [US5] Integration tests: admin editor/info/timeline/history routes work with `LIBRARY_ENABLED=false`; admin reports show full emails; restore creates a new version with `restoredFrom`, moves learners (US6 rules), audit `timeline_restore`; admin cookie refused on `/moderation/*`, in `apps/api/test/integration/admin-editor.spec.ts`
-- [ ] T080 [US5] Implement `LessonEditorService.restore` (snapshot of version N as the desired list through the writer) in `apps/api/src/lesson-editor/lesson-editor.service.ts`
-- [ ] T081 [US5] Create `AdminEditorController` (`/admin/library/:id/editor`, `/info`, `/timeline`, `/history`, `/restore`, `/admin/reports`, `/count`, `/:id/status`) with `AdminSessionGuard` in `apps/api/src/lesson-editor/admin-editor.controller.ts`
+- [X] T079 [P] [US5] Integration tests: admin editor/info/timeline/history routes work with `LIBRARY_ENABLED=false`; admin reports show full emails; restore creates a new version with `restoredFrom`, moves learners (US6 rules), audit `timeline_restore`; admin cookie refused on `/moderation/*`, in `apps/api/test/integration/admin-editor.spec.ts`
+- [X] T080 [US5] Implement `LessonEditorService.restore` (snapshot of version N as the desired list through the writer) in `apps/api/src/lesson-editor/lesson-editor.service.ts`
+- [X] T081 [US5] Create `AdminEditorController` (`/admin/library/:id/editor`, `/info`, `/timeline`, `/history`, `/restore`, `/admin/reports`, `/count`, `/:id/status`) with `AdminSessionGuard` in `apps/api/src/lesson-editor/admin-editor.controller.ts`
 - [X] T082 [P] [US5] Admin implementation of the editor API adapter in `apps/web/src/admin/adminEditorApi.ts` (uses `apps/web/src/admin/adminClient.ts`)
 - [X] T083a [US5] Replace the meta form of `apps/web/src/admin/LibraryLessonPage.tsx` with a "Sửa bài học" link to `/admin/library/:id/edit?section=info` (keep the lesson details, level suggestion and other actions); update `apps/web/src/admin/LibraryLessonPage.test.tsx` (no more `PUT …/meta` calls)
 - [X] T083 [US5] Admin routes `library/:id/edit` and `reports` in `apps/web/src/admin/AdminRoot.tsx`, nav "Báo lỗi bài học" in `apps/web/src/admin/AdminLayout.tsx`, "Sửa bài học" + badge in `apps/web/src/admin/LibraryPage.tsx` and `apps/web/src/admin/LibraryLessonPage.tsx`
