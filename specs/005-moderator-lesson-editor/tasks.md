@@ -159,7 +159,7 @@ learner reopens.
 - [ ] T064 [P] [US6] Integration tests: the save does not write `lesson_progress`; on the learner's next `GET /videos/{id}/lesson` the position is remapped and `timeline_version` updated, only for that learner (another learner's row unchanged until they open the lesson); a learner two versions behind is mapped in one step; progress mapped (deleted sentence before → same spoken sentence), unchanged completed stay completed, split sentence not completed, past stats/streak/notebook unchanged, `409 lesson_updated` on stale `timelineVersion` for attempts and progress, in `apps/api/test/integration/lesson-editor-learners.spec.ts`
 - [ ] T065 [US6] Lazy remap in `getLesson` (scoped by `user_id`): when `lesson_progress.timeline_version` < `videos.timeline_version`, map the position with `mapPosition` from the `timeline_versions.snapshot` of the learner's version to the active sentences and update `current_segment_idx` and `timeline_version`; store the current version in `PUT /progress/{videoId}`, in `apps/api/src/lessons/lessons.service.ts` and `apps/api/src/practice/practice.service.ts` (schema column from T005/T006)
 - [ ] T066 [US6] Add `timelineVersion` to `LessonDto` in `apps/api/src/lessons/lessons.service.ts`; accept optional `timelineVersion` and answer `409 lesson_updated` in `apps/api/src/practice/practice.service.ts` and `apps/api/src/practice/practice-schemas.ts`
-- [ ] T067 [US6] Web: send `timelineVersion` with attempt and progress calls and, on `409 lesson_updated`, show "Bài học vừa được cập nhật. Đang tải lại…" and refetch the lesson in `apps/web/src/features/lesson/useAttempt.ts` and `apps/web/src/features/lesson/LessonPage.tsx`, with tests in `apps/web/src/features/lesson/useAttempt.test.tsx`
+- [X] T067 [US6] Web: send `timelineVersion` with attempt and progress calls and, on `409 lesson_updated`, show "Bài học vừa được cập nhật. Đang tải lại…" and refetch the lesson in `apps/web/src/features/lesson/useAttempt.ts` and `apps/web/src/features/lesson/LessonPage.tsx`, with tests in `apps/web/src/features/lesson/useAttempt.test.tsx`
 
 **Checkpoint**: MVP (US1 + US2 + US6) can be demonstrated and released to a private group.
 
@@ -190,8 +190,8 @@ opens it, fixes it, marks it resolved.
 - [X] T073 [US4] Store `video_id` and `snapshot_*` in `reportSegment` in `apps/api/src/lessons/lessons.service.ts`
 - [X] T074 [US4] Implement `ReportsService` (list, count, setStatus, masking per actor) in `apps/api/src/lesson-editor/reports.service.ts`
 - [X] T075 [US4] Add `GET reports`, `GET reports/count`, `PUT reports/:id/status` to `apps/api/src/lesson-editor/moderation.controller.ts`; add `openReports` to library list items for moderators in `apps/api/src/library/library.controller.ts` (or its service)
-- [ ] T076 [US4] `ReportsPage` (filters, grouped rows, masked reporter, "Mở trong trình sửa" → `/videos/:videoId/edit?section=timeline&sentence=…` selecting the active sentence covering `snapshotStart`, status actions with note) in `apps/web/src/features/lesson-editor/ReportsPage.tsx`, tests in `apps/web/src/features/lesson-editor/ReportsPage.test.tsx`
-- [ ] T077 [US4] Route `/moderation/reports` and nav item "Báo lỗi bài học" for moderators in `apps/web/src/app/routes.tsx` and `apps/web/src/app/layout/`; report marks on rows in `apps/web/src/features/lesson-editor/SentenceList.tsx`
+- [X] T076 [US4] `ReportsPage` (filters, grouped rows, masked reporter, "Mở trong trình sửa" → `/videos/:videoId/edit?section=timeline&sentence=…` selecting the active sentence covering `snapshotStart`, status actions with note) in `apps/web/src/features/lesson-editor/ReportsPage.tsx`, tests in `apps/web/src/features/lesson-editor/ReportsPage.test.tsx`
+- [X] T077 [US4] Route `/moderation/reports` and nav item "Báo lỗi bài học" for moderators in `apps/web/src/app/routes.tsx` and `apps/web/src/app/layout/`; report marks on rows in `apps/web/src/features/lesson-editor/SentenceList.tsx`
 - [ ] T078 [US4] Playwright e2e for the reports flow in `apps/web/tests/e2e/moderation-reports.spec.ts`
 
 **Checkpoint**: US4 independent test passes.
@@ -208,10 +208,10 @@ learner; restore a previous version.
 - [ ] T079 [P] [US5] Integration tests: admin editor/info/timeline/history routes work with `LIBRARY_ENABLED=false`; admin reports show full emails; restore creates a new version with `restoredFrom`, moves learners (US6 rules), audit `timeline_restore`; admin cookie refused on `/moderation/*`, in `apps/api/test/integration/admin-editor.spec.ts`
 - [ ] T080 [US5] Implement `LessonEditorService.restore` (snapshot of version N as the desired list through the writer) in `apps/api/src/lesson-editor/lesson-editor.service.ts`
 - [ ] T081 [US5] Create `AdminEditorController` (`/admin/library/:id/editor`, `/info`, `/timeline`, `/history`, `/restore`, `/admin/reports`, `/count`, `/:id/status`) with `AdminSessionGuard` in `apps/api/src/lesson-editor/admin-editor.controller.ts`
-- [ ] T082 [P] [US5] Admin implementation of the editor API adapter in `apps/web/src/admin/adminEditorApi.ts` (uses `apps/web/src/admin/adminClient.ts`)
-- [ ] T083a [US5] Replace the meta form of `apps/web/src/admin/LibraryLessonPage.tsx` with a "Sửa bài học" link to `/admin/library/:id/edit?section=info` (keep the lesson details, level suggestion and other actions); update `apps/web/src/admin/LibraryLessonPage.test.tsx` (no more `PUT …/meta` calls)
-- [ ] T083 [US5] Admin routes `library/:id/edit` and `reports` in `apps/web/src/admin/AdminRoot.tsx`, nav "Báo lỗi bài học" in `apps/web/src/admin/AdminLayout.tsx`, "Sửa bài học" + badge in `apps/web/src/admin/LibraryPage.tsx` and `apps/web/src/admin/LibraryLessonPage.tsx`
-- [ ] T084 [US5] History panel with "Khôi phục phiên bản {n}" (admin adapter only) in `apps/web/src/features/lesson-editor/HistoryPanel.tsx`, tests in `apps/web/src/features/lesson-editor/HistoryPanel.test.tsx`
+- [X] T082 [P] [US5] Admin implementation of the editor API adapter in `apps/web/src/admin/adminEditorApi.ts` (uses `apps/web/src/admin/adminClient.ts`)
+- [X] T083a [US5] Replace the meta form of `apps/web/src/admin/LibraryLessonPage.tsx` with a "Sửa bài học" link to `/admin/library/:id/edit?section=info` (keep the lesson details, level suggestion and other actions); update `apps/web/src/admin/LibraryLessonPage.test.tsx` (no more `PUT …/meta` calls)
+- [X] T083 [US5] Admin routes `library/:id/edit` and `reports` in `apps/web/src/admin/AdminRoot.tsx`, nav "Báo lỗi bài học" in `apps/web/src/admin/AdminLayout.tsx`, "Sửa bài học" + badge in `apps/web/src/admin/LibraryPage.tsx` and `apps/web/src/admin/LibraryLessonPage.tsx`
+- [X] T084 [US5] History panel with "Khôi phục phiên bản {n}" (admin adapter only) in `apps/web/src/features/lesson-editor/HistoryPanel.tsx`, tests in `apps/web/src/features/lesson-editor/HistoryPanel.test.tsx`
 
 **Checkpoint**: all stories independently testable.
 

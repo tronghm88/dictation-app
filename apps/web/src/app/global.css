@@ -123,6 +123,14 @@ button {
   margin: 0 0 12px;
 }
 
+.alert-info {
+  padding: 8px 12px;
+  border-radius: var(--radius);
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+  margin: 0 0 12px;
+}
+
 .page-status {
   padding: 24px;
   color: var(--color-muted);

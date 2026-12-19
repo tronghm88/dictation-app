@@ -78,3 +78,11 @@ Timeline section texts added at implementation: "← Về bài học", "Các t�
 gian" (`words_out_of_order`), "Từ phải có chữ hoặc số.", "Từ mới" (input label), "Chọn một câu ở
 danh sách bên trái để sửa.", "Lùi/Tiến đầu câu 0,1 giây" and "Lùi/Tiến cuối câu 0,1 giây",
 "Tách câu tại đây: sau “{w}”", "Không lưu được. Hãy thử lại.".
+
+Reports and admin texts added at implementation: "Đã thay đổi", "Trạng thái", "Tất cả bài học",
+"Ghi chú: ", "Không có báo cáo nào.", "Đang tải báo cáo…", "Không tải được danh sách báo cáo.",
+"Trang trước", "Trang sau", "Trang {p} / {n}", nav short label "Báo lỗi"; history panel "Phiên
+bản {n}", "Đang dùng", "Bản gốc", "Lưu hoặc bỏ thay đổi trước khi khôi phục.", "Chưa có thẻ".
+Editor links: `?section=timeline&segment=<id>` (active reported sentence) or `&at=<seconds>`
+(retired sentence: the active sentence containing that time, else the next, else the last);
+`?sentence=N` still works.

@@ -20,7 +20,7 @@ import {
   sentenceScore,
 } from '@dictation/grading';
 import type { GradingConfig } from '@dictation/grading';
-import { isApiError } from '../../api';
+import { isApiError, problemCode, problemMember } from '../../api';
 import type { ApiClient, AttemptProgress, AttemptProgressUpdate, TimeRange } from '../../api';
 import { expectedText, isDone } from './lessonModel';
 import type { Segment, SegmentStatus } from './lessonModel';
@@ -31,6 +31,25 @@ export const SAVE_INTERVAL_MS = 2000;
 export const SAVE_PROGRESS_ERROR =
   'Không lưu được tiến độ. Bạn vẫn có thể tiếp tục làm câu này; ứng dụng sẽ thử lưu lại.';
 export const SAVE_RESULT_ERROR = 'Không lưu được kết quả câu này. Hãy kiểm tra kết nối rồi thử lại.';
+
+/** contracts/ui-text.md (spec 005 FR-032): shown while the lesson reloads after `409 lesson_updated`. */
+export const LESSON_UPDATED = 'Bài học vừa được cập nhật. Đang tải lại…';
+
+/**
+ * `409 lesson_updated` (spec 005 FR-032): a moderator saved the timeline since the lesson was
+ * loaded, or the sentence was retired. The page reloads the lesson.
+ */
+export function isLessonUpdated(err: unknown): boolean {
+  return (
+    isApiError(err) &&
+    err.status === 409 &&
+    (problemCode(err) === 'lesson_updated' || problemMember(err, 'code') === 'lesson_updated')
+  );
+}
+
+/** `{ timelineVersion }` when the lesson has one, else nothing (an older api). */
+const versionField = (v: number | null | undefined): { timelineVersion?: number } =>
+  typeof v === 'number' ? { timelineVersion: v } : {};
 
 /** Array limits of the PATCH /attempts body. */
 const MAX_RANGES = 500;
@@ -95,6 +114,13 @@ export interface UseAttemptOptions {
    * turned off (spec 004 US5). Saving stops; the page leaves the lesson.
    */
   onNotFound?(): void;
+  /** `Lesson.timelineVersion`, sent with every attempt call (spec 005 FR-032). */
+  timelineVersion?: number | null;
+  /**
+   * An attempt call got `409 lesson_updated` (spec 005 FR-032): the sentences changed. Saving
+   * stops; the page reloads the lesson (the typed text is not kept, spec 001).
+   */
+  onLessonUpdated?(): void;
 }
 
 export interface UseAttemptResult extends AttemptView {
@@ -141,7 +167,10 @@ class AttemptStore {
   private closed = false;
   private pendingOutcome: Outcome | null = null;
   private openedAt = Date.now();
-  /** The api answered 404: the lesson is gone, nothing is saved or retried any more. */
+  /**
+   * The api answered 404 (the lesson is gone) or 409 `lesson_updated` (the lesson reloads):
+   * nothing is saved or retried any more.
+   */
   private removed = false;
 
   constructor(
@@ -202,15 +231,20 @@ class AttemptStore {
     if (this.view.loading) void this.ensureAttempt();
   }
 
-  /** True (and the page is told once) when `err` is a 404: the lesson is gone. */
+  /**
+   * True (and the page is told once) when `err` is a 404 (the lesson is gone) or a `409
+   * lesson_updated` (the lesson changed and reloads, spec 005 FR-032).
+   */
   private goneOn(err: unknown): boolean {
-    if (!(isApiError(err) && err.status === 404)) return false;
+    const updated = isLessonUpdated(err);
+    if (!updated && !(isApiError(err) && err.status === 404)) return false;
     this.closed = true;
     this.clearTimer();
     this.pendingOutcome = null;
     if (!this.removed) {
       this.removed = true;
-      this.deps.onNotFound?.();
+      if (updated) this.deps.onLessonUpdated?.();
+      else this.deps.onNotFound?.();
     }
     return true;
   }
@@ -223,14 +257,18 @@ class AttemptStore {
         const { api, segment, ensureSession, resetSession } = this.deps;
         const create = async () =>
           api.postWithStatus('/attempts', {
-            body: { sessionId: await ensureSession(), segmentId: segment.id },
+            body: {
+              sessionId: await ensureSession(),
+              segmentId: segment.id,
+              ...versionField(this.deps.timelineVersion),
+            },
           });
         let response;
         try {
           response = await create();
         } catch (err) {
           // 409 session_ended: the session was closed (page hide, other tab); open a new one once.
-          if (!(isApiError(err) && err.status === 409 && resetSession)) throw err;
+          if (!(isApiError(err) && err.status === 409 && resetSession) || isLessonUpdated(err)) throw err;
           resetSession();
           response = await create();
         }
@@ -341,15 +379,19 @@ class AttemptStore {
     this.dirty = false;
     this.lastSentAt = Date.now();
     try {
-      await this.deps.api.patch('/attempts/{id}', { params: { id }, body: this.progress(), keepalive });
+      await this.deps.api.patch('/attempts/{id}', {
+        params: { id },
+        body: { ...this.progress(), ...versionField(this.deps.timelineVersion) },
+        keepalive,
+      });
       if (this.view.saveError === SAVE_PROGRESS_ERROR) this.set({ saveError: null });
     } catch (err) {
+      if (this.goneOn(err)) return;
       if (isApiError(err) && err.status === 409) {
         // Finished on another device: nothing more to save for this attempt.
         this.closed = true;
         return;
       }
-      if (this.goneOn(err)) return;
       this.dirty = true;
       this.set({ saveError: SAVE_PROGRESS_ERROR });
       if (!keepalive) this.schedule();
@@ -375,7 +417,12 @@ class AttemptStore {
     try {
       const result = await this.deps.api.post('/attempts/{id}/finish', {
         params: { id },
-        body: { outcome, firstSubmitText: this.firstSubmitText, finalProgress: this.progress() },
+        body: {
+          outcome,
+          firstSubmitText: this.firstSubmitText,
+          finalProgress: this.progress(),
+          ...versionField(this.deps.timelineVersion),
+        },
       });
       this.setScore(result.score ?? this.view.score);
       this.set({ saveError: null, savedOutcome: outcome });
@@ -631,20 +678,32 @@ export function useLessonSession(
 /**
  * Saves the current sentence of the lesson (F-18, last write wins across devices). `onNotFound`
  * is called on 404: the lesson is gone, for example a removed library lesson (spec 004 US5).
+ * `timelineVersion` is sent with each save; `onLessonUpdated` is called on `409 lesson_updated`
+ * (spec 005 FR-032).
  */
-export function useLessonProgress(api: ApiClient, videoId: string, onNotFound?: () => void) {
+export function useLessonProgress(
+  api: ApiClient,
+  videoId: string,
+  onNotFound?: () => void,
+  timelineVersion?: number | null,
+  onLessonUpdated?: () => void,
+) {
   const [error, setError] = useState<string | null>(null);
   const save = useCallback(
     (currentSegmentIdx: number) => {
       api
-        .put('/progress/{videoId}', { params: { videoId }, body: { currentSegmentIdx } })
+        .put('/progress/{videoId}', {
+          params: { videoId },
+          body: { currentSegmentIdx, ...versionField(timelineVersion) },
+        })
         .then(() => setError(null))
         .catch((err: unknown) => {
-          if (onNotFound && isApiError(err) && err.status === 404) onNotFound();
+          if (onLessonUpdated && isLessonUpdated(err)) onLessonUpdated();
+          else if (onNotFound && isApiError(err) && err.status === 404) onNotFound();
           else setError('Không lưu được vị trí câu đang học.');
         });
     },
-    [api, videoId, onNotFound],
+    [api, videoId, onNotFound, timelineVersion, onLessonUpdated],
   );
   return { saveCurrent: save, progressError: error };
 }

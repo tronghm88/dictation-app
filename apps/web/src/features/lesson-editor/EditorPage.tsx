@@ -15,6 +15,8 @@ import { TEXT } from './editorText';
 import { HistoryPanel } from './HistoryPanel';
 import { InfoTab } from './InfoTab';
 import { TimelineTab } from './TimelineTab';
+import { sentenceAt } from './timelineModel';
+import type { Sentence } from '@dictation/timeline';
 import styles from './editor.module.css';
 
 export type EditorSection = 'info' | 'timeline';
@@ -23,13 +25,44 @@ export type EditorSection = 'info' | 'timeline';
 export const editorLessonKey = (kind: EditorApi['kind'], videoId: string) => ['lesson-editor', kind, videoId] as const;
 
 /**
- * Search part of an editor link: `?section=…&sentence=N`, where `N` is the sentence number as
- * shown ("Câu N", 1-based).
+ * Which sentence an editor link selects: the sentence number as shown ("Câu N", 1-based), a
+ * stored sentence id (`segment`), or a time in seconds (`at`: the active sentence that covers it,
+ * for a report on a retired sentence, FR-035).
  */
-export function editorSearch(section: EditorSection, sentence?: number): string {
+export type EditorTarget = number | { segment: string } | { at: number };
+
+/**
+ * Search part of an editor link: `?section=…` plus `&sentence=N`, `&segment=<id>` or `&at=<s>`
+ * (see `EditorTarget`). The editor resolves `segment` and `at` once the lesson is loaded.
+ */
+export function editorSearch(section: EditorSection, target?: EditorTarget): string {
   const q = new URLSearchParams({ section });
-  if (sentence !== undefined) q.set('sentence', String(sentence));
+  if (typeof target === 'number') q.set('sentence', String(target));
+  else if (target && 'segment' in target) q.set('segment', target.segment);
+  else if (target && Number.isFinite(target.at)) q.set('at', String(target.at));
   return `?${q.toString()}`;
+}
+
+/**
+ * Index of the sentence an editor link selects (`?sentence`, `?segment`, `?at`), or `null` when
+ * the link names none or the sentence is not found (then the editor selects the first one).
+ * An unknown `segment` (retired since the link was made) falls back to `at` when given.
+ */
+export function resolveEditorTarget(
+  params: URLSearchParams,
+  sentences: ReadonlyArray<{ id?: string } & Sentence>,
+): number | null {
+  const n = Number(params.get('sentence'));
+  if (params.has('sentence') && Number.isInteger(n) && n >= 1) return Math.min(n, sentences.length) - 1;
+  const segment = params.get('segment');
+  if (segment) {
+    const i = sentences.findIndex((s) => s.id === segment);
+    if (i >= 0) return i;
+  }
+  const raw = params.get('at');
+  const t = raw === null || raw === '' ? Number.NaN : Number(raw);
+  if (Number.isFinite(t) && t >= 0) return sentenceAt(sentences, t);
+  return null;
 }
 
 /**
@@ -71,10 +104,8 @@ export function LessonEditor({ api, videoId, backTo }: LessonEditorProps) {
   const queryClient = useQueryClient();
   const [params, setParams] = useSearchParams();
   const section: EditorSection = params.get('section') === 'info' ? 'info' : 'timeline';
-  const sentenceParam = Number(params.get('sentence'));
-  const [initialSentence] = useState(() =>
-    Number.isInteger(sentenceParam) && sentenceParam >= 1 ? sentenceParam - 1 : null,
-  );
+  // The link's sentence, read once: later URL changes (tab switch) do not move the selection.
+  const [target] = useState(() => new URLSearchParams(params));
   const key = editorLessonKey(api.kind, videoId);
   const lesson = useQuery({
     queryKey: key,
@@ -254,6 +285,7 @@ export function LessonEditor({ api, videoId, backTo }: LessonEditorProps) {
   }
 
   const data = lesson.data;
+  const firstSentence = resolveEditorTarget(target, data.timeline.sentences);
   const tab = (id: EditorSection, label: string) => (
     <button
       type="button"
@@ -316,7 +348,7 @@ export function LessonEditor({ api, videoId, backTo }: LessonEditorProps) {
                 videoId={videoId}
                 lesson={data}
                 active={section === 'timeline'}
-                initialSentence={initialSentence}
+                initialSentence={firstSentence}
                 onDirtyChange={onTimelineDirty}
                 onSaved={onTimelineSaved}
               />

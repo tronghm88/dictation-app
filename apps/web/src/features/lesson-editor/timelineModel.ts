@@ -2,7 +2,7 @@
  * Pure helpers of the Timeline section (spec 005 FR-014 to FR-023). The rules themselves live in
  * `@dictation/timeline`; these only arrange their results for the list and the side panel.
  */
-import { ms } from '@dictation/timeline';
+import { mapPosition, ms } from '@dictation/timeline';
 import type { FlagCode, ProblemCode, Sentence, TimelineProblem } from '@dictation/timeline';
 
 export interface RowProblem {
@@ -74,4 +74,15 @@ export function gapNearest(s: Sentence, time: number): number | null {
 /** Open reports per row: a sentence keeps the count of its stored id; new sentences have none. */
 export function reportsByRow(sentences: readonly Sentence[], byId: ReadonlyMap<string, number>): number[] {
   return sentences.map((s) => (s.id !== undefined ? (byId.get(s.id) ?? 0) : 0));
+}
+
+/**
+ * Index of the sentence that covers the time `t` (spec 005 FR-035, research R9): the sentence that
+ * contains it, else the next one, else the last (the rule of `mapPosition`, FR-030). Used to open a
+ * report whose sentence was retired: `t` is the reported sentence's start. `null` when the list is
+ * empty.
+ */
+export function sentenceAt(sentences: readonly Sentence[], t: number): number | null {
+  if (sentences.length === 0) return null;
+  return mapPosition([{ start: t, end: t, words: [] }], sentences, 0);
 }

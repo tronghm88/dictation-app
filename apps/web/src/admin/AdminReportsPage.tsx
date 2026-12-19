@@ -1,37 +1,14 @@
 import { Suspense, lazy, useCallback, useMemo } from 'react';
-import type { ComponentType, ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAdminAuth } from './AdminAuthContext';
 import { adminEditPath } from './AdminEditLink';
 import { adminReportCountKey, createAdminEditorApi } from './adminEditorApi';
-import type { AdminEditorApi, AdminSegmentReport } from './adminEditorApi';
+import type { AdminSegmentReport } from './adminEditorApi';
 
-/** Props of the shared reports view (`ReportsView` of `features/lesson-editor/ReportsPage`, T076). */
-interface ReportsViewProps {
-  api: AdminEditorApi;
-  editorPath(videoId: string): string;
-  renderReporter?(report: AdminSegmentReport): ReactNode;
-  onChanged?(): void;
-}
-
-// TODO(005 T083): import `ReportsView` directly once `features/lesson-editor/ReportsPage.tsx`
-// (learner US4, built in parallel) is merged; until then the glob finds no module and the page
-// says the view is not ready. The glob keeps the view in its own lazy chunk either way.
-const modules = import.meta.glob<{ ReportsView?: ComponentType<ReportsViewProps> }>(
-  '../features/lesson-editor/ReportsPage.tsx',
-);
-
-const NotReady: ComponentType<ReportsViewProps> = () => (
-  <p role="status" className="page-status">
-    Trang báo lỗi bài học chưa sẵn sàng.
-  </p>
-);
-
-const ReportsView = lazy(async () => {
-  const load = modules['../features/lesson-editor/ReportsPage.tsx'];
-  const mod = load ? await load() : undefined;
-  return { default: mod?.ReportsView ?? NotReady };
-});
+const ReportsView = lazy(async () => ({
+  default: (await import('../features/lesson-editor/ReportsPage')).ReportsView<AdminSegmentReport>,
+}));
 
 /** The admin sees the reporter's name and full email (spec 005 FR-034). */
 function adminReporter(report: AdminSegmentReport): ReactNode {

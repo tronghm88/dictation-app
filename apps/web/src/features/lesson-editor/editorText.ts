@@ -86,3 +86,40 @@ export const PLAYER_TEXT = {
     error: 'Không phát được audio của bài học này. Hãy tải lại trang hoặc thử lại sau.',
   },
 } as const;
+
+/**
+ * Reports view (contracts/ui-text.md "Reports view"). Texts marked "not in ui-text" were added at
+ * implementation (T076).
+ */
+export const REPORTS_TEXT = {
+  /** The nav item and the page title (ui-text "Entry"). */
+  title: 'Báo lỗi bài học',
+  filterOpen: 'Đang mở',
+  filterResolved: 'Đã xử lý',
+  filterDismissed: 'Bỏ qua',
+  filterLesson: 'Bài học',
+  sentence: (n: number) => `Câu ${n}`,
+  count: (n: number) => `${n} báo cáo`,
+  reporter: (label: string) => `Người báo: ${label}`,
+  openInEditor: 'Mở trong trình sửa',
+  resolve: 'Đánh dấu đã xử lý',
+  dismiss: 'Bỏ qua',
+  reopen: 'Mở lại',
+  note: 'Ghi chú',
+  retired: 'Câu này đã được sửa; mở câu hiện tại ở cùng thời điểm.',
+  /** Report kinds: the learner's report form (spec 001). */
+  kind: { wrong_answer: 'Đáp án sai', wrong_proper_noun: 'Gợi ý tên riêng sai' },
+  // Not in ui-text:
+  changedMark: 'Đã thay đổi',
+  statusGroup: 'Trạng thái',
+  allLessons: 'Tất cả bài học',
+  untitled: 'Bài học',
+  notePrefix: 'Ghi chú: ',
+  empty: 'Không có báo cáo nào.',
+  loading: 'Đang tải báo cáo…',
+  loadFailed: 'Không tải được danh sách báo cáo.',
+  pagination: 'Trang',
+  prevPage: 'Trang trước',
+  nextPage: 'Trang sau',
+  pageOf: (page: number, pages: number) => `Trang ${page} / ${pages}`,
+} as const;
