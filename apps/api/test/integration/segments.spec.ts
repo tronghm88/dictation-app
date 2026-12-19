@@ -122,6 +122,13 @@ describe('segments: correction and report (US2)', () => {
           [userId, segmentIds[1], 'wrong_proper_noun', null],
         ]),
       );
+      // spec 005 data-model §5: the lesson and the sentence at report time are stored
+      const segment = await testPrisma().segment.findUniqueOrThrow({ where: { id: segmentIds[1]! } });
+      for (const r of rows) {
+        expect(r).toMatchObject({ status: 'open', videoId: segment.videoId, snapshotText: segment.text });
+        expect(r.snapshotStart).toBeCloseTo(segment.start, 5);
+        expect(r.snapshotEnd).toBeCloseTo(segment.end, 5);
+      }
     });
 
     it('400 for an unknown kind or a note longer than 500 characters', async () => {

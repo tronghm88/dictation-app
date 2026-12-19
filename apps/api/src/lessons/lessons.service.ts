@@ -160,8 +160,18 @@ export class LessonsService {
 
   async reportSegment(userId: string, segmentId: string, kind: SegmentReportKind, note: string | null): Promise<void> {
     const segment = await this.readableSegment(userId, segmentId);
+    // spec 005 data-model §5: the lesson and the sentence as it was at report time
     await userScoped(this.prisma.segmentReport, userId).create({
-      data: { id: uuidv7(), segmentId: segment.id, kind, note },
+      data: {
+        id: uuidv7(),
+        segmentId: segment.id,
+        kind,
+        note,
+        videoId: segment.videoId,
+        snapshotText: segment.editedText ?? segment.text,
+        snapshotStart: segment.start,
+        snapshotEnd: segment.end,
+      },
     });
   }
 
