@@ -312,6 +312,23 @@ too narrow its word shows on hover/focus and in the words row below. Draft state
 with an undo stack. A 400-row list uses CSS `content-visibility: auto` (no new dependency);
 **Verify** SC-007 on a 30-minute lesson.
 
+**SC-007 check 2026-12-19** (T063, `apps/web/tests/e2e/lesson-editor-perf.spec.ts`): passed, no
+code change needed.
+- Machine: Mac mini, Apple M4, 10 CPU, 16 GB, macOS 26.7; Playwright 1.65 Chromium (headless),
+  window 1440 × 900; Vite dev server (development build of React, so slower than production).
+- Lesson: stubbed 30-minute YouTube lesson (1,800 s), 400 sentences of 12 words (4 s each),
+  11 rows with a report badge; the api and the player are route stubs, so the numbers are the
+  browser's own work plus the stub round trips.
+- Method: one warm-up open, then 3 opens in new pages. Open time = navigation start → first
+  animation frame after all 400 rows are in the DOM (`performance.now()`); then a click on row
+  200 → row selected (next frame). Scroll: the list (27,836 px) scrolled top → bottom → top by
+  120 px per animation frame (267 frames), gaps between `requestAnimationFrame` calls recorded.
+  Repeated with a 4× CPU slowdown (DevTools emulation) as a stand-in for a slower laptop.
+- Results: open 220–227 ms (median 223 ms; target < 2 s); click → selected 10–12 ms; scroll
+  frame gaps median 16.7 ms, max 16.8 ms, 0 gaps > 50 ms. With 4× CPU slowdown: open 671–693 ms,
+  click → selected 39–40 ms, scroll max gap 16.8 ms, 0 gaps > 50 ms.
+- Not measured here: a real api over the network, the production bundle, a real YouTube player.
+
 **Rationale**: reuse of the player and time bar keeps playback identical to the learner's
 (FR-016); no new frontend dependency (Principle V).
 
