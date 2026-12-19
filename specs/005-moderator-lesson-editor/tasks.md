@@ -73,7 +73,7 @@ audit and contracts.
 - [ ] T025a Implement them in `apps/api/src/audit/audit.service.ts` so T025 passes
 - [ ] T026 [P] Tests (must fail first): `maskEmailForModerator` (2 chars + `***@domain`; 1-char local part; no `@`) and `reporterLabel(displayName, email)` / `savedByLabel(actor, viewer)` (FR-034, FR-034a) in `apps/api/test/unit/email.spec.ts`
 - [ ] T026a Implement them in `apps/api/src/auth/email.ts` so T026 passes
-- [ ] T027 Add `contracts/editor-api.md` paths and schemas (role, editor, info, timeline, history, restore, reports, count, status, admin users moderator, learner `timelineVersion` and `409 lesson_updated`) and the `enrich_sentences` ingest schemas to `packages/contracts/openapi.yaml` and `packages/contracts/schemas/`; regenerate `packages/contracts/src/generated/`
+- [X] T027 Add `contracts/editor-api.md` paths and schemas (role, editor, info, timeline, history, restore, reports, count, status, admin users moderator, learner `timelineVersion` and `409 lesson_updated`) and the `enrich_sentences` ingest schemas to `packages/contracts/openapi.yaml` and `packages/contracts/schemas/`; regenerate `packages/contracts/src/generated/`
 
 **Checkpoint**: `npm run typecheck && npm test` green; nothing visible to users changed.
 

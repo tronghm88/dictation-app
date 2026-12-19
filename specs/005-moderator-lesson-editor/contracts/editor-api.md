@@ -95,6 +95,11 @@ Library lessons only (FR-037). Grouped by sentence, newest report first, 50 grou
 add `reporterName` and `reporterEmail` per report. Moderator answers never contain a full email
 or a user id (FR-034).
 
+Decisions at implementation (2026-12-19): without `status` the list shows `open` only; path
+templates are `{videoId}` and `{reportId}` exactly as written here (contract tests look them up
+literally); schemas are named `SegmentReport*` (`Report` is the AI report); 422 bodies may carry
+`validation_error` (schema) or the named codes (checked in code).
+
 ### `GET /moderation/reports/count` · `GET /admin/reports/count`
 `200 { open: int, byVideo: { "<videoId>": int } }` — for the button badge (FR-009).
 
