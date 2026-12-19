@@ -22,6 +22,9 @@ import { NotFoundPage } from './pages/PlaceholderPage';
 
 const admin = () => import('../admin');
 
+/** Lesson editor (spec 005 R10): its own lazy chunk; the api allows only moderators. */
+const lessonEditor = () => import('../features/lesson-editor/EditorPage');
+
 /**
  * Admin area (spec 003 US3–US7): its own lazy chunk, its own session (cookie) and layout.
  * No learner page links here.
@@ -79,6 +82,10 @@ export const routes: RouteObject[] = [
             ],
           },
           { path: 'videos/:videoId', element: <LessonPage /> },
+          {
+            path: 'videos/:videoId/edit',
+            lazy: async () => ({ Component: (await lessonEditor()).EditorPage }),
+          },
           { path: 'notebook', element: <NotebookPage /> },
           { path: 'flashcards', element: <FlashcardsPage /> },
           { path: 'stats', element: <StatsPage /> },

@@ -60,3 +60,16 @@ máy tính.").
 | Event | Text |
 |---|---|
 | `409 lesson_updated` | "Bài học vừa được cập nhật. Đang tải lại…" |
+
+## Added at implementation (2026-12-19)
+
+| Where | Text |
+|---|---|
+| Info tab, after save | Đã lưu. |
+| Info tab, title check | Tiêu đề phải có từ 1 đến 200 ký tự. |
+| Info tab, level estimate | Dùng trình độ này |
+| Info tab, tags | Thêm thẻ |
+| Info tab, conflict (`info_conflict` has no `savedBy`) | Bài này vừa được sửa lúc {time}. Thay đổi của bạn vẫn còn ở đây; hãy tải lại và làm lại. |
+
+Moderators choose a category from `GET /library/filters` (categories used by readable library
+lessons); an empty category is not offered to moderators.

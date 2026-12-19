@@ -39,6 +39,8 @@ export interface LessonData {
   canCorrect: boolean;
   /** The learner's own lesson ("Mine"); false for library lessons (spec 004 FR-005). */
   isOwn: boolean;
+  /** Open wrong-answer reports; sent to moderators on library lessons only (spec 005 FR-009). */
+  openReports: number;
   /** State of the learner's library suggestion of this own lesson (spec 004 US4), or null. */
   suggestion: SuggestionStatus | null;
   /** AI-estimated level of an own lesson (spec 004 FR-043); never set on library lessons. */
@@ -123,6 +125,7 @@ export function toLessonData(raw: Lesson, videoId: string): LessonData {
     title: video?.title || youtubeId || 'Bài học',
     canCorrect: video?.canCorrect ?? video?.origin !== 'library',
     isOwn: video?.origin !== 'library',
+    openReports: video?.openReports ?? 0,
     suggestion: video?.suggestion?.status ?? null,
     levelEstimate: video?.origin === 'library' ? null : (video?.levelEstimate ?? null),
     segments,

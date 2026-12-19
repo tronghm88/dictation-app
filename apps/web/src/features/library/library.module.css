@@ -29,3 +29,8 @@
 .categoryTitle {
   margin-top: 0;
 }
+
+/* Moderator actions under a lesson tile (spec 005 FR-009). */
+.tileMenu {
+  margin: 0 12px 12px;
+}

@@ -1,6 +1,6 @@
 // Fast change 20261214-203557 (spec 004 US6, library-discovery): browse library categories, open
 // one, choose a YouTube or audio lesson to practise.
-import { fireEvent, screen, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import type { Video } from '../../api';
@@ -173,5 +173,36 @@ describe('library discovery (fast 20261214-203557)', () => {
     expect(await screen.findByText('Chủ đề này chưa có bài nào.')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('link', { name: '← Thư viện' }));
     expect(await screen.findByRole('list', { name: 'Chủ đề' })).toBeInTheDocument();
+  });
+});
+
+describe('"Sửa bài học" on library tiles (spec 005 FR-009, T061)', () => {
+  const backend = (isModerator: boolean, videos: Video[]) =>
+    mockBackend({
+      ...signedIn,
+      'GET /me/limits': [limits(true)],
+      'GET /me/role': [json(200, { isModerator })],
+      'GET /library/categories': [json(200, CATEGORIES)],
+      'GET /videos': [json(200, videos)],
+    });
+
+  it('shows moderators the editor link with the open report count on each tile', async () => {
+    renderApp(`/library/${BIZ}`, backend(true, [{ ...YT, openReports: 3 }, { ...AUDIO, openReports: 0 }]));
+    const items = within(await screen.findByRole('list', { name: 'Bài học' })).getAllByRole('listitem');
+    const first = await within(items[0]!).findByRole('link', { name: /^Sửa bài học/ });
+    expect(first).toHaveAttribute('href', `/videos/${YT.id}/edit`);
+    expect(first).toHaveAccessibleName('Sửa bài học (3 báo cáo)');
+    expect(within(first).getByTestId('open-reports')).toHaveTextContent('3');
+    const second = within(items[1]!).getByRole('link', { name: 'Sửa bài học' });
+    expect(second).toHaveAttribute('href', `/videos/${AUDIO.id}/edit`);
+    expect(within(second).queryByTestId('open-reports')).not.toBeInTheDocument();
+  });
+
+  it('shows nothing new to learners who are not moderators', async () => {
+    const fetch = backend(false, [YT]);
+    renderApp(`/library/${BIZ}`, fetch);
+    await screen.findByRole('link', { name: 'Job interview' });
+    await waitFor(() => expect(fetch.mock.calls.some(([u]) => u === '/api/me/role')).toBe(true));
+    expect(screen.queryByRole('link', { name: /Sửa bài học/ })).not.toBeInTheDocument();
   });
 });
