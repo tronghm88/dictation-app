@@ -14,6 +14,10 @@
  *    steps (kept rows go to negative numbers first) because of the partial unique index.
  * 5. Version 0 (the original timeline) is stored at the first save; a `timeline_versions` row,
  *    `videos.timeline_*`, the coalesced `enrich_sentences` job and the audit row.
+ *
+ * A restore (admin only, FR-027, research R11) is the same save whose desired list is the stored
+ * snapshot of an earlier version: same lock, version check and validation; the new version row
+ * has `restored_from` and the audit row is `timeline_restore`.
  */
 import { Inject, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
@@ -52,6 +56,12 @@ interface StoredSentence extends Sentence {
   properNouns: string[];
 }
 
+/** What to save: the list with its scores set, and extra trusted words for the word rules (a restore's snapshot). */
+interface DesiredList {
+  sentences: Sentence[];
+  known: readonly Sentence[];
+}
+
 /** A new row to insert. */
 export interface NewSentenceRow {
   id: string;
@@ -87,7 +97,41 @@ export class TimelineWriter {
     @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
 
-  async save(actor: EditorActor, videoId: string, body: TimelineSaveIn): Promise<TimelineSaveResultDto> {
+  /** `PUT {base}/timeline`: `body.sentences` is the desired list. */
+  save(actor: EditorActor, videoId: string, body: TimelineSaveIn): Promise<TimelineSaveResultDto> {
+    return this.write(actor, videoId, body.baseVersion, null, (before) =>
+      Promise.resolve({ sentences: withStoredScores(body.sentences, before), known: [] }),
+    );
+  }
+
+  /**
+   * `POST /admin/library/{videoId}/editor/restore`: the snapshot of `version` becomes the desired
+   * list. Unknown version → `404 not_found`. The snapshot was written by an earlier save, so its
+   * word scores are kept (they are not client input).
+   */
+  restore(actor: EditorActor, videoId: string, baseVersion: number, version: number): Promise<TimelineSaveResultDto> {
+    return this.write(actor, videoId, baseVersion, version, async (before, tx) => {
+      const row = await tx.timelineVersion.findUnique({
+        where: { videoId_version: { videoId, version } },
+        select: { snapshot: true },
+      });
+      if (!row) throw new ProblemException(404, { code: 'not_found', detail: 'This version does not exist.' });
+      const snapshot = snapshotSentences(row.snapshot);
+      return { sentences: withStoredScores(snapshot, before, snapshot), known: snapshot };
+    });
+  }
+
+  /**
+   * The save steps of the file comment. `desired` gives the list to save (scores already set)
+   * and, for a restore, extra trusted words for the word rules.
+   */
+  private async write(
+    actor: EditorActor,
+    videoId: string,
+    baseVersion: number,
+    restoredFrom: number | null,
+    desired: (before: readonly StoredSentence[], tx: Tx) => Promise<DesiredList>,
+  ): Promise<TimelineSaveResultDto> {
     if (!UUID.test(videoId)) throw lessonNotFound();
     const libraryId = await libraryAccountId(this.prisma);
     return this.prisma.$transaction(
@@ -96,13 +140,13 @@ export class TimelineWriter {
         if (!lesson || lesson.userId !== libraryId || lesson.removedAt !== null || lesson.status !== 'ready') {
           throw lessonNotFound();
         }
-        if (lesson.timelineVersion !== body.baseVersion) await this.conflict(tx, lesson, actor);
+        if (lesson.timelineVersion !== baseVersion) await this.conflict(tx, lesson, actor);
 
         const before = await this.storedSentences(tx, videoId);
-        const after = withStoredScores(body.sentences, before);
+        const { sentences: after, known } = await desired(before, tx);
         const problems = [
           ...validateTimeline(after, lesson.durationS ?? UNKNOWN_DURATION_S),
-          ...wordRuleProblems(after, before),
+          ...wordRuleProblems(after, [...before, ...known]),
         ];
         if (problems.length > 0) throw invalidTimeline(problems);
 
@@ -131,6 +175,7 @@ export class TimelineWriter {
             version,
             savedByAdminId: actor.kind === 'admin' ? actor.adminId : null,
             savedByUserId: actor.kind === 'moderator' ? actor.userId : null,
+            restoredFrom,
             summary: summaryJson(diff.summary),
             sentencesBefore: before.length,
             sentencesAfter: after.length,
@@ -149,11 +194,14 @@ export class TimelineWriter {
         if (added.length > 0) await queueEnrichJob(tx, lesson.userId, videoId);
         await this.audit.record(
           {
-            kind: 'timeline_save',
+            kind: restoredFrom === null ? 'timeline_save' : 'timeline_restore',
             outcome: 'success',
             ...(actor.kind === 'admin' ? { adminId: actor.adminId } : { actorUserId: actor.userId }),
             ip: actor.ip,
-            detail: auditDetail.timelineSave(videoId, lesson.timelineVersion, version, diff.summary),
+            detail:
+              restoredFrom === null
+                ? auditDetail.timelineSave(videoId, lesson.timelineVersion, version, diff.summary)
+                : auditDetail.timelineRestore(videoId, lesson.timelineVersion, version, diff.summary, restoredFrom),
           },
           tx,
         );
@@ -279,9 +327,13 @@ export class TimelineWriter {
  * The saved list with scores taken from the stored words only (contracts/editor-api.md: a changed
  * or added word has `score = null`, whatever the client sent). `id` is kept as sent.
  */
-function withStoredScores(sentences: TimelineSaveIn['sentences'], before: readonly StoredSentence[]): Sentence[] {
+function withStoredScores(
+  sentences: TimelineSaveIn['sentences'],
+  before: readonly StoredSentence[],
+  trusted: readonly Sentence[] = [],
+): Sentence[] {
   const stored = new Map<string, number | null>();
-  for (const s of before) for (const w of s.words) if (!stored.has(wordKey(w))) stored.set(wordKey(w), w.score);
+  for (const s of [...before, ...trusted]) for (const w of s.words) if (!stored.has(wordKey(w))) stored.set(wordKey(w), w.score);
   return sentences.map((s) => ({
     ...(s.id !== undefined ? { id: s.id } : {}),
     start: s.start,
@@ -295,7 +347,7 @@ function withStoredScores(sentences: TimelineSaveIn['sentences'], before: readon
  * spaces) for every word, and a changed or added word must have a letter or digit (spec Edge
  * Cases). Reported with the contract code `word_too_long` (contracts/editor-api.md).
  */
-function wordRuleProblems(after: readonly Sentence[], before: readonly StoredSentence[]): TimelineProblem[] {
+function wordRuleProblems(after: readonly Sentence[], before: readonly Sentence[]): TimelineProblem[] {
   const stored = new Set(before.flatMap((s) => s.words.map(wordKey)));
   const problems: TimelineProblem[] = [];
   after.forEach((s, index) =>
@@ -377,4 +429,27 @@ function snapshotJson(sentences: readonly Sentence[]): Prisma.InputJsonArray {
     end: s.end,
     words: s.words.map((w) => ({ w: w.w, start: w.start, end: w.end, score: w.score })),
   }));
+}
+
+/** A stored `timeline_versions.snapshot` as sentences (data-model §6); bad entries are skipped. */
+function snapshotSentences(json: Prisma.JsonValue): Sentence[] {
+  if (!Array.isArray(json)) return [];
+  const num = (v: unknown): number => (typeof v === 'number' ? v : Number(v));
+  return json.flatMap((entry) => {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return [];
+    const s = entry as { start?: unknown; end?: unknown; words?: unknown };
+    const words = Array.isArray(s.words) ? (s.words as Array<Record<string, unknown>>) : [];
+    return [
+      {
+        start: num(s.start),
+        end: num(s.end),
+        words: words.map((w) => ({
+          w: String(w.w),
+          start: num(w.start),
+          end: num(w.end),
+          score: typeof w.score === 'number' ? w.score : null,
+        })),
+      },
+    ];
+  });
 }

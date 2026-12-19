@@ -7,7 +7,16 @@ import type { EditorActor } from '../../src/lesson-editor/editor-types';
 import { LessonEditorService } from '../../src/lesson-editor/lesson-editor.service';
 import { expectMatchesContract } from '../contract/openapi-validator';
 import { auth, moderator, seedLibraryLesson } from './editor-fixture';
-import { createAdmin, createTestApp, disconnectTestPrisma, loginAs, testPrisma, truncateAll } from './setup';
+import {
+  adminLogin,
+  createAdmin,
+  createTestApp,
+  disconnectTestPrisma,
+  loginAs,
+  TEST_ORIGIN,
+  testPrisma,
+  truncateAll,
+} from './setup';
 
 /**
  * Spec 005 T068, T070 (US3, FR-012, FR-013, contracts/editor-api.md `PUT {base}/info`): title,
@@ -166,9 +175,9 @@ describe('PUT /moderation/lessons/{videoId}/info (spec 005 US3)', () => {
   });
 
   /**
-   * The admin actor (spec 004 cases moved from `PUT /admin/library/{id}/meta`, T070). The admin
-   * HTTP route `PUT /admin/library/{videoId}/editor/info` comes with US5; here the service is
-   * called directly with an admin actor.
+   * The admin actor (spec 004 cases moved from `PUT /admin/library/{id}/meta`, T070): the service
+   * is called directly with an admin actor; the last case goes through the admin HTTP route
+   * `PUT /admin/library/{videoId}/editor/info` (US5).
    */
   describe('admin actor', () => {
     let editor: LessonEditorService;
@@ -252,6 +261,35 @@ describe('PUT /moderation/lessons/{videoId}/info (spec 005 US3)', () => {
       expect(await infoAudit()).toHaveLength(0);
     });
 
-    it.todo('PUT /admin/library/{videoId}/editor/info answers like the moderator route (admin session; US5, T081)');
+    it('PUT /admin/library/{videoId}/editor/info answers like the moderator route (admin session; US5, T081)', async () => {
+      const cookie = await adminLogin(app);
+      const mod = await moderator(app, prisma);
+      const lesson = await seedLibraryLesson(prisma);
+      const putAdmin = (b: object, headers: Record<string, string> = { Cookie: cookie, Origin: TEST_ORIGIN }) =>
+        request(app.getHttpServer()).put(`/api/admin/library/${lesson.videoId}/editor/info`).set(headers).send(b);
+
+      const res = await putAdmin(body({ title: ' Admin title ', cefrLevel: 'C1', tags: ['Travel', 'travel'] }));
+      expect(res.status).toBe(200);
+      expectMatchesContract(res, 'PUT', '/admin/library/{videoId}/editor/info');
+      expect(res.body).toMatchObject({ id: lesson.videoId, title: 'Admin title', cefrLevel: 'C1', tags: ['travel'] });
+      const audit = await infoAudit();
+      expect(audit).toHaveLength(1);
+      expect(audit[0]).toMatchObject({ adminId: (actor as { adminId: string }).adminId, actorUserId: null });
+
+      // a moderator who loaded before the admin's save gets the conflict, and the reverse
+      const stale = await putInfo(mod.accessToken, lesson.videoId, body({ title: 'Mod title' }));
+      expect(stale.status).toBe(409);
+      expect(stale.body).toMatchObject({ code: 'info_conflict', savedAt: res.body.infoUpdatedAt });
+      const fresh = await putInfo(mod.accessToken, lesson.videoId, body({ baseUpdatedAt: res.body.infoUpdatedAt, title: 'Mod title' }));
+      expect(fresh.status).toBe(200);
+      const adminStale = await putAdmin(body({ baseUpdatedAt: res.body.infoUpdatedAt, title: 'Admin again' }));
+      expect(adminStale.status).toBe(409);
+      expect(adminStale.body.code).toBe('info_conflict');
+
+      // the same rules: 422 invalid_title, 404 for a learner's own lesson; a learner token is refused
+      expect((await putAdmin(body({ baseUpdatedAt: fresh.body.infoUpdatedAt, title: '   ' }))).body.code).toBe('invalid_title');
+      expect((await putAdmin(body(), { Authorization: auth(mod.accessToken), Origin: TEST_ORIGIN })).status).toBe(401);
+      expect(await prisma.video.findUniqueOrThrow({ where: { id: lesson.videoId } })).toMatchObject({ title: 'Mod title' });
+    });
   });
 });

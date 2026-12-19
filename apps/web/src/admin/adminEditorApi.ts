@@ -1,8 +1,8 @@
 /**
  * Admin implementation of the lesson editor api (spec 005 US5, T082; contracts/editor-api.md):
- * `/admin/library/{videoId}/editor*` and `/admin/reports*` with the admin session cookie. Same
- * bodies and answers as the moderator routes, plus `restore` (FR-027); admin report rows add
- * `reporterName` and `reporterEmail` (FR-034).
+ * `/admin/library/{videoId}/editor*`, `/admin/library/{videoId}/audio` and `/admin/reports*` with
+ * the admin session cookie. Same bodies and answers as the moderator routes, plus `restore`
+ * (FR-027); admin report rows add `reporterName` and `reporterEmail` (FR-034).
  */
 import type { components } from '@dictation/contracts';
 import type {
@@ -19,20 +19,10 @@ import type { AdminCategory, AdminClient } from './adminClient';
 
 export type AdminSegmentReport = components['schemas']['AdminSegmentReport'];
 export type AdminEditorApi = EditorApi<AdminSegmentReport>;
+type AudioUrl = components['schemas']['AudioUrl'];
 
 /** Query key of the open report count of the admin (nav and library badges). */
 export const adminReportCountKey = ['admin', 'reports', 'count'] as const;
-
-/**
- * Thrown by `getAudioUrl`: the contract has no admin audio route, and the admin area never sends
- * a learner token (spec 003), so the editor cannot play an audio lesson here yet.
- */
-export class AdminAudioUnavailableError extends Error {
-  constructor() {
-    super('No admin audio route: the admin editor cannot play audio lessons.');
-    this.name = 'AdminAudioUnavailableError';
-  }
-}
 
 export function createAdminEditorApi(client: AdminClient): AdminEditorApi {
   const base = (videoId: string) => `/library/${encodeURIComponent(videoId)}/editor`;
@@ -60,6 +50,7 @@ export function createAdminEditorApi(client: AdminClient): AdminEditorApi {
     reportCount: () => client.get<SegmentReportCount>('/reports/count'),
     setReportStatus: (reportId, body) =>
       client.put<AdminSegmentReport>(`/reports/${encodeURIComponent(reportId)}/status`, body),
-    getAudioUrl: () => Promise.reject(new AdminAudioUnavailableError()),
+    // A short-lived link to a library audio lesson, with the admin session (never a learner token).
+    getAudioUrl: (videoId) => client.get<AudioUrl>(`/library/${encodeURIComponent(videoId)}/audio`),
   };
 }

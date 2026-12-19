@@ -17,6 +17,7 @@ import type {
   EditorVideoDto,
   InfoSaveIn,
   TimelineHistoryDto,
+  TimelineRestoreIn,
   TimelineSaveIn,
   TimelineSaveResultDto,
 } from './editor-types';
@@ -64,6 +65,17 @@ export const TIMELINE_SAVE_SCHEMA = {
         },
       },
     },
+  },
+} as const;
+
+/** `TimelineRestoreRequest` as JSON Schema 2020-12. */
+export const TIMELINE_RESTORE_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['version', 'baseVersion'],
+  properties: {
+    version: { type: 'integer', minimum: 0 },
+    baseVersion: { type: 'integer', minimum: 0 },
   },
 } as const;
 
@@ -227,6 +239,22 @@ export class LessonEditorService {
       });
     }
     return this.writer.save(actor, videoId, input);
+  }
+
+  /**
+   * `POST /admin/library/{videoId}/editor/restore` (FR-027, research R11): admin only, no moderator
+   * route. The snapshot of `version` is saved as a new version with `restoredFrom` (same lock,
+   * `409 timeline_conflict`, validation and enrich job as a save; audit `timeline_restore`).
+   * Body: `TimelineRestoreRequest`; `422 validation_error` when it does not match; unknown
+   * version → `404 not_found`.
+   */
+  async restore(
+    actor: Extract<EditorActor, { kind: 'admin' }>,
+    videoId: string,
+    body: unknown,
+  ): Promise<TimelineSaveResultDto> {
+    const input = validateBody<TimelineRestoreIn>(TIMELINE_RESTORE_SCHEMA, body, 422);
+    return this.writer.restore(actor, videoId, input.baseVersion, input.version);
   }
 
   /** `GET {base}/history`: saved versions, newest first (research R11). */

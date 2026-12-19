@@ -94,6 +94,12 @@ export interface TimelineSaveIn {
   sentences: Array<{ id?: string; start: number; end: number; words: EditorWordDto[] }>;
 }
 
+/** `TimelineRestoreRequest` after schema validation. */
+export interface TimelineRestoreIn {
+  version: number;
+  baseVersion: number;
+}
+
 /** `InfoSaveRequest` after schema validation. */
 export interface InfoSaveIn {
   baseUpdatedAt: string | null;

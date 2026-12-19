@@ -925,6 +925,23 @@ paths:
         '404': { description: Unknown lesson or unknown version (code not_found), content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
         '409': { $ref: '#/components/responses/TimelineConflict' }
         '422': { $ref: '#/components/responses/InvalidTimeline' }
+  /admin/library/{videoId}/audio:
+    get:
+      tags: [admin]
+      security: [ { adminSession: [] } ]
+      summary: Short-lived link to the playback file of a library audio lesson, for the admin editor (spec 005 US5)
+      description: >-
+        Same answer as the learner route `GET /videos/{id}/audio`: a presigned GET URL valid for
+        `audio.urlTtlS` seconds, with `Cache-Control: no-store`. Only lessons the editor can open
+        (ready, not removed library lessons); works when LIBRARY_ENABLED=false.
+      parameters: [ { $ref: '#/components/parameters/VideoId' } ]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/AudioUrl' } } } }
+        '401': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { description: Code not_audio (a YouTube lesson) or video_not_ready (no playback file), content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+        '502': { description: Code audio_store_unavailable, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+        '503': { description: Code audio_store_not_configured, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
   /admin/reports:
     get:
       tags: [admin]
