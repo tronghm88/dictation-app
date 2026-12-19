@@ -73,3 +73,8 @@ máy tính.").
 
 Moderators choose a category from `GET /library/filters` (categories used by readable library
 lessons); an empty category is not offered to moderators.
+
+Timeline section texts added at implementation: "← Về bài học", "Các từ không theo thứ tự thời
+gian" (`words_out_of_order`), "Từ phải có chữ hoặc số.", "Từ mới" (input label), "Chọn một câu ở
+danh sách bên trái để sửa.", "Lùi/Tiến đầu câu 0,1 giây" and "Lùi/Tiến cuối câu 0,1 giây",
+"Tách câu tại đây: sau “{w}”", "Không lưu được. Hãy thử lại.".

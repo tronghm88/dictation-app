@@ -5,12 +5,13 @@
 // The admin `MetaFields` / `LevelSuggestion` need the admin session (`useAdminAuth`), and this
 // tab runs in the learner app too, so their small rules are repeated here (same limits as the api,
 // spec 004 FR-034).
-import { useEffect, useId, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { FormEvent, KeyboardEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Cefr } from '../../api';
 import { roleQueryKey } from '../../app/role';
 import { editorFailure } from './editorApi';
+import { useRegisterSave } from './editorGuard';
 import type { EditorApi, EditorFailure, EditorLesson, EditorVideo, SegmentReportCore } from './editorApi';
 import styles from './InfoTab.module.css';
 
@@ -167,13 +168,14 @@ export function InfoTab({ api, videoId, lesson, onDirtyChange }: InfoTabProps) {
     setSaved(false);
   }
 
-  async function save(e: FormEvent) {
-    e.preventDefault();
-    if (!dirty || saving) return;
+  /** Saves the draft; `true` when it is saved (also used by the unsaved-changes dialog, FR-011). */
+  async function persist(): Promise<boolean> {
+    if (saving) return false;
+    if (!dirty) return true;
     const title = draft.title.trim();
     if (title.length === 0 || title.length > MAX_TITLE_LENGTH) {
       setTitleError(true);
-      return;
+      return false;
     }
     setSaving(true);
     setSaveError(null);
@@ -192,20 +194,35 @@ export function InfoTab({ api, videoId, lesson, onDirtyChange }: InfoTabProps) {
       void queryClient.invalidateQueries({ queryKey: ['videos'] });
       void queryClient.invalidateQueries({ queryKey: ['library'] });
       void queryClient.invalidateQueries({ queryKey: ['lesson', videoId] });
+      return true;
     } catch (err) {
       const failure = editorFailure(err);
       if (failure.kind === 'not_moderator') void queryClient.invalidateQueries({ queryKey: roleQueryKey });
       setSaveError(failureText(failure));
+      return false;
     } finally {
       setSaving(false);
     }
   }
 
+  function save(e: FormEvent) {
+    e.preventDefault();
+    void persist();
+  }
+
+  // The guard dialog needs a stable handler; it always calls the latest `persist`.
+  const persistRef = useRef(persist);
+  useEffect(() => {
+    persistRef.current = persist;
+  });
+  const guardSave = useCallback(() => persistRef.current(), []);
+  useRegisterSave(guardSave);
+
   const estimate = base.levelEstimate;
   const off = saving;
 
   return (
-    <form className={styles.form} onSubmit={(e) => void save(e)} noValidate>
+    <form className={styles.form} onSubmit={save} noValidate>
       <div className="field">
         <label className="field-label" htmlFor={`${ids}-title`}>
           Tiêu đề
