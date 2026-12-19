@@ -47,6 +47,11 @@ export interface LessonData {
   levelEstimate: LevelEstimateSummary | null;
 
   segments: Segment[];
+  /**
+   * Timeline version of the loaded sentences, sent back with attempt and progress calls (spec 005
+   * FR-032); null when the api does not send it (then nothing is sent).
+   */
+  timelineVersion: number | null;
   currentSegmentIdx: number;
   openAttempt: AttemptProgress | null;
   statuses: Record<string, SegmentStatus>;
@@ -129,6 +134,8 @@ export function toLessonData(raw: Lesson, videoId: string): LessonData {
     suggestion: video?.suggestion?.status ?? null,
     levelEstimate: video?.origin === 'library' ? null : (video?.levelEstimate ?? null),
     segments,
+    timelineVersion:
+      typeof raw.timelineVersion === 'number' && Number.isInteger(raw.timelineVersion) ? raw.timelineVersion : null,
     currentSegmentIdx: Math.min(last, Math.max(0, Number.isInteger(current) ? current : 0)),
     openAttempt: raw.progress?.openAttempt ?? null,
     statuses,

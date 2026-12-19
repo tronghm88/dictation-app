@@ -20,7 +20,7 @@ import { SuggestToLibrary } from './SuggestToLibrary';
 import type { LessonFrom } from '../listening/LessonTile';
 import { LESSON_REMOVED } from '../videos/videosQuery';
 import type { ListNotice } from '../videos/videosQuery';
-import { useLessonProgress, useLessonSession } from './useAttempt';
+import { LESSON_UPDATED, useLessonProgress, useLessonSession } from './useAttempt';
 import { VocabPanel } from './VocabPanel';
 import styles from './lesson.module.css';
 
@@ -78,6 +78,23 @@ function LessonLoader() {
     await refetch();
     setPass((p) => p + 1);
   }, [api, videoId, refetch]);
+  /**
+   * `409 lesson_updated` (spec 005 FR-032): a moderator changed the sentences. Show the notice,
+   * reload the lesson (the api moves the position to the matching sentence) and start the page
+   * again from it; the typed text is not kept (spec 001).
+   */
+  const [updating, setUpdating] = useState(false);
+  const updatingRef = useRef(false);
+  const onLessonUpdated = useCallback(() => {
+    if (updatingRef.current) return;
+    updatingRef.current = true;
+    setUpdating(true);
+    void refetch().finally(() => {
+      updatingRef.current = false;
+      setUpdating(false);
+      setPass((p) => p + 1);
+    });
+  }, [refetch]);
   const data = useMemo(
     () => (lesson.data ? toLessonData(lesson.data, videoId) : null),
     [lesson.data, videoId],
@@ -100,7 +117,15 @@ function LessonLoader() {
       </section>
     );
   }
-  return <LessonView key={`${videoId}:${pass}`} data={data} onRestart={restartLesson} />;
+  return (
+    <LessonView
+      key={`${videoId}:${pass}`}
+      data={data}
+      onRestart={restartLesson}
+      updating={updating}
+      onLessonUpdated={onLessonUpdated}
+    />
+  );
 }
 
 const RESTART_ERROR = 'Không bắt đầu lại được bài học. Hãy thử lại.';
@@ -127,7 +152,15 @@ function playerSourceOf(data: LessonData): PlayerSource | null {
   return data.youtubeId ? { kind: 'youtube', youtubeId: data.youtubeId } : null;
 }
 
-function LessonView({ data, onRestart }: { data: LessonData; onRestart(): Promise<void> }) {
+interface LessonViewProps {
+  data: LessonData;
+  onRestart(): Promise<void>;
+  /** The lesson is reloading after `409 lesson_updated` (spec 005 FR-032). */
+  updating?: boolean;
+  onLessonUpdated?(): void;
+}
+
+function LessonView({ data, onRestart, updating = false, onLessonUpdated: onUpdatedRaw }: LessonViewProps) {
   const api = useApi();
   const queryClient = useQueryClient();
   const { videoId, segments } = data;
@@ -178,7 +211,17 @@ function LessonView({ data, onRestart }: { data: LessonData; onRestart(): Promis
       }),
     [ensureSessionRaw, onRemoved],
   );
-  const { saveCurrent, progressError } = useLessonProgress(api, videoId, onRemoved);
+  const onLessonUpdated = useCallback(() => {
+    player.controller?.stop();
+    onUpdatedRaw?.();
+  }, [player.controller, onUpdatedRaw]);
+  const { saveCurrent, progressError } = useLessonProgress(
+    api,
+    videoId,
+    onRemoved,
+    data.timelineVersion,
+    onLessonUpdated,
+  );
 
   const segment = segments[currentIdx] ?? segments[0];
   const status: SegmentStatus = segment ? (statuses[segment.id] ?? 'none') : 'none';
@@ -281,6 +324,11 @@ function LessonView({ data, onRestart }: { data: LessonData; onRestart(): Promis
         {data.isOwn && <SuggestToLibrary videoId={videoId} initial={data.suggestion} />}
         {isModerator && !data.isOwn && <EditLessonLink videoId={videoId} openReports={data.openReports} />}
       </header>
+      {updating && (
+        <p role="status" className="alert-info">
+          {LESSON_UPDATED}
+        </p>
+      )}
       {progressError && (
         <p role="alert" className="alert-error">
           {progressError}
@@ -354,6 +402,8 @@ function LessonView({ data, onRestart }: { data: LessonData; onRestart(): Promis
             onLessonCompleted={() => setLessonDone(true)}
             onScoreChange={onScoreChange}
             onRemoved={onRemoved}
+            timelineVersion={data.timelineVersion}
+            onLessonUpdated={onLessonUpdated}
             onGo={go}
             onCorrectNext={correctNext}
             autoPlay={autoPlayIdx === currentIdx}

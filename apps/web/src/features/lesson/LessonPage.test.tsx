@@ -999,3 +999,44 @@ describe('active study time (001 US7, T132)', () => {
     }
   });
 });
+
+describe('LessonPage lesson updated while open (spec 005 US6, FR-032, T067)', () => {
+  it('sends timelineVersion, shows the notice on 409 lesson_updated and reloads the lesson', async () => {
+    const user = userEvent.setup();
+    let release: () => void = () => {};
+    const reloaded = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let lessonCalls = 0;
+    const fetch = backend({
+      [`GET /videos/${VIDEO}/lesson`]: async () => {
+        lessonCalls += 1;
+        if (lessonCalls === 1) return json(200, lesson({ timelineVersion: 3 }));
+        await reloaded;
+        return json(
+          200,
+          // the api mapped the position to the sentence that now covers it
+          lesson({ timelineVersion: 4, progress: { currentSegmentIdx: 0, openAttempt: null } }),
+        );
+      },
+      [`PUT /progress/${VIDEO}`]: [codedProblem(409, 'lesson_updated', { timelineVersion: 4 })],
+    });
+    await openLesson(fetch);
+    await user.click(screen.getByRole('button', { name: 'Câu sau' }));
+    await waitFor(() => expect(calls(fetch, 'PUT', `/progress/${VIDEO}`)).toHaveLength(1));
+    expect(JSON.parse(String(calls(fetch, 'PUT', `/progress/${VIDEO}`)[0]?.[1].body))).toEqual({
+      currentSegmentIdx: 1,
+      timelineVersion: 3,
+    });
+    expect(await screen.findByText('Bài học vừa được cập nhật. Đang tải lại…')).toBeInTheDocument();
+    expect(screen.queryByText('Không lưu được vị trí câu đang học.')).not.toBeInTheDocument();
+    expect(screen.getByText('Câu 2 / 2')).toBeInTheDocument();
+    release();
+    await waitFor(() =>
+      expect(screen.queryByText('Bài học vừa được cập nhật. Đang tải lại…')).not.toBeInTheDocument(),
+    );
+    expect(lessonCalls).toBe(2);
+    // the page started again at the sentence the api gave
+    expect(await screen.findByText('Câu 1 / 2')).toBeInTheDocument();
+  });
+});

@@ -72,6 +72,10 @@ interface PracticeProps {
   canCorrect?: boolean;
   /** An attempt call got 404: the lesson was removed (spec 004 US5). */
   onRemoved?(): void;
+  /** `Lesson.timelineVersion`, sent with attempt calls (spec 005 FR-032). */
+  timelineVersion?: number | null;
+  /** An attempt call got `409 lesson_updated`: the page reloads the lesson (spec 005 FR-032). */
+  onLessonUpdated?(): void;
 }
 
 /** ui-text `library.readOnly`. */
@@ -147,6 +151,8 @@ export function Practice(props: PracticeProps) {
     onLessonCompleted: props.onLessonCompleted,
     onScoreChange: props.onScoreChange,
     onNotFound: props.onRemoved,
+    timelineVersion: props.timelineVersion,
+    onLessonUpdated: props.onLessonUpdated,
   });
   const done = isDone(attempt.status);
   const isLast = index >= total - 1;
