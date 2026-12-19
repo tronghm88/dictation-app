@@ -1,5 +1,5 @@
 import { toApiError } from '../api/errors';
-import type { components } from '@dictation/contracts';
+import type { components, paths } from '@dictation/contracts';
 
 export type AdminUser = components['schemas']['AdminUser'];
 export type AdminUserPage = components['schemas']['AdminUserPage'];
@@ -22,6 +22,9 @@ export type AdminSuggestion = components['schemas']['AdminSuggestion'];
 export type AdminSuggestionDetail = components['schemas']['AdminSuggestionDetail'];
 export type AdminSuggestionPage = components['schemas']['AdminSuggestionPage'];
 export type SuggestionStatus = components['schemas']['SuggestionStatus'];
+/** Body of `PUT /admin/users/{id}/moderator` (spec 005 FR-001). */
+export type SetModeratorRequest =
+  paths['/admin/users/{id}/moderator']['put']['requestBody']['content']['application/json'];
 
 type FetchLike = (input: string, init: RequestInit) => Promise<Response>;
 
