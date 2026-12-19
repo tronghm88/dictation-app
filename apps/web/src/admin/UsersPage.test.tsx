@@ -410,3 +410,130 @@ describe('UsersPage move lessons to library (spec 004 US5, T066)', () => {
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
 });
+
+describe('UsersPage moderator role (spec 005 US1, T035)', () => {
+  const withRole = (email: string, status: 'pending' | 'active' | 'disabled', isModerator: boolean) => ({
+    ...user(email, status),
+    libraryAccess: false,
+    isModerator,
+    dailyLessonQuota: { mode: 'default', value: 1 },
+  });
+  const ROLE_USERS = [
+    withRole('anna@example.com', 'active', false),
+    withRole('bob@example.com', 'active', true),
+    withRole('carl@example.com', 'disabled', true),
+    withRole('dan@example.com', 'pending', false),
+  ];
+  const puts = (fetch: ReturnType<typeof mockBackend>) =>
+    fetch.mock.calls.filter(
+      ([u, i]) => (i as RequestInit).method === 'PUT' && String(u).endsWith('/moderator'),
+    );
+  const gets = (fetch: ReturnType<typeof mockBackend>) =>
+    calls(fetch, '/api/admin/users').filter(([, i]) => (i as RequestInit).method === 'GET');
+
+  it('shows the Moderator column with a label on moderators', async () => {
+    renderUsers({ 'GET /admin/users': [page(ROLE_USERS)] });
+    const anna = await row('anna@example.com');
+    const header = screen.getByRole('columnheader', { name: 'Moderator' });
+    const col = within(header.closest('tr')!).getAllByRole('columnheader').indexOf(header);
+    expect(within(anna).getAllByRole('cell')[col]).toHaveTextContent(/^—$/);
+    expect(within(await row('bob@example.com')).getAllByRole('cell')[col]).toHaveTextContent(/^Moderator$/);
+    // the flag is kept while the account is disabled (spec US1 #5)
+    expect(within(await row('carl@example.com')).getAllByRole('cell')[col]).toHaveTextContent(/^Moderator$/);
+  });
+
+  it('treats a row without isModerator as not a moderator', async () => {
+    renderUsers();
+    const anna = await row('anna@example.com');
+    const header = screen.getByRole('columnheader', { name: 'Moderator' });
+    const col = within(header.closest('tr')!).getAllByRole('columnheader').indexOf(header);
+    expect(within(anna).getAllByRole('cell')[col]).toHaveTextContent(/^—$/);
+  });
+
+  it('sends moderator=true with the "Chỉ moderator" filter, and nothing when it is off', async () => {
+    const { fetch } = renderUsers({ 'GET /admin/users': [page(ROLE_USERS)] });
+    const u = userEvent.setup();
+    await row('anna@example.com');
+    expect(gets(fetch).some(([x]) => String(x).includes('moderator='))).toBe(false);
+    await u.click(screen.getByRole('checkbox', { name: 'Chỉ moderator' }));
+    await waitFor(() =>
+      expect(gets(fetch).some(([x]) => String(x).includes('moderator=true'))).toBe(true),
+    );
+    const before = gets(fetch).length;
+    await u.click(screen.getByRole('checkbox', { name: 'Chỉ moderator' }));
+    await waitFor(() => expect(gets(fetch).length).toBeGreaterThan(before));
+    expect(String(gets(fetch).at(-1)![0])).not.toContain('moderator=');
+  });
+
+  it('offers "Đặt làm moderator" only on active non-moderators and "Bỏ quyền moderator" on moderators', async () => {
+    renderUsers({ 'GET /admin/users': [page(ROLE_USERS)] });
+    const anna = await row('anna@example.com');
+    expect(within(anna).getByRole('button', { name: 'Đặt làm moderator anna@example.com' })).toBeInTheDocument();
+    expect(within(anna).queryByRole('button', { name: /Bỏ quyền moderator/ })).not.toBeInTheDocument();
+    const bob = await row('bob@example.com');
+    expect(within(bob).getByRole('button', { name: 'Bỏ quyền moderator bob@example.com' })).toBeInTheDocument();
+    expect(within(bob).queryByRole('button', { name: /Đặt làm moderator/ })).not.toBeInTheDocument();
+    // a disabled moderator can still lose the role; a pending account cannot get it
+    expect(
+      within(await row('carl@example.com')).getByRole('button', { name: 'Bỏ quyền moderator carl@example.com' }),
+    ).toBeInTheDocument();
+    expect(
+      within(await row('dan@example.com')).queryByRole('button', { name: /moderator/ }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('asks before giving the role, does nothing on cancel, then sends enabled=true and reloads', async () => {
+    const { fetch } = renderUsers({
+      'GET /admin/users': [page(ROLE_USERS)],
+      'PUT /admin/users/id-anna/moderator': [json(200, { ...ROLE_USERS[0], isModerator: true })],
+    });
+    const u = userEvent.setup();
+    const anna = await row('anna@example.com');
+    await u.click(within(anna).getByRole('button', { name: 'Đặt làm moderator anna@example.com' }));
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toHaveTextContent(
+      'Cho anna@example.com quyền sửa bài trong thư viện và xem báo cáo?',
+    );
+    await u.click(within(dialog).getByRole('button', { name: 'Hủy' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(puts(fetch)).toHaveLength(0);
+
+    await u.click(within(anna).getByRole('button', { name: 'Đặt làm moderator anna@example.com' }));
+    const before = gets(fetch).length;
+    await u.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Đặt làm moderator' }));
+    await waitFor(() => expect(puts(fetch)).toHaveLength(1));
+    expect(JSON.parse(String((puts(fetch)[0]![1] as RequestInit).body))).toEqual({ enabled: true });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await waitFor(() => expect(gets(fetch).length).toBeGreaterThan(before));
+  });
+
+  it('removes the role with enabled=false', async () => {
+    const { fetch } = renderUsers({
+      'GET /admin/users': [page(ROLE_USERS)],
+      'PUT /admin/users/id-bob/moderator': [json(200, { ...ROLE_USERS[1], isModerator: false })],
+    });
+    const u = userEvent.setup();
+    await u.click(
+      within(await row('bob@example.com')).getByRole('button', { name: 'Bỏ quyền moderator bob@example.com' }),
+    );
+    await waitFor(() => expect(puts(fetch)).toHaveLength(1));
+    expect(JSON.parse(String((puts(fetch)[0]![1] as RequestInit).body))).toEqual({ enabled: false });
+  });
+
+  it('shows the "changed" message on 409 not_active and reloads', async () => {
+    const { fetch } = renderUsers({
+      'GET /admin/users': [page(ROLE_USERS)],
+      'PUT /admin/users/id-anna/moderator': [codedProblem(409, 'not_active')],
+    });
+    const u = userEvent.setup();
+    await u.click(
+      within(await row('anna@example.com')).getByRole('button', { name: 'Đặt làm moderator anna@example.com' }),
+    );
+    const before = gets(fetch).length;
+    await u.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Đặt làm moderator' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Tài khoản vừa được thay đổi. Danh sách đã được tải lại.',
+    );
+    await waitFor(() => expect(gets(fetch).length).toBeGreaterThan(before));
+  });
+});
