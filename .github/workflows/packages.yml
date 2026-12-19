@@ -12,6 +12,6 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version-file: .nvmrc, cache: npm }
       - run: npm ci
-      - run: npm run lint -w packages/grading -w packages/contracts
-      - run: npm test -w packages/grading
-      - run: npm run build -w packages/grading -w packages/contracts
+      - run: npm run lint -w packages/grading -w packages/timeline -w packages/contracts
+      - run: npm test -w packages/grading -w packages/timeline
+      - run: npm run build -w packages/grading -w packages/timeline -w packages/contracts

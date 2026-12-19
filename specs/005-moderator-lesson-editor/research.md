@@ -130,6 +130,32 @@ are never sent to the learner client (spec 001 clarification Q4).
   learner-corrected, 004 R5).
 - Split/merge/move take times from word timings (FR-018 to FR-020).
 
+**Verified 2026-12-19 (T002)** — code search for `wordFrom`, `wordTo`, `word_from`, `word_to` in
+`apps/api/src` and `apps/worker/src`. Readers and writers of **`segments.word_from/word_to`**:
+
+- Writers: worker `pipeline/segment.py` (`SegmentSpan`), `lesson.py` (ingest body), api
+  `ingest/ingest-payloads.ts` (range check against `words`) and `ingest/store-lesson-data.ts`
+  (insert/update).
+- `admin/admin-suggestions.service.ts` `copyLesson` (spec 004 suggestion copy): copies the two
+  columns as they are.
+- `ingest/ingest.service.ts` `estimateLevelPayload` → `level-estimate-check.ts`
+  `computeLevelMetrics`: **reads them as data** — `meanWords` = Σ (`wordTo` − `wordFrom` + 1) /
+  sentences (spec 004 R12, admin "estimate level" re-run).
+- Worker `pipeline/align.py` (low-confidence index at ingest) and `pipeline/level_metrics.py`
+  use the in-memory span of the first ingest only, not the stored columns.
+- Not related (same names, other meaning): vocabulary `wordFrom/wordTo` (`vocab_items.word_range`,
+  `lessons.service.ts`, `vocab-recheck.ts`, worker `pipeline/vocab.py`) are positions of the
+  whitespace-separated words of the sentence `text`, not indexes into `words.data`.
+
+No learner feature (lesson, practice, grading, stats, notebook) reads the columns.
+**Decision kept** ("raw range by time, informative only"), with two corrections for the api
+work: (1) `estimateLevelPayload` must count words of an editor-saved sentence as
+`segments.words.length` (the raw range by time can differ after word edits) and read only active
+sentences (`retired_at IS NULL`); (2) `copyLesson` copies a learner's own lesson, which the editor
+never changes (spec Assumptions: library lessons only), so it needs no change; filtering it on
+`retired_at IS NULL` is a cheap safety rule (already listed in R3). Vocabulary ranges of a sentence whose words changed are re-made by
+`enrich_sentences` (R7), so they never point into stale text.
+
 **Rationale**: smallest change that lets edited and unedited sentences be handled the same way;
 raw `words` stay untouched for Principle VI (re-segmentation of never-edited lessons).
 

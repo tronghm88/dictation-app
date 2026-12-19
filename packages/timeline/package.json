@@ -1,0 +1,29 @@
+{
+  "name": "@dictation/timeline",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Pure lesson-timeline rules shared by web and api (spec 005 research R5): operations, validation, flags, diff, position mapping. No I/O, no framework dependencies.",
+  "type": "commonjs",
+  "main": "dist/src/index.js",
+  "types": "dist/src/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/src/index.d.ts",
+      "default": "./dist/src/index.js"
+    }
+  },
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "lint": "eslint ."
+  },
+  "devDependencies": {
+    "@dictation/tsconfig": "*",
+    "eslint": "^9.39.0",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.0"
+  }
+}
