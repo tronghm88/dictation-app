@@ -1,55 +1,29 @@
 import { useState } from 'react';
-import type { FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router';
 import { isApiError, problemCode } from '../api';
 import { useAdminAuth } from './AdminAuthContext';
-import type { AdminLibraryDetail, AdminLibraryItem } from './adminClient';
+import { AdminEditLink } from './AdminEditLink';
+import type { AdminLibraryDetail } from './adminClient';
 import { LevelSuggestion } from './LevelSuggestion';
 import { libraryQueryKey } from './LibraryPage';
 import { LIBRARY_STATUS_LABEL, SOURCE_LABEL, formatLength, libraryTitle } from './libraryFormat';
-import { MetaFields, categoriesQueryKey } from './MetaFields';
-import type { MetaValue } from './MetaFields';
+import { CATEGORY_NONE, LEVEL_NOT_SET } from './MetaFields';
+import { useAdminReportCount } from './useAdminReportCount';
 import styles from './admin.module.css';
 
 const detailKey = (id: string) => [...libraryQueryKey, 'detail', id] as const;
 
 type Message = { kind: 'error' | 'success'; text: string };
 
-function metaError(err: unknown): string {
-  const code = problemCode(err);
-  if (code === 'invalid_tags') return 'Thẻ không hợp lệ: tối đa 10 thẻ, mỗi thẻ tối đa 40 ký tự.';
-  if (code === 'category_not_found') return 'Chủ đề này không còn. Hãy chọn chủ đề khác.';
-  return 'Không lưu được. Hãy thử lại.';
-}
-
-/** Category, level and tags of a library lesson, with the suggested level (spec 004 US6, US7). */
-function MetaEditor({ item }: { item: AdminLibraryDetail }) {
+/**
+ * Suggested level, "Ước lượng trình độ" and the entry to the lesson editor (spec 004 US7; spec 005
+ * T083a): title, level, category and tags are now edited in the editor's Info tab.
+ */
+function LessonActions({ item }: { item: AdminLibraryDetail }) {
   const { client } = useAdminAuth();
-  const queryClient = useQueryClient();
-  const [value, setValue] = useState<MetaValue>({
-    categoryId: item.category?.id ?? null,
-    cefrLevel: item.cefrLevel,
-    tags: item.tags,
-  });
+  const reports = useAdminReportCount();
   const [message, setMessage] = useState<Message | null>(null);
-
-  const save = useMutation({
-    mutationFn: (body: MetaValue) =>
-      client.put<AdminLibraryItem>(`/library/${encodeURIComponent(item.id)}/meta`, body),
-    onSuccess: (saved) => {
-      setMessage({ kind: 'success', text: 'Đã lưu chủ đề, trình độ và thẻ.' });
-      if (saved) {
-        setValue({ categoryId: saved.category?.id ?? null, cefrLevel: saved.cefrLevel, tags: saved.tags });
-        queryClient.setQueryData<AdminLibraryDetail>(detailKey(item.id), (old) =>
-          old ? { ...old, ...saved, sentences: old.sentences } : old,
-        );
-      }
-      void queryClient.invalidateQueries({ queryKey: libraryQueryKey, exact: false });
-      void queryClient.invalidateQueries({ queryKey: categoriesQueryKey });
-    },
-    onError: (err) => setMessage({ kind: 'error', text: metaError(err) }),
-  });
 
   const estimate = useMutation({
     mutationFn: () => client.post<{ jobId: string }>(`/library/${encodeURIComponent(item.id)}/estimate-level`),
@@ -68,22 +42,22 @@ function MetaEditor({ item }: { item: AdminLibraryDetail }) {
       }),
   });
 
-  function onSubmit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    setMessage(null);
-    save.mutate(value);
-  }
-
   return (
     <>
-      <LevelSuggestion
-        estimate={item.levelEstimate}
-        disabled={save.isPending}
-        onUse={(level) => {
-          setMessage(null);
-          setValue((v) => ({ ...v, cefrLevel: level }));
-        }}
-      />
+      {item.status === 'ready' && (
+        <p>
+          <AdminEditLink videoId={item.id} section="info" openReports={reports.byVideo(item.id)} />
+        </p>
+      )}
+      <LevelSuggestion estimate={item.levelEstimate} />
+      {message && (
+        <p
+          role={message.kind === 'error' ? 'alert' : 'status'}
+          className={message.kind === 'error' ? 'alert-error' : 'alert-success'}
+        >
+          {message.text}
+        </p>
+      )}
       {item.status === 'ready' && (
         <p>
           <button
@@ -99,28 +73,6 @@ function MetaEditor({ item }: { item: AdminLibraryDetail }) {
           </button>
         </p>
       )}
-      <form onSubmit={onSubmit} noValidate aria-labelledby="meta-title">
-        <h2 id="meta-title">Chủ đề, trình độ và thẻ</h2>
-        {message && (
-          <p
-            role={message.kind === 'error' ? 'alert' : 'status'}
-            className={message.kind === 'error' ? 'alert-error' : 'alert-success'}
-          >
-            {message.text}
-          </p>
-        )}
-        <MetaFields
-          value={value}
-          disabled={save.isPending}
-          onChange={(v) => {
-            setMessage(null);
-            setValue(v);
-          }}
-        />
-        <button type="submit" className="btn" disabled={save.isPending}>
-          Lưu
-        </button>
-      </form>
     </>
   );
 }
@@ -265,6 +217,12 @@ export function LibraryLessonPage() {
         <dd>{formatLength(item.durationS)}</dd>
         <dt>Trạng thái</dt>
         <dd>{removed ? 'Đã gỡ' : LIBRARY_STATUS_LABEL[item.status]}</dd>
+        <dt>Chủ đề</dt>
+        <dd>{item.category?.name ?? CATEGORY_NONE}</dd>
+        <dt>Trình độ</dt>
+        <dd>{item.cefrLevel ?? LEVEL_NOT_SET}</dd>
+        <dt>Thẻ</dt>
+        <dd>{item.tags.length > 0 ? item.tags.join(', ') : 'Chưa có thẻ'}</dd>
         <dt>Người học đã bắt đầu</dt>
         <dd>{item.learnersStarted}</dd>
         {item.movedFrom && (
@@ -276,7 +234,7 @@ export function LibraryLessonPage() {
       </dl>
       {!removed && (
         <>
-          <MetaEditor key={item.id} item={item} />
+          <LessonActions key={item.id} item={item} />
           <p>
             <button type="button" className="btn btn-danger" onClick={() => setRemoving(true)}>
               Gỡ khỏi thư viện

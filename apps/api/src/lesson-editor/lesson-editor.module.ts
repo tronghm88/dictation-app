@@ -3,6 +3,8 @@ import { AuditModule } from '../audit/audit.module';
 import { AuthModule } from '../auth/auth.module';
 import { LessonEditorService } from './lesson-editor.service';
 import { ModerationController } from './moderation.controller';
+import { ModerationReportsController } from './moderation-reports.controller';
+import { SegmentReportsService } from './reports.service';
 import { TimelineWriter } from './timeline-writer';
 
 /**
@@ -11,8 +13,8 @@ import { TimelineWriter } from './timeline-writer';
  */
 @Module({
   imports: [AuthModule, AuditModule],
-  controllers: [ModerationController],
-  providers: [LessonEditorService, TimelineWriter],
-  exports: [LessonEditorService],
+  controllers: [ModerationController, ModerationReportsController],
+  providers: [LessonEditorService, TimelineWriter, SegmentReportsService],
+  exports: [LessonEditorService, SegmentReportsService],
 })
 export class LessonEditorModule {}
