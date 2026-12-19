@@ -14,7 +14,7 @@ const report = {
   note: null,
   createdAt: '2026-12-19T08:00:00Z',
   status: 'open',
-  reporterLabel: 'an***@gmail.com',
+  reporterLabel: 'a***@gmail.com',
   statusNote: null,
   statusChangedAt: null,
 };

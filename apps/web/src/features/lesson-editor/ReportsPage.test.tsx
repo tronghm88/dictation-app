@@ -41,7 +41,7 @@ const ACTIVE_GROUP = {
   latestAt: '2026-12-18T10:00:00Z',
   reports: [
     report(R1, { note: 'It says 20' }),
-    report(R2, { reporterLabel: 'an***@gmail.com', createdAt: '2026-12-17T10:00:00Z' }),
+    report(R2, { reporterLabel: 'a***@gmail.com', createdAt: '2026-12-17T10:00:00Z' }),
   ],
 };
 
@@ -103,7 +103,7 @@ describe('ReportsPage (spec 005 US4, T076)', () => {
     expect(within(g).getByText('2 báo cáo')).toBeInTheDocument();
     expect(within(g).getByText('I am twenty years old')).toBeInTheDocument();
     expect(within(g).getByText('Người báo: Minh')).toBeInTheDocument();
-    expect(within(g).getByText('Người báo: an***@gmail.com')).toBeInTheDocument();
+    expect(within(g).getByText('Người báo: a***@gmail.com')).toBeInTheDocument();
     expect(within(g).getByText('It says 20')).toBeInTheDocument();
     expect(within(g).getAllByText('Đáp án sai')).toHaveLength(2);
     expect(screen.getByRole('button', { name: 'Đang mở', pressed: true })).toBeInTheDocument();

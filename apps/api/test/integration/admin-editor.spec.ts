@@ -309,6 +309,7 @@ describe('admin lesson editor (spec 005 US5)', () => {
           segmentId,
           videoId,
           kind: 'wrong_answer',
+        onLibrary: true,
           createdAt: new Date(createdAt),
           snapshotText: 'snap',
           snapshotStart: 1,
@@ -332,7 +333,7 @@ describe('admin lesson editor (spec 005 US5)', () => {
       expect(list.body.total).toBe(1);
       const reports = list.body.items[0].reports as Array<Record<string, unknown>>;
       expect(reports.map((r) => [r.reporterName, r.reporterEmail, r.reporterLabel])).toEqual([
-        [null, 'ben.smith@example.com', 'be***@example.com'],
+        [null, 'ben.smith@example.com', 'b***@example.com'],
         ['Anna', 'anna.long@example.com', 'Anna'],
       ]);
 

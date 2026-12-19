@@ -30,16 +30,21 @@ describe('maskEmail (spec 003 R7)', () => {
 });
 
 describe('maskEmailForModerator (spec 005 FR-034, research R9)', () => {
-  it('keeps the first 2 characters of the local part and the domain', () => {
-    expect(maskEmailForModerator('anna@gmail.com')).toBe('an***@gmail.com');
+  it('keeps only the first character of the local part and the domain', () => {
+    expect(maskEmailForModerator('anna@gmail.com')).toBe('a***@gmail.com');
   });
 
-  it('shows the one character of a 1-character local part, then ***', () => {
+  it('never shows a whole short local part (security review 005 L1)', () => {
     expect(maskEmailForModerator('a@gmail.com')).toBe('a***@gmail.com');
+    expect(maskEmailForModerator('ab@example.com')).toBe('a***@example.com');
+    expect(maskEmailForModerator('abc@example.com')).toBe('a***@example.com');
+    for (const email of ['a@x.io', 'ab@x.io', 'abc@x.io']) {
+      expect(maskEmailForModerator(email)).not.toContain(email);
+    }
   });
 
   it('normalizes before masking and never returns the full address', () => {
-    expect(maskEmailForModerator(' Minh.Tran@Example.COM ')).toBe('mi***@example.com');
+    expect(maskEmailForModerator(' Minh.Tran@Example.COM ')).toBe('m***@example.com');
     expect(maskEmailForModerator('minh.tran@example.com')).not.toContain('minh.tran');
   });
 
@@ -60,8 +65,8 @@ describe('reporterLabel (spec 005 FR-034)', () => {
   });
 
   it('is the masked email when the reporter has no name', () => {
-    expect(reporterLabel(null, 'anna@gmail.com')).toBe('an***@gmail.com');
-    expect(reporterLabel('   ', 'anna@gmail.com')).toBe('an***@gmail.com');
+    expect(reporterLabel(null, 'anna@gmail.com')).toBe('a***@gmail.com');
+    expect(reporterLabel('   ', 'anna@gmail.com')).toBe('a***@gmail.com');
   });
 });
 

@@ -521,7 +521,7 @@ describe('editor and reports api contract (spec 005 contracts/editor-api.md)', (
         { id: SEG2, idx: 1, retiredAt: null, video: { title: 'A short talk' } },
       ]);
       const body = await service(db).list('moderator', {});
-      expect(body.items[0]!.reports.map((r) => r.reporterLabel)).toEqual(['an***@gmail.com', 'Minh']);
+      expect(body.items[0]!.reports.map((r) => r.reporterLabel)).toEqual(['a***@gmail.com', 'Minh']);
       expectValid('GET', '/moderation/reports', 200, body);
       expect(JSON.stringify(body)).not.toMatch(/an\.nguyen@gmail\.com|minh@example\.com/);
 
