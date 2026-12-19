@@ -10,7 +10,7 @@ import { PrismaService } from '../common/db/prisma.service';
 import { userScoped } from '../common/db/user-scoped';
 import { ProblemException } from '../common/http/problem';
 import { validateBody } from '../common/http/validate';
-import { activeSegmentSql } from '../common/db/active-segments';
+import { activeSegmentSql, activeSegmentWhere } from '../common/db/active-segments';
 import { queueEnrichJob } from '../jobs/enrich-queue';
 import { type ClaimingDevice, type EnrichSentencesPayload, type JobRow, JobsService } from '../jobs/jobs.service';
 import {
@@ -164,9 +164,11 @@ export class IngestService {
       where: { id: job.refId, userId: job.userId },
       select: {
         words: { select: { data: true } },
+        // active sentences only (spec 005 research R3, R4)
         segments: {
+          where: activeSegmentWhere,
           orderBy: { idx: 'asc' },
-          select: { text: true, editedText: true, wordFrom: true, wordTo: true, lowConfidenceWordIdx: true },
+          select: { text: true, editedText: true, wordFrom: true, wordTo: true, words: true, lowConfidenceWordIdx: true },
         },
       },
     });
@@ -174,9 +176,14 @@ export class IngestService {
     const data = video.words?.data;
     const words = Array.isArray(data) ? (data as unknown as Array<{ start: number; end: number }>) : [];
     const { runs, maxWords } = levelEstimateSettings(this.config);
+    // a sentence saved by the lesson editor counts its own words; the raw range is informative only (R4)
+    const sentences = video.segments.map((s) => ({
+      ...s,
+      wordCount: Array.isArray(s.words) ? s.words.length : undefined,
+    }));
     return {
       sentences: video.segments.map((s) => s.editedText ?? s.text),
-      metrics: computeLevelMetrics(video.segments, words),
+      metrics: computeLevelMetrics(sentences, words),
       levelEstimate: { runs, maxWords },
     };
   }
@@ -350,7 +357,7 @@ export class IngestService {
       if (job.status !== 'processing') throw notProcessing();
       // the lesson may have been removed or returned to its learner meanwhile: then nothing is stored
       const segments = await tx.segment.findMany({
-        where: { video: { id: job.refId, userId: job.userId } },
+        where: { video: { id: job.refId, userId: job.userId }, ...activeSegmentWhere },
         select: { text: true, editedText: true },
       });
       const estimate = checkLevelEstimate(

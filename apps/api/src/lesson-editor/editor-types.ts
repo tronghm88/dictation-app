@@ -93,3 +93,12 @@ export interface TimelineSaveIn {
   baseVersion: number;
   sentences: Array<{ id?: string; start: number; end: number; words: EditorWordDto[] }>;
 }
+
+/** `InfoSaveRequest` after schema validation. */
+export interface InfoSaveIn {
+  baseUpdatedAt: string | null;
+  title: string;
+  cefrLevel: Cefr | null;
+  categoryId: string | null;
+  tags: string[];
+}

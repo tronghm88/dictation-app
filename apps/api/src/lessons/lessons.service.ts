@@ -1,4 +1,5 @@
 import { vocabStillMatches } from '@dictation/grading';
+import { mapPosition, type Sentence } from '@dictation/timeline';
 import { Inject, Injectable } from '@nestjs/common';
 import type { Prisma, Segment, SegmentReportKind } from '@prisma/client';
 import { uuidv7 } from 'uuidv7';
@@ -52,6 +53,8 @@ export interface LessonDto {
   /** Per segment in idx order: score of the latest finished attempt of the current pass, else null. */
   segmentScore: Array<number | null>;
   config: LearnerConfig;
+  /** The lesson's timeline version (spec 005 R8); sent back with attempt and progress calls. */
+  timelineVersion: number;
 }
 
 type VocabRow = VocabItemDto & { segmentId: string };
@@ -91,7 +94,9 @@ export class LessonsService {
       this.prisma.user.findUniqueOrThrow({ where: { id: requireUserId(userId) }, select: { settings: true } }),
     ]);
 
-    const currentSegmentIdx = progress?.currentSegmentIdx ?? 0;
+    const currentSegmentIdx = progress
+      ? await this.remapPosition(userId, video.id, video.timelineVersion, progress, segments)
+      : 0;
     const current = segments.find((s) => s.idx === currentSegmentIdx);
     // Only an attempt of the current pass is resumed; one left in progress before a restart is not.
     const passStartedAt = progress?.passStartedAt ?? null;
@@ -116,7 +121,43 @@ export class LessonsService {
       segmentStatus: segments.map((s) => ({ segmentId: s.id, status: perSegment.get(s.id)?.status ?? 'none' })),
       segmentScore: segments.map((s) => perSegment.get(s.id)?.score ?? null),
       config: effectiveLearnerConfig(user.settings, this.config.defaults),
+      timelineVersion: video.timelineVersion,
     };
+  }
+
+  /**
+   * Lazy remap of the learner's position after timeline saves (spec 005 FR-030, research R8). When
+   * the stored position belongs to an older version, the start time of that sentence is taken from
+   * the version's `timeline_versions.snapshot` (version 0's snapshot when the row is missing) and
+   * mapped with `mapPosition` to the active sentences, in one step however many versions behind.
+   * The write is scoped by the learner's `user_id` and by the version it read, so it never
+   * overwrites a newer position stored meanwhile. Returns the position to show.
+   */
+  private async remapPosition(
+    userId: string,
+    videoId: string,
+    currentVersion: number,
+    progress: { currentSegmentIdx: number; timelineVersion: number },
+    active: ReadonlyArray<{ start: number; end: number }>,
+  ): Promise<number> {
+    if (progress.timelineVersion >= currentVersion) return progress.currentSegmentIdx;
+    const snapshots = await this.prisma.timelineVersion.findMany({
+      where: { videoId, version: { in: [0, progress.timelineVersion] } },
+      select: { version: true, snapshot: true },
+    });
+    const snapshot =
+      snapshots.find((s) => s.version === progress.timelineVersion) ?? snapshots.find((s) => s.version === 0);
+    const old = snapshotSentences(snapshot?.snapshot);
+    const next = active.map((s) => ({ start: s.start, end: s.end, words: [] }));
+    const idx =
+      old.length > 0
+        ? mapPosition(old, next, progress.currentSegmentIdx)
+        : Math.min(progress.currentSegmentIdx, Math.max(active.length - 1, 0));
+    await userScoped(this.prisma.lessonProgress, userId).updateMany({
+      where: { videoId, timelineVersion: progress.timelineVersion },
+      data: { currentSegmentIdx: idx, timelineVersion: currentVersion },
+    });
+    return idx;
   }
 
   /** Lessons the learner may read (spec 004 research R2). */
@@ -224,6 +265,15 @@ export class LessonsService {
       ) finished ON finished.segment_id = latest.segment_id`;
     return new Map(rows.map((r) => [r.segmentId, { status: r.status, score: r.score }]));
   }
+}
+
+/** Start and end of each sentence of a `timeline_versions.snapshot` (`[{start, end, words}]`). */
+function snapshotSentences(json: Prisma.JsonValue | undefined): Sentence[] {
+  if (!Array.isArray(json)) return [];
+  return json.flatMap((s) => {
+    const o = s as { start?: unknown; end?: unknown } | null;
+    return o && typeof o.start === 'number' && typeof o.end === 'number' ? [{ start: o.start, end: o.end, words: [] }] : [];
+  });
 }
 
 /**

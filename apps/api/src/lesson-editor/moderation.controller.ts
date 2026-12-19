@@ -2,7 +2,13 @@ import { Body, Controller, Get, HttpCode, Param, Put, Req, UseGuards } from '@ne
 import type { Request } from 'express';
 import { CurrentUserId, JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { ModeratorGuard } from '../auth/moderator.guard';
-import type { EditorActor, EditorLessonDto, TimelineHistoryDto, TimelineSaveResultDto } from './editor-types';
+import type {
+  EditorActor,
+  EditorLessonDto,
+  EditorVideoDto,
+  TimelineHistoryDto,
+  TimelineSaveResultDto,
+} from './editor-types';
 import { LessonEditorService } from './lesson-editor.service';
 
 /**
@@ -18,6 +24,18 @@ export class ModerationController {
   @Get(':videoId')
   load(@CurrentUserId() userId: string, @Param('videoId') videoId: string): Promise<EditorLessonDto> {
     return this.editor.load(moderatorActor(userId), videoId);
+  }
+
+  /** Title, level, category and tags (US3); `409 info_conflict`, `422 invalid_title|invalid_tags`. */
+  @Put(':videoId/info')
+  @HttpCode(200)
+  saveInfo(
+    @CurrentUserId() userId: string,
+    @Param('videoId') videoId: string,
+    @Body() body: unknown,
+    @Req() req: Request,
+  ): Promise<EditorVideoDto> {
+    return this.editor.saveInfo(moderatorActor(userId, req.ip), videoId, body);
   }
 
   @Put(':videoId/timeline')

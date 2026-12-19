@@ -9,7 +9,6 @@ import {
   type AdminLibraryItemDto,
   type AdminLibraryPageDto,
   AdminLibraryService,
-  type LibraryMetaInput,
 } from './admin-library.service';
 import type { AdminIdentity } from './admin-auth.service';
 import { AdminSessionGuard, CurrentAdmin } from './admin-session.guard';
@@ -170,22 +169,10 @@ export class AdminLibraryController {
     );
     return this.library.setCategory(videoIds, categoryId, { adminId: admin.adminId, ip: req.ip });
   }
-
-  /** 200 item; 404 not a library lesson or `category_not_found`; 422 `invalid_tags`. */
-  @Put(':id/meta')
-  setMeta(
-    @Param('id') id: string,
-    @Body() body: unknown,
-    @CurrentAdmin() admin: AdminIdentity,
-    @Req() req: Request,
-  ): Promise<AdminLibraryItemDto> {
-    const meta = validateBody<LibraryMetaInput>(LIBRARY_META_SCHEMA, body, 422);
-    return this.library.setMeta(id, meta, { adminId: admin.adminId, ip: req.ip });
-  }
 }
 
 /**
- * `LibraryMetaRequest` (also the body of a suggestion approval). Tag count and length are checked
+ * `LibraryMetaRequest` (the body of a suggestion approval). Tag count and length are checked
  * after normalising (`normaliseTags`, `422 invalid_tags`); the schema only bounds the raw input.
  */
 export const LIBRARY_META_SCHEMA = {
