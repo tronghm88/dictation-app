@@ -143,8 +143,8 @@ word, save, check as a learner.
 - [X] T059 [US2] `TimelineTab` (sticky player at top, two-column layout `SentenceList` | `SentencePanel`, playback follows the selected sentence, keyboard shortcuts ↑/↓, Space, `[` `]` `{` `}`, `S`, Ctrl+Z / Ctrl+Shift+Z, Save with problem list, conflict message keeping the draft, saved message, "Đang tạo bản dịch…") in `apps/web/src/features/lesson-editor/TimelineTab.tsx`
 - [X] T060 [P] [US2] Component tests for TimelineTab (selecting a row fills the panel, split by gap click, word chip edit/delete/move, delete, save refused with problems, conflict keeps draft, `404` on save shows "Bài học này không còn tồn tại.", a YouTube video that cannot play still shows the timeline and the learner page's player error) in `apps/web/src/features/lesson-editor/TimelineTab.test.tsx`
 - [X] T061 [US2] Route `/videos/:videoId/edit` (lazy chunk) in `apps/web/src/app/routes.tsx`; "Sửa bài học" button with report badge for moderators on the lesson page header in `apps/web/src/features/lesson/LessonPage.tsx` and in the library tile menu in `apps/web/src/features/library/LibraryPage.tsx` and `apps/web/src/features/library/LibraryCategoryPage.tsx`
-- [ ] T062 [US2] Playwright e2e: moderator splits, trims, deletes, edits a word, saves; learner sees the new sentences and playback times, in `apps/web/tests/e2e/lesson-editor.spec.ts`
-- [ ] T063 [US2] Verify SC-007: open the editor on a 30-minute lesson (~400 sentences) and record open time and scroll smoothness in `specs/005-moderator-lesson-editor/research.md` (R10 note); fix before continuing if it fails
+- [X] T062 [US2] Playwright e2e: moderator splits, trims, deletes, edits a word, saves; learner sees the new sentences and playback times, in `apps/web/tests/e2e/lesson-editor.spec.ts`
+- [X] T063 [US2] Verify SC-007: open the editor on a 30-minute lesson (~400 sentences) and record open time and scroll smoothness in `specs/005-moderator-lesson-editor/research.md` (R10 note); fix before continuing if it fails
 
 **Checkpoint**: US2 independent test passes for a moderator.
 
@@ -192,7 +192,7 @@ opens it, fixes it, marks it resolved.
 - [X] T075 [US4] Add `GET reports`, `GET reports/count`, `PUT reports/:id/status` to `apps/api/src/lesson-editor/moderation.controller.ts`; add `openReports` to library list items for moderators in `apps/api/src/library/library.controller.ts` (or its service)
 - [X] T076 [US4] `ReportsPage` (filters, grouped rows, masked reporter, "Mở trong trình sửa" → `/videos/:videoId/edit?section=timeline&sentence=…` selecting the active sentence covering `snapshotStart`, status actions with note) in `apps/web/src/features/lesson-editor/ReportsPage.tsx`, tests in `apps/web/src/features/lesson-editor/ReportsPage.test.tsx`
 - [X] T077 [US4] Route `/moderation/reports` and nav item "Báo lỗi bài học" for moderators in `apps/web/src/app/routes.tsx` and `apps/web/src/app/layout/`; report marks on rows in `apps/web/src/features/lesson-editor/SentenceList.tsx`
-- [ ] T078 [US4] Playwright e2e for the reports flow in `apps/web/tests/e2e/moderation-reports.spec.ts`
+- [X] T078 [US4] Playwright e2e for the reports flow in `apps/web/tests/e2e/moderation-reports.spec.ts`
 
 **Checkpoint**: US4 independent test passes.
 
