@@ -57,8 +57,8 @@ zone) stops the start-up with the variable name.
 
 ### Lesson editor (spec 005, data-model §9, research R12)
 
-Thresholds and steps of the moderator/admin lesson editor; sent to the editor in
-`GET …/editor`. Seconds and the score may have decimals. An invalid value (not a number, `0` or
+Thresholds and steps of the moderator/admin lesson editor; sent to the editor as `config` in
+`GET /api/moderation/lessons/{videoId}` and `GET /api/admin/library/{videoId}/editor`. Seconds and the score may have decimals. An invalid value (not a number, `0` or
 below where a minimum is `> 0`, a score outside `0`–`1`) stops the start-up with the variable name.
 
 | Variable | Required | Default | Notes |
@@ -131,3 +131,32 @@ npm run test:integration -w apps/api        # Testcontainers Postgres (Docker re
   checked <n>, exact <x>%, within one level <y>%
   repeat agreement <z>% (<m> lessons)
   ```
+
+## Moderators and the lesson editor (spec 005)
+
+Roles (`specs/005-moderator-lesson-editor/contracts/editor-api.md`):
+
+- **Moderator**: a learner account with `users.is_moderator`. The admin turns it on or off in
+  the Users page (`PUT /api/admin/users/{id}/moderator`, audit `moderator_on` /
+  `moderator_off`); only an active account can get it (`409 not_active`). The role is read from
+  the database on every request, never from the token. It includes library access.
+- **Admin**: has every moderator right through the admin dashboard, without the role.
+
+Moderators can edit **library lessons only** (ready, not removed). Learners' own lessons, their
+progress, notebooks and statistics stay private (`404 not_found`).
+
+| Routes | Who | Notes |
+|---|---|---|
+| `GET /api/me/role` | learner | `{ isModerator }`; `false` while `LIBRARY_ENABLED=false` |
+| `GET/PUT /api/moderation/lessons/{videoId}[/info\|/timeline\|/history]` | moderator | lesson editor; `403 not_moderator` without the role, `404` while `LIBRARY_ENABLED=false` |
+| `GET /api/moderation/reports[/count]`, `PUT /api/moderation/reports/{reportId}/status` | moderator | wrong-answer reports on library lessons; the reporter is shown by name, or masked email (`an***@gmail.com`) when the learner has no name |
+| `/api/admin/library/{videoId}/editor/*`, `/api/admin/reports/*` | admin | same bodies; the admin also sees the reporter's name and full email, and can restore an old timeline version. Works while the library is off |
+
+A timeline save is checked against the version the editor loaded (`409 timeline_conflict`) and
+against the timeline rules (`422 invalid_timeline`). Changed or deleted sentences are retired,
+never deleted, so learners' attempts stay. Clients that send an old `timelineVersion` with
+attempt or progress calls get `409 lesson_updated` and reload the lesson. New sentences get
+their translation and vocabulary from an `enrich_sentences` job on the worker.
+
+Web pages: `/videos/{id}/edit` (editor) and `/moderation/reports` for moderators;
+`/admin/library/{id}/edit` and `/admin/reports` for the admin. The editor thresholds are the `EDITOR_*` variables above.
