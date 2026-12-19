@@ -186,10 +186,10 @@ filter show them.
 **Independent test**: spec US4 — two learners report a sentence; moderator sees "2 báo cáo",
 opens it, fixes it, marks it resolved.
 
-- [ ] T072 [P] [US4] Integration tests: report creation stores `video_id` and snapshot; list groups by sentence, newest first, filters, 50 per page, library lessons only (own lessons excluded); moderator sees `reporterLabel` (name, or masked email when no name) and never an email or user id; admin sees `reporterName` and `reporterEmail`; status change + reopen + note ≤ 500 + audit; counts endpoint; retired sentence shows snapshot and `retired: true`, in `apps/api/test/integration/moderation-reports.spec.ts`
-- [ ] T073 [US4] Store `video_id` and `snapshot_*` in `reportSegment` in `apps/api/src/lessons/lessons.service.ts`
-- [ ] T074 [US4] Implement `ReportsService` (list, count, setStatus, masking per actor) in `apps/api/src/lesson-editor/reports.service.ts`
-- [ ] T075 [US4] Add `GET reports`, `GET reports/count`, `PUT reports/:id/status` to `apps/api/src/lesson-editor/moderation.controller.ts`; add `openReports` to library list items for moderators in `apps/api/src/library/library.controller.ts` (or its service)
+- [X] T072 [P] [US4] Integration tests: report creation stores `video_id` and snapshot; list groups by sentence, newest first, filters, 50 per page, library lessons only (own lessons excluded); moderator sees `reporterLabel` (name, or masked email when no name) and never an email or user id; admin sees `reporterName` and `reporterEmail`; status change + reopen + note ≤ 500 + audit; counts endpoint; retired sentence shows snapshot and `retired: true`, in `apps/api/test/integration/moderation-reports.spec.ts`
+- [X] T073 [US4] Store `video_id` and `snapshot_*` in `reportSegment` in `apps/api/src/lessons/lessons.service.ts`
+- [X] T074 [US4] Implement `ReportsService` (list, count, setStatus, masking per actor) in `apps/api/src/lesson-editor/reports.service.ts`
+- [X] T075 [US4] Add `GET reports`, `GET reports/count`, `PUT reports/:id/status` to `apps/api/src/lesson-editor/moderation.controller.ts`; add `openReports` to library list items for moderators in `apps/api/src/library/library.controller.ts` (or its service)
 - [ ] T076 [US4] `ReportsPage` (filters, grouped rows, masked reporter, "Mở trong trình sửa" → `/videos/:videoId/edit?section=timeline&sentence=…` selecting the active sentence covering `snapshotStart`, status actions with note) in `apps/web/src/features/lesson-editor/ReportsPage.tsx`, tests in `apps/web/src/features/lesson-editor/ReportsPage.test.tsx`
 - [ ] T077 [US4] Route `/moderation/reports` and nav item "Báo lỗi bài học" for moderators in `apps/web/src/app/routes.tsx` and `apps/web/src/app/layout/`; report marks on rows in `apps/web/src/features/lesson-editor/SentenceList.tsx`
 - [ ] T078 [US4] Playwright e2e for the reports flow in `apps/web/tests/e2e/moderation-reports.spec.ts`
