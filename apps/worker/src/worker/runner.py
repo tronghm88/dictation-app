@@ -13,6 +13,10 @@
    - `estimate_level` (admin re-estimate, spec 004 FR-044): the payload has the sentences and
      the metrics computed by the api → level prompt → `POST result` with `{ levelEstimate }`
      only; no valid answer → `POST fail` (not retryable).
+   - `enrich_sentences` (sentences changed in the lesson editor, spec 005 R7): the payload has
+     `[{segmentId, text}]` → translation and vocabulary steps on those texts only → `POST result`
+     with `{ sentences: [{ segmentId, translationVi, vocab }] }`. Invalid payload → `POST fail`
+     (not retryable).
    `transcribe*` jobs run the level step after vocabulary when the payload's
    `levelEstimate.enabled` is true (absent or invalid → off); it never fails the lesson.
    Each step is reported with `POST stage` (best effort, spec 004 R8).
@@ -55,6 +59,8 @@ from worker.config import WorkerConfig, job_settings
 from worker.lesson import PIPELINE_VERSION, PipelineSteps, build_lesson
 from worker.models.ingest import (
     AudioKey,
+    EnrichSentencesPayload,
+    EnrichSentencesResult,
     EstimateLevelPayload,
     EstimateLevelResult,
     JobEnvelope,
@@ -67,6 +73,8 @@ from worker.pipeline.download import check_length, validate_youtube_id
 from worker.pipeline.errors import PipelineError
 from worker.pipeline.level import estimate_level
 from worker.pipeline.transcribe import check_english
+from worker.pipeline.translate import translate_sentences
+from worker.pipeline.vocab import extract_vocab
 
 __all__ = [
     "JOB_TYPES",
@@ -79,7 +87,9 @@ __all__ = [
     "hold_run_lock",
 ]
 
-JOB_TYPES = ("transcribe", "transcribe_audio", "estimate_level")
+JobResult = TranscribeResult | EstimateLevelResult | EnrichSentencesResult
+
+JOB_TYPES = ("transcribe", "transcribe_audio", "estimate_level", "enrich_sentences")
 LOCK_FILE = "run.lock"
 STATE_FILE = "state.json"
 ORIGINAL_FILE = "original"
@@ -93,6 +103,8 @@ class JobSource(Protocol):
     def post_result(self, job_id: str, result: TranscribeResult) -> None: ...
 
     def post_level_result(self, job_id: str, result: EstimateLevelResult) -> None: ...
+
+    def post_enrich_result(self, job_id: str, result: EnrichSentencesResult) -> None: ...
 
     def post_fail(self, job_id: str, error: str, retryable: bool, code: str | None = None) -> None: ...
 
@@ -235,15 +247,15 @@ class Runner:
             shutil.rmtree(work_dir, ignore_errors=True)
             log.info("job %s: audio deleted", job_id)
 
-    def _build_result(
-        self, job_id: str, job: JobEnvelope, work_dir: Path
-    ) -> TranscribeResult | EstimateLevelResult:
+    def _build_result(self, job_id: str, job: JobEnvelope, work_dir: Path) -> JobResult:
         if job.type == "transcribe":
             return self._build_youtube_result(job_id, job, work_dir)
         if job.type == "transcribe_audio":
             return self._build_audio_result(job_id, job, work_dir)
         if job.type == "estimate_level":
             return self._build_level_result(job_id, job)
+        if job.type == "enrich_sentences":
+            return self._build_enrich_result(job_id, job)
         raise PipelineError(f"job type {job.type} is not supported by this worker", retryable=True)
 
     def _build_youtube_result(self, job_id: str, job: JobEnvelope, work_dir: Path) -> TranscribeResult:
@@ -361,6 +373,55 @@ class Runner:
             raise PipelineError("the model gave no valid level estimate", retryable=False)
         return EstimateLevelResult(levelEstimate=estimate)
 
+    def _build_enrich_result(self, job_id: str, job: JobEnvelope) -> EnrichSentencesResult:
+        """Translation and vocabulary of edited sentences (spec 005 R7). Same steps as a new
+        lesson; word positions are those of each sentence's own text. A failed step gives
+        `translationVi: null` / no vocabulary for its sentences; it never fails the job."""
+        try:
+            payload = EnrichSentencesPayload.model_validate(job.payload)
+        except ValidationError:
+            # The error text would contain transcript text: do not include it.
+            raise PipelineError("invalid enrich_sentences job payload", retryable=False) from None
+        texts = [s.text for s in payload.sentences]
+        stage = self._stage_hook(job_id)
+        stage("translating")
+        log.info("job %s: translate %d sentence(s)", job_id, len(texts))
+        translations = translate_sentences(texts, self.steps.llm, self.config.translationBatchSize)
+        stage("vocabulary")
+        log.info("job %s: vocabulary", job_id)
+        vocab = extract_vocab(
+            texts,
+            self.steps.analyzer,
+            self.steps.llm,
+            zipf=self.steps.zipf,
+            level=self.config.vocabLevel,
+            batch_size=self.config.vocabBatchSize,
+            max_per_sentence=self.config.vocabMaxPerSentence,
+        )
+        per_sentence: list[list[dict[str, Any]]] = [[] for _ in texts]
+        for item in vocab:
+            # every field set (cefr may be null): results are sent with exclude_unset
+            per_sentence[item.segmentIdx].append(item.model_dump(mode="json", exclude={"segmentIdx"}))
+        log.info(
+            "job %s: %d of %d sentence(s) translated, %d vocabulary item(s)",
+            job_id,
+            sum(1 for t in translations if t is not None),
+            len(texts),
+            len(vocab),
+        )
+        return EnrichSentencesResult.model_validate(
+            {
+                "sentences": [
+                    {
+                        "segmentId": str(s.segmentId),
+                        "translationVi": translations[i],
+                        "vocab": per_sentence[i],
+                    }
+                    for i, s in enumerate(payload.sentences)
+                ]
+            }
+        )
+
     def _stage_hook(self, job_id: str) -> Callable[[str], None]:
         def stage(name: str) -> None:
             # Best effort (spec 004 R8): a failed stage call never fails the job.
@@ -373,10 +434,12 @@ class Runner:
 
     # -- api calls; Unauthorized stops the whole run (the cli reports it) --
 
-    def _post_result(self, job_id: str, result: TranscribeResult | EstimateLevelResult) -> bool:
+    def _post_result(self, job_id: str, result: JobResult) -> bool:
         try:
             if isinstance(result, EstimateLevelResult):
                 self.client.post_level_result(job_id, result)
+            elif isinstance(result, EnrichSentencesResult):
+                self.client.post_enrich_result(job_id, result)
             else:
                 self.client.post_result(job_id, result)
         except Unauthorized:

@@ -71,14 +71,14 @@ class JobsNextRequest(BaseModel):
         extra="forbid",
     )
     types: Annotated[
-        list[Literal["transcribe", "transcribe_audio", "estimate_level"]],
+        list[Literal["transcribe", "transcribe_audio", "estimate_level", "enrich_sentences"]],
         Field(min_length=1),
     ]
 
 
 class JobEnvelope(BaseModel):
     jobId: UUID
-    type: Literal["transcribe", "transcribe_audio", "estimate_level"]
+    type: Literal["transcribe", "transcribe_audio", "estimate_level", "enrich_sentences"]
     attempt: Annotated[int, Field(ge=1)]
     payload: dict[str, Any]
 
@@ -283,6 +283,52 @@ class AudioUploadUrlResponse(BaseModel):
 class EstimateLevelSettings(BaseModel):
     runs: Annotated[int, Field(ge=1, le=5)]
     maxWords: Annotated[int, Field(ge=500)]
+
+
+class Sentence(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    segmentId: UUID
+    text: Annotated[str, Field(max_length=1000, min_length=1)]
+
+
+class EnrichSentencesPayload(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    sentences: Annotated[list[Sentence], Field(max_length=500, min_length=1)]
+
+
+class EnrichVocabItem(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    type: Literal["word", "collocation", "phrasal_verb", "idiom"]
+    text: Annotated[str, Field(max_length=200, min_length=1)]
+    lemma: Annotated[str, Field(max_length=200)]
+    wordFrom: Annotated[int, Field(ge=0)]
+    wordTo: Annotated[int, Field(ge=0)]
+    pos: Annotated[str, Field(max_length=20)]
+    meaningEn: Annotated[str, Field(max_length=500)]
+    meaningVi: Annotated[str, Field(max_length=500)]
+    cefr: Literal["A1", "A2", "B1", "B2", "C1", "C2"] | None = None
+
+
+class Sentence1(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    segmentId: UUID
+    translationVi: Annotated[str | None, Field(max_length=2000)]
+    vocab: list[EnrichVocabItem]
+
+
+class EnrichSentencesResult(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    sentences: Annotated[list[Sentence1], Field(max_length=500)]
 
 
 class TranscribeResult(BaseModel):

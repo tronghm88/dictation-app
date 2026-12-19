@@ -12,6 +12,7 @@ Job types (`worker run-once`):
 | `transcribe` | a YouTube link (learner, or admin for the library) | random delay → yt-dlp metadata and length check → download → lesson pipeline → `POST result` |
 | `transcribe_audio` | a learner's audio upload (spec 002 US5) | download the uploaded file from the presigned link → `ffprobe` length check → language check → lesson pipeline → playback M4A → upload → `POST result` with `audioKey` |
 | `estimate_level` | the admin asks for a new level estimate (spec 004 FR-044) | level prompt only, on the sentences in the payload → `POST result` with the estimate; no valid answer → `POST fail` (not retryable) |
+| `enrich_sentences` | a moderator saves edited sentences (spec 005 R7) | translation and vocabulary steps on the sentence texts in the payload only → `POST result` with `{ sentences: [{ segmentId, translationVi, vocab }] }`; invalid payload → `POST fail` (not retryable) |
 
 `worker import-audio <folder>` adds the audio files of a folder to the master library (see
 [Import an audio folder](#import-an-audio-folder)).

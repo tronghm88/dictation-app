@@ -193,6 +193,19 @@ def test_post_level_result_sends_only_the_level_estimate():
 
 
 @respx.mock
+def test_post_enrich_result_sends_the_sentences_to_the_result_endpoint():
+    result = {
+        "sentences": [
+            {"segmentId": "0b6f3c1e-9a7d-4b8e-8f00-2b7c1d9e4a11", "translationVi": None, "vocab": []},
+        ]
+    }
+    route = respx.post(f"{BASE}/api/ingest/jobs/{JOB_ID}/result").mock(return_value=httpx.Response(204))
+    client, _ = make_client()
+    client.post_enrich_result(JOB_ID, result)
+    assert json.loads(route.calls.last.request.content) == result
+
+
+@respx.mock
 def test_post_fail_sends_body():
     route = respx.post(f"{BASE}/api/ingest/jobs/{JOB_ID}/fail").mock(return_value=httpx.Response(204))
     client, _ = make_client()
