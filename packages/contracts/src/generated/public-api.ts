@@ -828,6 +828,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/me/role": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether the learner is a moderator now (spec 005 FR-003); read on every request, never from the token */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MyRole"];
+                    };
+                };
+                401: components["responses"]["Problem"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/me/settings": {
         parameters: {
             query?: never;
@@ -908,7 +945,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Everything needed to practise a ready video, in one response (R15) */
+        /**
+         * Everything needed to practise a ready video, in one response (R15)
+         * @description Spec 005: `segments` are the active sentences only (retired sentences are never shown), and `timelineVersion` is the lesson's current timeline version; the client sends it back with attempt and progress calls (FR-032).
+         */
         get: {
             parameters: {
                 query?: never;
@@ -1199,6 +1239,7 @@ export interface paths {
                         sessionId: string;
                         /** Format: uuid */
                         segmentId: string;
+                        timelineVersion?: components["schemas"]["ClientTimelineVersion"];
                     };
                 };
             };
@@ -1230,6 +1271,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
+                409: components["responses"]["LessonUpdated"];
             };
         };
         delete?: never;
@@ -1263,7 +1305,7 @@ export interface paths {
             };
             requestBody: {
                 content: {
-                    "application/json": components["schemas"]["AttemptProgressUpdate"];
+                    "application/json": components["schemas"]["AttemptProgressPatch"];
                 };
             };
             responses: {
@@ -1283,12 +1325,14 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description Attempt already finished */
+                /** @description The attempt is already finished, or code lesson_updated with the current `timelineVersion` (spec 005 FR-032: the sent timelineVersion differs, or the sentence was retired by the lesson editor) */
                 409: {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/problem+json": components["schemas"]["LessonUpdatedProblem"];
+                    };
                 };
                 /** @description A revealedWordIdx is outside the original words of the sentence (code revealed_word_out_of_range) */
                 422: {
@@ -1346,6 +1390,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
+                409: components["responses"]["LessonUpdated"];
                 /** @description A finalProgress.revealedWordIdx is outside the original words of the sentence (code revealed_word_out_of_range) */
                 422: {
                     headers: {
@@ -1385,6 +1430,7 @@ export interface paths {
                 content: {
                     "application/json": {
                         currentSegmentIdx: number;
+                        timelineVersion?: components["schemas"]["ClientTimelineVersion"];
                     };
                 };
             };
@@ -1396,6 +1442,7 @@ export interface paths {
                     };
                     content?: never;
                 };
+                409: components["responses"]["LessonUpdated"];
             };
         };
         post?: never;
@@ -1749,6 +1796,324 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/moderation/lessons/{videoId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A library lesson in the editor, with word timings (spec 005 R4; only editor routes send word timings) */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    videoId: components["parameters"]["VideoId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["EditorLesson"];
+                    };
+                };
+                401: components["responses"]["Problem"];
+                403: components["responses"]["NotModerator"];
+                404: components["responses"]["Problem"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/moderation/lessons/{videoId}/info": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Save title, confirmed level, category and tags (spec 005 FR-013); audit lesson_info_set */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    videoId: components["parameters"]["VideoId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["InfoSaveRequest"];
+                };
+            };
+            responses: {
+                /** @description Saved; the editor's video object */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["EditorVideo"];
+                    };
+                };
+                401: components["responses"]["Problem"];
+                403: components["responses"]["NotModerator"];
+                404: components["responses"]["InfoNotFound"];
+                409: components["responses"]["InfoConflict"];
+                422: components["responses"]["InvalidInfo"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/moderation/lessons/{videoId}/timeline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Save the whole sentence list of the lesson (spec 005 R6, FR-023 to FR-027); audit timeline_save */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    videoId: components["parameters"]["VideoId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["TimelineSaveRequest"];
+                };
+            };
+            responses: {
+                /** @description Saved as a new version */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TimelineSaveResponse"];
+                    };
+                };
+                401: components["responses"]["Problem"];
+                403: components["responses"]["NotModerator"];
+                404: components["responses"]["Problem"];
+                409: components["responses"]["TimelineConflict"];
+                413: components["responses"]["PayloadTooLarge"];
+                422: components["responses"]["InvalidTimeline"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/moderation/lessons/{videoId}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Saved timeline versions of the lesson, newest first (spec 005 R11) */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    videoId: components["parameters"]["VideoId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TimelineHistory"];
+                    };
+                };
+                401: components["responses"]["Problem"];
+                403: components["responses"]["NotModerator"];
+                404: components["responses"]["Problem"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/moderation/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Wrong-answer reports on library lessons, grouped by sentence, newest first, 50 groups per page (spec 005 FR-033, FR-034, FR-037)
+         * @description Reporters are shown by `reporterLabel` only; moderator answers never contain a full email or a user id (FR-034).
+         */
+        get: {
+            parameters: {
+                query?: {
+                    status?: components["parameters"]["ReportStatusQuery"];
+                    /** @description Reports of one lesson only */
+                    videoId?: components["parameters"]["ReportVideoIdQuery"];
+                    page?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SegmentReportPage"];
+                    };
+                };
+                400: components["responses"]["Problem"];
+                401: components["responses"]["Problem"];
+                403: components["responses"]["NotModerator"];
+                404: components["responses"]["Problem"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/moderation/reports/count": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Open reports on library lessons, for the button badges (spec 005 FR-009) */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SegmentReportCount"];
+                    };
+                };
+                401: components["responses"]["Problem"];
+                403: components["responses"]["NotModerator"];
+                404: components["responses"]["Problem"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/moderation/reports/{reportId}/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set a report to open, resolved or dismissed, with an optional note (spec 005 FR-036); audit report_status_set */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    reportId: components["parameters"]["ReportId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ReportStatusRequest"];
+                };
+            };
+            responses: {
+                /** @description Updated report */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SegmentReport"];
+                    };
+                };
+                401: components["responses"]["Problem"];
+                403: components["responses"]["NotModerator"];
+                /** @description Unknown report */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                422: components["responses"]["Problem"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/login": {
         parameters: {
             query?: never;
@@ -1877,6 +2242,8 @@ export interface paths {
                 query?: {
                     q?: string;
                     status?: components["schemas"]["UserStatus"];
+                    /** @description true = only accounts with the moderator flag; false = only accounts without it (spec 005 FR-004) */
+                    moderator?: boolean;
                     page?: number;
                 };
                 header?: never;
@@ -2163,6 +2530,71 @@ export interface paths {
                     };
                 };
                 409: components["responses"]["StatusChanged"];
+                422: components["responses"]["Problem"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/users/{id}/moderator": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Turn the moderator role on or off for a learner (spec 005 FR-001 to FR-004); on only for an active learner, off always; the flag is kept when the account is disabled; audit moderator_on / moderator_off */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["Id"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        enabled: boolean;
+                    };
+                };
+            };
+            responses: {
+                /** @description Updated */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdminUser"];
+                    };
+                };
+                401: components["responses"]["Problem"];
+                403: components["responses"]["Problem"];
+                /** @description Unknown id */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Code not_active: turning the role on for a pending or disabled account */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
                 422: components["responses"]["Problem"];
             };
         };
@@ -2713,6 +3145,373 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/library/{videoId}/editor": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A library lesson in the editor, with word timings (spec 005 R4) */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    videoId: components["parameters"]["VideoId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["EditorLesson"];
+                    };
+                };
+                401: components["responses"]["Problem"];
+                404: components["responses"]["Problem"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/library/{videoId}/editor/info": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Save title, confirmed level, category and tags (spec 005 FR-013); replaces PUT /admin/library/{id}/meta (task T070); audit lesson_info_set */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    videoId: components["parameters"]["VideoId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["InfoSaveRequest"];
+                };
+            };
+            responses: {
+                /** @description Saved; the editor's video object */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["EditorVideo"];
+                    };
+                };
+                401: components["responses"]["Problem"];
+                403: components["responses"]["Problem"];
+                404: components["responses"]["InfoNotFound"];
+                409: components["responses"]["InfoConflict"];
+                422: components["responses"]["InvalidInfo"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/library/{videoId}/editor/timeline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Save the whole sentence list of the lesson (spec 005 R6); audit timeline_save */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    videoId: components["parameters"]["VideoId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["TimelineSaveRequest"];
+                };
+            };
+            responses: {
+                /** @description Saved as a new version */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TimelineSaveResponse"];
+                    };
+                };
+                401: components["responses"]["Problem"];
+                403: components["responses"]["Problem"];
+                404: components["responses"]["Problem"];
+                409: components["responses"]["TimelineConflict"];
+                413: components["responses"]["PayloadTooLarge"];
+                422: components["responses"]["InvalidTimeline"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/library/{videoId}/editor/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Saved timeline versions of the lesson, newest first (spec 005 R11) */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    videoId: components["parameters"]["VideoId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TimelineHistory"];
+                    };
+                };
+                401: components["responses"]["Problem"];
+                404: components["responses"]["Problem"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/library/{videoId}/editor/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore an earlier timeline version as a new version with restoredFrom (spec 005 R11); admin only, no moderator route; same answers as PUT …/editor/timeline; audit timeline_restore */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    videoId: components["parameters"]["VideoId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["TimelineRestoreRequest"];
+                };
+            };
+            responses: {
+                /** @description Restored as a new version */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TimelineSaveResponse"];
+                    };
+                };
+                401: components["responses"]["Problem"];
+                403: components["responses"]["Problem"];
+                /** @description Unknown lesson or unknown version (code not_found) */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                409: components["responses"]["TimelineConflict"];
+                422: components["responses"]["InvalidTimeline"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Wrong-answer reports on library lessons, grouped by sentence, newest first, 50 groups per page (spec 005 FR-033, FR-034, FR-037)
+         * @description Admin answers add reporterName and reporterEmail (the full email) to every report (FR-034).
+         */
+        get: {
+            parameters: {
+                query?: {
+                    status?: components["parameters"]["ReportStatusQuery"];
+                    /** @description Reports of one lesson only */
+                    videoId?: components["parameters"]["ReportVideoIdQuery"];
+                    page?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdminSegmentReportPage"];
+                    };
+                };
+                400: components["responses"]["Problem"];
+                401: components["responses"]["Problem"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/reports/count": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Open reports on library lessons, for the button badges (spec 005 FR-009) */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SegmentReportCount"];
+                    };
+                };
+                401: components["responses"]["Problem"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/reports/{reportId}/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set a report to open, resolved or dismissed, with an optional note (spec 005 FR-036); audit report_status_set */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    reportId: components["parameters"]["ReportId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ReportStatusRequest"];
+                };
+            };
+            responses: {
+                /** @description Updated report */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdminSegmentReport"];
+                    };
+                };
+                401: components["responses"]["Problem"];
+                403: components["responses"]["Problem"];
+                /** @description Unknown report */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                422: components["responses"]["Problem"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/categories": {
         parameters: {
             query?: never;
@@ -3204,7 +4003,7 @@ export interface components {
             idleTimeoutMin: number;
             maxSessionH: number;
         };
-        /** @description Account data only (spec 003 FR-032). Adding a field needs a spec change. Spec 004 adds libraryAccess and dailyLessonQuota (FR-011, FR-012, FR-021). Fast 20261219-113633 adds name. */
+        /** @description Account data only (spec 003 FR-032). Adding a field needs a spec change. Spec 004 adds libraryAccess and dailyLessonQuota (FR-011, FR-012, FR-021). Fast 20261219-113633 adds name. Spec 005 adds isModerator (FR-004). */
         AdminUser: {
             /** Format: uuid */
             id: string;
@@ -3216,7 +4015,10 @@ export interface components {
             createdAt: string;
             /** Format: date-time */
             lastSignInAt: string | null;
+            /** @description The stored library_access flag (an active moderator also reads the library, spec 005 R1) */
             libraryAccess: boolean;
+            /** @description The stored moderator flag (spec 005 FR-001); kept while the account is disabled. Sent on every row once spec 005 is implemented; to be moved to `required` together with the api change (tasks T028–T031). */
+            isModerator?: boolean;
             dailyLessonQuota: components["schemas"]["AdminDailyQuota"];
         };
         /** @description default: value is the current LESSON_DAILY_QUOTA_DEFAULT; custom: 0–1000; unlimited: value is null */
@@ -3445,6 +4247,8 @@ export interface components {
             };
             /** @description true only while queued and the lesson is mine (FR-028a) */
             cancellable?: boolean;
+            /** @description Moderators only, library lessons only: open wrong-answer reports on the lesson (spec 005 FR-009); absent for other learners */
+            openReports?: number;
         };
         /** @description Answer of POST /videos */
         VideoAdded: components["schemas"]["Video"] & {
@@ -3513,7 +4317,10 @@ export interface components {
         };
         Lesson: {
             video?: components["schemas"]["Video"];
+            /** @description Active sentences only (spec 005 R3) */
             segments?: components["schemas"]["LessonSegment"][];
+            /** @description The lesson timeline version (spec 005 R8); 0 = never edited. Sent back with attempt and progress calls. */
+            timelineVersion?: number;
             progress?: {
                 currentSegmentIdx?: number;
                 /** @description In-progress attempt of the current sentence started in the current pass */
@@ -3591,7 +4398,8 @@ export interface components {
             /** Format: date-time */
             at?: string;
         };
-        AttemptProgressUpdate: {
+        /** @description Fields shared by AttemptProgressUpdate and AttemptProgressPatch */
+        AttemptProgressFields: {
             replaysFull?: number;
             replaysPartial?: number;
             partialRanges?: components["schemas"]["TimeRange"][];
@@ -3602,7 +4410,16 @@ export interface components {
             hintsUsed?: components["schemas"]["HintUse"][];
             timeSpentMs?: number;
         };
+        /** @description Progress of an attempt (also AttemptFinish.finalProgress) */
+        AttemptProgressUpdate: components["schemas"]["AttemptProgressFields"];
+        /** @description Body of PATCH /attempts/{id}; spec 005 adds the optional timelineVersion (FR-032) */
+        AttemptProgressPatch: components["schemas"]["AttemptProgressFields"] & {
+            timelineVersion?: components["schemas"]["ClientTimelineVersion"];
+        };
+        /** @description The Lesson.timelineVersion the client loaded (spec 005 FR-032). Optional; when sent and it is not the lesson's current version, the api answers 409 lesson_updated. */
+        ClientTimelineVersion: number;
         AttemptFinish: {
+            timelineVersion?: components["schemas"]["ClientTimelineVersion"];
             /** @enum {string} */
             outcome: "completed" | "skipped" | "revealed";
             /** @description Typed text of the first check, used once to compute word errors; not stored as text */
@@ -3780,10 +4597,336 @@ export interface components {
             /** Format: date-time */
             createdAt: string;
         };
+        MyRole: {
+            /** @description kind = learner AND status = active AND is_moderator, read per request (spec 005 R1) */
+            isModerator: boolean;
+        };
+        /** @description Problem details; with code lesson_updated it also has the lesson's current timelineVersion (spec 005 FR-032) */
+        LessonUpdatedProblem: components["schemas"]["Problem"] & {
+            code?: string;
+            timelineVersion?: number;
+        };
+        /** @description Code timeline_conflict (spec 005 R6, FR-026). savedBy follows FR-034a for the caller. */
+        TimelineConflictProblem: components["schemas"]["Problem"] & {
+            /** @constant */
+            code: "timeline_conflict";
+            /**
+             * Format: date-time
+             * @description When the newer version was saved
+             */
+            savedAt: string;
+            savedBy: components["schemas"]["SavedByLabel"];
+        };
+        /** @description Code info_conflict (spec 005 R6) */
+        InfoConflictProblem: components["schemas"]["Problem"] & {
+            /** @constant */
+            code: "info_conflict";
+            /**
+             * Format: date-time
+             * @description The current infoUpdatedAt of the lesson
+             */
+            savedAt: string;
+        };
+        /** @description Problem details; with code invalid_timeline it also lists the blocking problems (spec 005 FR-023) */
+        InvalidTimelineProblem: components["schemas"]["Problem"] & {
+            code?: string;
+            problems?: components["schemas"]["TimelineProblem"][];
+        };
+        /** @description One blocking problem of a timeline save (same rules as validateTimeline in @dictation/timeline). Warnings (cut_word, word_outside, silence, …) are never problems. */
+        TimelineProblem: {
+            /** @description Index of the sentence in the sent `sentences` list (0 for no_sentences) */
+            index: number;
+            /** @enum {string} */
+            code: "end_before_start" | "overlap" | "outside_media" | "no_words" | "no_sentences" | "word_too_long" | "words_out_of_order";
+            detail: string;
+        };
+        /** @description Who saved (spec 005 FR-034a). To a moderator: the saving moderator's name, "Moderator" when they have no name, or "Admin". To the admin: the saving moderator's full email, or "Admin". */
+        SavedByLabel: string;
+        /** @description One word with its timing (spec 005 R4). Sent only on editor routes. In a save, `w` is 1–50 characters without whitespace (else problem word_too_long), and a changed or added word has score null (the api forces it when `w` differs from the stored word at that position). */
+        EditorWord: {
+            w: string;
+            start: number;
+            end: number;
+            /** @description Recogniser confidence; null for a word changed or added in the editor */
+            score: number | null;
+        };
+        /** @description An active sentence in the editor */
+        EditorSentence: {
+            /** Format: uuid */
+            id: string;
+            idx: number;
+            start: number;
+            end: number;
+            words: components["schemas"]["EditorWord"][];
+            /** @description true while an enrich_sentences job has not written the translation and vocabulary yet (spec 005 R7) */
+            translationPending: boolean;
+            /** @description Open wrong-answer reports on this sentence */
+            openReports: number;
+        };
+        /** @description The AI level suggestion shown next to the confirmed level (a suggestion, not a confirmed level) */
+        EditorLevelEstimate: {
+            level: components["schemas"]["Cefr"];
+            reasons: string[];
+        };
+        EditorVideo: {
+            /** Format: uuid */
+            id: string;
+            source: components["schemas"]["LessonSource"];
+            /** @description null if and only if source is audio */
+            youtubeId: string | null;
+            durationS: number | null;
+            title: string | null;
+            /** @description The confirmed level */
+            cefrLevel: components["schemas"]["Cefr"] | null;
+            /** Format: uuid */
+            categoryId: string | null;
+            tags: string[];
+            levelEstimate: components["schemas"]["EditorLevelEstimate"] | null;
+            /**
+             * Format: date-time
+             * @description Last info save; send it back as baseUpdatedAt
+             */
+            infoUpdatedAt: string | null;
+        };
+        EditorTimeline: {
+            /** @description 0 = never edited; send it back as baseVersion */
+            version: number;
+            /** Format: date-time */
+            savedAt: string | null;
+            savedBy: components["schemas"]["SavedByLabel"] | null;
+            sentences: components["schemas"]["EditorSentence"][];
+        };
+        /** @description Editor thresholds from EDITOR_* (spec 005 data-model §9) */
+        EditorConfig: {
+            longSentenceS: number;
+            longSentenceWords: number;
+            silenceS: number;
+            gapS: number;
+            nudgeS: number;
+            minWordS: number;
+        };
+        EditorLesson: {
+            video: components["schemas"]["EditorVideo"];
+            timeline: components["schemas"]["EditorTimeline"];
+            config: components["schemas"]["EditorConfig"];
+        };
+        InfoSaveRequest: {
+            /**
+             * Format: date-time
+             * @description The infoUpdatedAt the editor loaded
+             */
+            baseUpdatedAt: string | null;
+            /** @description Trimmed by the api; 1–200 characters (code invalid_title) */
+            title: string;
+            cefrLevel: components["schemas"]["Cefr"] | null;
+            /** Format: uuid */
+            categoryId: string | null;
+            /** @description Normalised by the api (trim, collapse spaces, lower case, unique); at most 10, each 1–40 chars (code invalid_tags, spec 004 FR-034) */
+            tags: string[];
+        };
+        TimelineSentenceInput: {
+            /**
+             * Format: uuid
+             * @description Present = this is that stored sentence; a sentence whose content differs is retired and inserted again
+             */
+            id?: string;
+            start: number;
+            end: number;
+            words: components["schemas"]["EditorWord"][];
+        };
+        /** @description The full desired sentence list in order (spec 005 R6). Body ≤ 2 MB; at most 2,000 sentences and 20,000 words. */
+        TimelineSaveRequest: {
+            /** @description The timeline version the editor loaded */
+            baseVersion: number;
+            sentences: components["schemas"]["TimelineSentenceInput"][];
+        };
+        TimelineRestoreRequest: {
+            /** @description The version to restore */
+            version: number;
+            /** @description The timeline version the editor loaded */
+            baseVersion: number;
+        };
+        /** @description Sentence counts of a save (spec 005 FR-027); the history also has the operation counts */
+        TimelineSummary: {
+            unchanged: number;
+            changed: number;
+            added: number;
+            retired: number;
+            splits?: number;
+            merges?: number;
+            deletes?: number;
+            wordEdits?: number;
+        };
+        TimelineSaveResponse: {
+            /** @description The new timeline version */
+            version: number;
+            summary: components["schemas"]["TimelineSummary"];
+            sentences: components["schemas"]["EditorSentence"][];
+        };
+        TimelineVersion: {
+            /** @description 0 = the original timeline, stored at the first save */
+            version: number;
+            /** Format: date-time */
+            savedAt: string;
+            /** @description null for version 0 */
+            savedBy: components["schemas"]["SavedByLabel"] | null;
+            restoredFrom: number | null;
+            summary: components["schemas"]["TimelineSummary"];
+            sentencesBefore: number;
+            sentencesAfter: number;
+        };
+        TimelineHistory: {
+            /** @description Newest first */
+            versions: components["schemas"]["TimelineVersion"][];
+        };
+        /** @enum {string} */
+        SegmentReportStatus: "open" | "resolved" | "dismissed";
+        ReportStatusRequest: {
+            status: components["schemas"]["SegmentReportStatus"];
+            note: string | null;
+        };
+        /** @description Fields shared by SegmentReport (moderator) and AdminSegmentReport */
+        SegmentReportCore: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "wrong_answer" | "wrong_proper_noun";
+            note: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            status: components["schemas"]["SegmentReportStatus"];
+            /** @description The reporter's name, or the masked email (an***@gmail.com) when they have no name (spec 005 FR-034) */
+            reporterLabel: string;
+            statusNote: string | null;
+            /** Format: date-time */
+            statusChangedAt: string | null;
+        };
+        /** @description A report as moderators see it; never a full email or a user id (spec 005 FR-034) */
+        SegmentReport: components["schemas"]["SegmentReportCore"];
+        /** @description A report as the admin sees it (spec 005 FR-034) */
+        AdminSegmentReport: components["schemas"]["SegmentReportCore"] & {
+            reporterName: string | null;
+            reporterEmail: string;
+        };
+        /** @description Reports on one sentence (fields shared by the moderator and admin groups) */
+        SegmentReportGroupCore: {
+            /** Format: uuid */
+            segmentId: string;
+            /** Format: uuid */
+            videoId: string;
+            videoTitle: string | null;
+            idx: number;
+            /** @description The sentence was replaced or deleted by the editor since the report */
+            retired: boolean;
+            /** @description The sentence words at the time of the (newest) report */
+            snapshotText: string;
+            /** @description Sentence start at report time; the editor selects the active sentence covering it */
+            snapshotStart: number;
+            count: number;
+            /** Format: date-time */
+            latestAt: string;
+        };
+        SegmentReportGroup: components["schemas"]["SegmentReportGroupCore"] & {
+            reports: components["schemas"]["SegmentReport"][];
+        };
+        AdminSegmentReportGroup: components["schemas"]["SegmentReportGroupCore"] & {
+            reports: components["schemas"]["AdminSegmentReport"][];
+        };
+        SegmentReportPage: {
+            items: components["schemas"]["SegmentReportGroup"][];
+            page: number;
+            /** @description Number of groups */
+            total: number;
+        };
+        AdminSegmentReportPage: {
+            items: components["schemas"]["AdminSegmentReportGroup"][];
+            page: number;
+            /** @description Number of groups */
+            total: number;
+        };
+        SegmentReportCount: {
+            open: number;
+            /** @description Open reports per library lesson id; lessons without open reports are absent */
+            byVideo: {
+                [key: string]: number;
+            };
+        };
     };
     responses: {
         /** @description Error (RFC 9457 problem details) */
         Problem: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description Code not_moderator: the role is off, or the account is not active (spec 005 R1); checked on every request */
+        NotModerator: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description Code lesson_updated (spec 005 FR-032): the sent timelineVersion is not the lesson's current one, or the sentence was retired by the lesson editor. The client reloads the lesson. */
+        LessonUpdated: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["LessonUpdatedProblem"];
+            };
+        };
+        /** @description Code timeline_conflict: the timeline was saved by someone else since baseVersion (spec 005 R6, FR-026); nothing written */
+        TimelineConflict: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["TimelineConflictProblem"];
+            };
+        };
+        /** @description Code invalid_timeline with the blocking problems (spec 005 FR-023), or validation_error when the body does not match the schema; nothing written */
+        InvalidTimeline: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["InvalidTimelineProblem"];
+            };
+        };
+        /** @description Code payload_too_large: the body is larger than 2 MB */
+        PayloadTooLarge: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description Code info_conflict: the info was saved by someone else since baseUpdatedAt; nothing written */
+        InfoConflict: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["InfoConflictProblem"];
+            };
+        };
+        /** @description Code not_found (not a ready library lesson) or category_not_found */
+        InfoNotFound: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description Code invalid_title (empty after trimming, or more than 200 characters), invalid_tags (spec 004 rules), or validation_error */
+        InvalidInfo: {
             headers: {
                 [name: string]: unknown;
             };
@@ -3817,6 +4960,11 @@ export interface components {
     };
     parameters: {
         Id: string;
+        VideoId: string;
+        ReportId: string;
+        ReportStatusQuery: components["schemas"]["SegmentReportStatus"];
+        /** @description Reports of one lesson only */
+        ReportVideoIdQuery: string;
     };
     requestBodies: never;
     headers: never;

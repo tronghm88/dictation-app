@@ -47,6 +47,9 @@ export interface IngestV1 {
   AudioUploadUrlResponse?: AudioUploadUrlResponse;
   AudioLessonIn?: AudioLessonIn;
   EstimateLevelSettings?: EstimateLevelSettings;
+  EnrichSentencesPayload?: EnrichSentencesPayload;
+  EnrichVocabItem?: EnrichVocabItem;
+  EnrichSentencesResult?: EnrichSentencesResult;
 }
 /**
  * This interface was referenced by `IngestV1`'s JSON-Schema
@@ -238,8 +241,8 @@ export interface JobsNextRequest {
    * @minItems 1
    */
   types: [
-    "transcribe" | "transcribe_audio" | "estimate_level",
-    ...("transcribe" | "transcribe_audio" | "estimate_level")[]
+    "transcribe" | "transcribe_audio" | "estimate_level" | "enrich_sentences",
+    ...("transcribe" | "transcribe_audio" | "estimate_level" | "enrich_sentences")[]
   ];
 }
 /**
@@ -248,7 +251,7 @@ export interface JobsNextRequest {
  */
 export interface JobEnvelope {
   jobId: string;
-  type: "transcribe" | "transcribe_audio" | "estimate_level";
+  type: "transcribe" | "transcribe_audio" | "estimate_level" | "enrich_sentences";
   attempt: number;
   payload: {};
 }
@@ -527,4 +530,59 @@ export interface AudioLessonIn {
    */
   category?: string;
   result: TranscribeResult;
+}
+/**
+ * Payload of an `enrich_sentences` job (spec 005 research R7): the active sentences with enrich_pending, built at claim time; at most 500. No account data, no word timings, no audio.
+ *
+ * This interface was referenced by `IngestV1`'s JSON-Schema
+ * via the `definition` "EnrichSentencesPayload".
+ */
+export interface EnrichSentencesPayload {
+  /**
+   * @minItems 1
+   * @maxItems 500
+   */
+  sentences: [
+    {
+      segmentId: string;
+      text: string;
+    },
+    ...{
+      segmentId: string;
+      text: string;
+    }[]
+  ];
+}
+/**
+ * A vocabulary item of one sentence of an `enrich_sentences` result; like VocabItem without segmentIdx. wordFrom/wordTo index the words of the sentence text sent in the claim; the api re-checks them (recheckVocabItems) and drops items that fail.
+ *
+ * This interface was referenced by `IngestV1`'s JSON-Schema
+ * via the `definition` "EnrichVocabItem".
+ */
+export interface EnrichVocabItem {
+  type: "word" | "collocation" | "phrasal_verb" | "idiom";
+  text: string;
+  lemma: string;
+  wordFrom: number;
+  wordTo: number;
+  pos: string;
+  meaningEn: string;
+  meaningVi: string;
+  cefr?: "A1" | "A2" | "B1" | "B2" | "C1" | "C2" | null;
+}
+/**
+ * POST /ingest/jobs/{id}/result body of an `enrich_sentences` job (spec 005 research R7). Body ≤ 2 MB. Written only to rows that are still active with the same text; unknown or retired segmentId is ignored. Idempotent.
+ *
+ * This interface was referenced by `IngestV1`'s JSON-Schema
+ * via the `definition` "EnrichSentencesResult".
+ */
+export interface EnrichSentencesResult {
+  /**
+   * @maxItems 500
+   */
+  sentences: {
+    segmentId: string;
+    translationVi: string | null;
+    vocab: EnrichVocabItem[];
+  }[];
 }

@@ -5,7 +5,8 @@ info:
   description: >
     Learner-facing API used by apps/web. All routes except /auth/login, /auth/refresh,
     /auth/signup and /meta need a learner JWT (bearer). /admin/* routes use the admin_session
-    cookie instead and never accept a learner JWT (spec 003). Every resource is scoped to the signed-in user; a resource of another
+    cookie instead and never accept a learner JWT (spec 003). /moderation/* routes need a learner
+    JWT of a moderator and never accept the admin cookie (spec 005 R2). Every resource is scoped to the signed-in user; a resource of another
     user returns 404. Design contract for feature 001; the source of truth moves to
     packages/contracts/openapi.yaml when implementation starts.
 servers:
@@ -221,6 +222,12 @@ paths:
       summary: The learner's daily lesson quota and length limits (spec 004 FR-022)
       responses:
         '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/MyLimits' } } } }
+  /me/role:
+    get:
+      summary: Whether the learner is a moderator now (spec 005 FR-003); read on every request, never from the token
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/MyRole' } } } }
+        '401': { $ref: '#/components/responses/Problem' }
   /me/settings:
     get:
       summary: The learner's language and the active-time settings of the client (FR-066c, FR-071)
@@ -247,6 +254,10 @@ paths:
   /videos/{id}/lesson:
     get:
       summary: Everything needed to practise a ready video, in one response (R15)
+      description: >-
+        Spec 005: `segments` are the active sentences only (retired sentences are never shown), and
+        `timelineVersion` is the lesson's current timeline version; the client sends it back with
+        attempt and progress calls (FR-032).
       parameters: [ { $ref: '#/components/parameters/Id' } ]
       responses:
         '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Lesson' } } } }
@@ -322,21 +333,28 @@ paths:
               properties:
                 sessionId: { type: string, format: uuid }
                 segmentId: { type: string, format: uuid }
+                timelineVersion: { $ref: '#/components/schemas/ClientTimelineVersion' }
       responses:
         '201': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/AttemptProgress' } } } }
         '200': { description: An in-progress attempt already exists; it is returned for resume (FR-032b), content: { application/json: { schema: { $ref: '#/components/schemas/AttemptProgress' } } } }
         '404': { description: 'Unknown session (session_not_found), or the learner may no longer read the lesson (video_not_found)', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+        '409': { $ref: '#/components/responses/LessonUpdated' }
   /attempts/{id}:
     patch:
       summary: Save progress (debounced). Never contains typed text (clarification Q3).
       parameters: [ { $ref: '#/components/parameters/Id' } ]
       requestBody:
         required: true
-        content: { application/json: { schema: { $ref: '#/components/schemas/AttemptProgressUpdate' } } }
+        content: { application/json: { schema: { $ref: '#/components/schemas/AttemptProgressPatch' } } }
       responses:
         '204': { description: Saved }
         '404': { description: 'Unknown attempt (attempt_not_found), or the learner may no longer read the lesson (video_not_found)', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
-        '409': { description: Attempt already finished }
+        '409':
+          description: >-
+            The attempt is already finished, or code lesson_updated with the current
+            `timelineVersion` (spec 005 FR-032: the sent timelineVersion differs, or the sentence
+            was retired by the lesson editor)
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/LessonUpdatedProblem' } } }
         '422': { description: 'A revealedWordIdx is outside the original words of the sentence (code revealed_word_out_of_range)', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
   /attempts/{id}/finish:
     post:
@@ -348,6 +366,7 @@ paths:
       responses:
         '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/AttemptResult' } } } }
         '404': { description: 'Unknown attempt (attempt_not_found), or the learner may no longer read the lesson (video_not_found)', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+        '409': { $ref: '#/components/responses/LessonUpdated' }
         '422': { description: 'A finalProgress.revealedWordIdx is outside the original words of the sentence (code revealed_word_out_of_range)', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
 
   /progress/{videoId}:
@@ -356,8 +375,17 @@ paths:
       parameters: [ { name: videoId, in: path, required: true, schema: { type: string, format: uuid } } ]
       requestBody:
         required: true
-        content: { application/json: { schema: { type: object, required: [currentSegmentIdx], properties: { currentSegmentIdx: { type: integer, minimum: 0 } } } } }
-      responses: { '204': { description: Saved } }
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [currentSegmentIdx]
+              properties:
+                currentSegmentIdx: { type: integer, minimum: 0 }
+                timelineVersion: { $ref: '#/components/schemas/ClientTimelineVersion' }
+      responses:
+        '204': { description: Saved }
+        '409': { $ref: '#/components/responses/LessonUpdated' }
 
   /activity:
     post:
@@ -434,6 +462,99 @@ paths:
         '200': { description: OK, content: { application/json: { schema: { type: array, maxItems: 50, items: { $ref: '#/components/schemas/Report' } } } } }
         '400': { description: Invalid query, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
 
+  # Spec 005 moderator routes (contracts/editor-api.md): learner JWT + moderator role, checked per
+  # request (403 not_moderator). Library lessons only (ready, not removed); every other lesson is
+  # 404 not_found. 404 when LIBRARY_ENABLED=false. Same bodies as the /admin editor routes.
+  /moderation/lessons/{videoId}:
+    get:
+      tags: [moderation]
+      summary: A library lesson in the editor, with word timings (spec 005 R4; only editor routes send word timings)
+      parameters: [ { $ref: '#/components/parameters/VideoId' } ]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/EditorLesson' } } } }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/NotModerator' }
+        '404': { $ref: '#/components/responses/Problem' }
+  /moderation/lessons/{videoId}/info:
+    put:
+      tags: [moderation]
+      summary: Save title, confirmed level, category and tags (spec 005 FR-013); audit lesson_info_set
+      parameters: [ { $ref: '#/components/parameters/VideoId' } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/InfoSaveRequest' } } }
+      responses:
+        '200': { description: Saved; the editor's video object, content: { application/json: { schema: { $ref: '#/components/schemas/EditorVideo' } } } }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/NotModerator' }
+        '404': { $ref: '#/components/responses/InfoNotFound' }
+        '409': { $ref: '#/components/responses/InfoConflict' }
+        '422': { $ref: '#/components/responses/InvalidInfo' }
+  /moderation/lessons/{videoId}/timeline:
+    put:
+      tags: [moderation]
+      summary: Save the whole sentence list of the lesson (spec 005 R6, FR-023 to FR-027); audit timeline_save
+      parameters: [ { $ref: '#/components/parameters/VideoId' } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/TimelineSaveRequest' } } }
+      responses:
+        '200': { description: Saved as a new version, content: { application/json: { schema: { $ref: '#/components/schemas/TimelineSaveResponse' } } } }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/NotModerator' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/TimelineConflict' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '422': { $ref: '#/components/responses/InvalidTimeline' }
+  /moderation/lessons/{videoId}/history:
+    get:
+      tags: [moderation]
+      summary: Saved timeline versions of the lesson, newest first (spec 005 R11)
+      parameters: [ { $ref: '#/components/parameters/VideoId' } ]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/TimelineHistory' } } } }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/NotModerator' }
+        '404': { $ref: '#/components/responses/Problem' }
+  /moderation/reports:
+    get:
+      tags: [moderation]
+      summary: Wrong-answer reports on library lessons, grouped by sentence, newest first, 50 groups per page (spec 005 FR-033, FR-034, FR-037)
+      description: Reporters are shown by `reporterLabel` only; moderator answers never contain a full email or a user id (FR-034).
+      parameters:
+        - { $ref: '#/components/parameters/ReportStatusQuery' }
+        - { $ref: '#/components/parameters/ReportVideoIdQuery' }
+        - { name: page, in: query, schema: { type: integer, minimum: 1 } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/SegmentReportPage' } } } }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/NotModerator' }
+        '404': { $ref: '#/components/responses/Problem' }
+  /moderation/reports/count:
+    get:
+      tags: [moderation]
+      summary: Open reports on library lessons, for the button badges (spec 005 FR-009)
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/SegmentReportCount' } } } }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/NotModerator' }
+        '404': { $ref: '#/components/responses/Problem' }
+  /moderation/reports/{reportId}/status:
+    put:
+      tags: [moderation]
+      summary: Set a report to open, resolved or dismissed, with an optional note (spec 005 FR-036); audit report_status_set
+      parameters: [ { $ref: '#/components/parameters/ReportId' } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/ReportStatusRequest' } } }
+      responses:
+        '200': { description: Updated report, content: { application/json: { schema: { $ref: '#/components/schemas/SegmentReport' } } } }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/NotModerator' }
+        '404': { description: Unknown report, or a report on a lesson that is not a library lesson (code not_found), content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+        '422': { $ref: '#/components/responses/Problem' }
+
   /admin/login:
     post:
       tags: [admin]
@@ -471,6 +592,7 @@ paths:
       parameters:
         - { name: q, in: query, schema: { type: string, minLength: 1, maxLength: 320 } }
         - { name: status, in: query, schema: { $ref: '#/components/schemas/UserStatus' } }
+        - { name: moderator, in: query, description: 'true = only accounts with the moderator flag; false = only accounts without it (spec 005 FR-004)', schema: { type: boolean } }
         - { name: page, in: query, schema: { type: integer, minimum: 1 } }
       responses:
         '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/AdminUserPage' } } } }
@@ -558,6 +680,27 @@ paths:
         '403': { $ref: '#/components/responses/Problem' }
         '404': { description: Unknown id, or the library account, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
         '409': { $ref: '#/components/responses/StatusChanged' }
+        '422': { $ref: '#/components/responses/Problem' }
+  /admin/users/{id}/moderator:
+    put:
+      tags: [admin]
+      security: [ { adminSession: [] } ]
+      summary: >-
+        Turn the moderator role on or off for a learner (spec 005 FR-001 to FR-004); on only for an
+        active learner, off always; the flag is kept when the account is disabled; audit
+        moderator_on / moderator_off
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: false, required: [enabled], properties: { enabled: { type: boolean } } }
+      responses:
+        '200': { description: Updated, content: { application/json: { schema: { $ref: '#/components/schemas/AdminUser' } } } }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { description: Unknown id, or the library account, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+        '409': { description: 'Code not_active: turning the role on for a pending or disabled account', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
         '422': { $ref: '#/components/responses/Problem' }
   /admin/users/{id}/daily-quota:
     put:
@@ -724,6 +867,119 @@ paths:
         '422': { $ref: '#/components/responses/Problem' }
         '502': { description: Code audio_store_unavailable, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
 
+  # Spec 005 admin editor and reports routes (contracts/editor-api.md): admin session cookie; they
+  # work when LIBRARY_ENABLED=false. Same bodies as /moderation/*, except that savedBy shows the
+  # full email or "Admin" (FR-034a), admin reports add reporterName and reporterEmail (FR-034),
+  # and only the admin can restore a version.
+  /admin/library/{videoId}/editor:
+    get:
+      tags: [admin]
+      security: [ { adminSession: [] } ]
+      summary: A library lesson in the editor, with word timings (spec 005 R4)
+      parameters: [ { $ref: '#/components/parameters/VideoId' } ]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/EditorLesson' } } } }
+        '401': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+  /admin/library/{videoId}/editor/info:
+    put:
+      tags: [admin]
+      security: [ { adminSession: [] } ]
+      summary: Save title, confirmed level, category and tags (spec 005 FR-013); replaces PUT /admin/library/{id}/meta (task T070); audit lesson_info_set
+      parameters: [ { $ref: '#/components/parameters/VideoId' } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/InfoSaveRequest' } } }
+      responses:
+        '200': { description: Saved; the editor's video object, content: { application/json: { schema: { $ref: '#/components/schemas/EditorVideo' } } } }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/InfoNotFound' }
+        '409': { $ref: '#/components/responses/InfoConflict' }
+        '422': { $ref: '#/components/responses/InvalidInfo' }
+  /admin/library/{videoId}/editor/timeline:
+    put:
+      tags: [admin]
+      security: [ { adminSession: [] } ]
+      summary: Save the whole sentence list of the lesson (spec 005 R6); audit timeline_save
+      parameters: [ { $ref: '#/components/parameters/VideoId' } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/TimelineSaveRequest' } } }
+      responses:
+        '200': { description: Saved as a new version, content: { application/json: { schema: { $ref: '#/components/schemas/TimelineSaveResponse' } } } }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/TimelineConflict' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '422': { $ref: '#/components/responses/InvalidTimeline' }
+  /admin/library/{videoId}/editor/history:
+    get:
+      tags: [admin]
+      security: [ { adminSession: [] } ]
+      summary: Saved timeline versions of the lesson, newest first (spec 005 R11)
+      parameters: [ { $ref: '#/components/parameters/VideoId' } ]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/TimelineHistory' } } } }
+        '401': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+  /admin/library/{videoId}/editor/restore:
+    post:
+      tags: [admin]
+      security: [ { adminSession: [] } ]
+      summary: >-
+        Restore an earlier timeline version as a new version with restoredFrom (spec 005 R11);
+        admin only, no moderator route; same answers as PUT …/editor/timeline; audit timeline_restore
+      parameters: [ { $ref: '#/components/parameters/VideoId' } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/TimelineRestoreRequest' } } }
+      responses:
+        '200': { description: Restored as a new version, content: { application/json: { schema: { $ref: '#/components/schemas/TimelineSaveResponse' } } } }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { description: Unknown lesson or unknown version (code not_found), content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+        '409': { $ref: '#/components/responses/TimelineConflict' }
+        '422': { $ref: '#/components/responses/InvalidTimeline' }
+  /admin/reports:
+    get:
+      tags: [admin]
+      security: [ { adminSession: [] } ]
+      summary: Wrong-answer reports on library lessons, grouped by sentence, newest first, 50 groups per page (spec 005 FR-033, FR-034, FR-037)
+      description: Admin answers add reporterName and reporterEmail (the full email) to every report (FR-034).
+      parameters:
+        - { $ref: '#/components/parameters/ReportStatusQuery' }
+        - { $ref: '#/components/parameters/ReportVideoIdQuery' }
+        - { name: page, in: query, schema: { type: integer, minimum: 1 } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/AdminSegmentReportPage' } } } }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+  /admin/reports/count:
+    get:
+      tags: [admin]
+      security: [ { adminSession: [] } ]
+      summary: Open reports on library lessons, for the button badges (spec 005 FR-009)
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/SegmentReportCount' } } } }
+        '401': { $ref: '#/components/responses/Problem' }
+  /admin/reports/{reportId}/status:
+    put:
+      tags: [admin]
+      security: [ { adminSession: [] } ]
+      summary: Set a report to open, resolved or dismissed, with an optional note (spec 005 FR-036); audit report_status_set
+      parameters: [ { $ref: '#/components/parameters/ReportId' } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/ReportStatusRequest' } } }
+      responses:
+        '200': { description: Updated report, content: { application/json: { schema: { $ref: '#/components/schemas/AdminSegmentReport' } } } }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { description: Unknown report, or a report on a lesson that is not a library lesson (code not_found), content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+        '422': { $ref: '#/components/responses/Problem' }
+
   /admin/categories:
     get:
       tags: [admin]
@@ -880,9 +1136,43 @@ components:
     adminSession: { type: apiKey, in: cookie, name: admin_session }
   parameters:
     Id: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    VideoId: { name: videoId, in: path, required: true, schema: { type: string, format: uuid } }
+    ReportId: { name: reportId, in: path, required: true, schema: { type: string, format: uuid } }
+    ReportStatusQuery: { name: status, in: query, schema: { $ref: '#/components/schemas/SegmentReportStatus' } }
+    ReportVideoIdQuery: { name: videoId, in: query, description: Reports of one lesson only, schema: { type: string, format: uuid } }
   responses:
     Problem:
       description: Error (RFC 9457 problem details)
+      content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } }
+    NotModerator:
+      description: 'Code not_moderator: the role is off, or the account is not active (spec 005 R1); checked on every request'
+      content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } }
+    LessonUpdated:
+      description: >-
+        Code lesson_updated (spec 005 FR-032): the sent timelineVersion is not the lesson's current
+        one, or the sentence was retired by the lesson editor. The client reloads the lesson.
+      content: { application/problem+json: { schema: { $ref: '#/components/schemas/LessonUpdatedProblem' } } }
+    TimelineConflict:
+      description: 'Code timeline_conflict: the timeline was saved by someone else since baseVersion (spec 005 R6, FR-026); nothing written'
+      content: { application/problem+json: { schema: { $ref: '#/components/schemas/TimelineConflictProblem' } } }
+    InvalidTimeline:
+      description: >-
+        Code invalid_timeline with the blocking problems (spec 005 FR-023), or validation_error when
+        the body does not match the schema; nothing written
+      content: { application/problem+json: { schema: { $ref: '#/components/schemas/InvalidTimelineProblem' } } }
+    PayloadTooLarge:
+      description: 'Code payload_too_large: the body is larger than 2 MB'
+      content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } }
+    InfoConflict:
+      description: 'Code info_conflict: the info was saved by someone else since baseUpdatedAt; nothing written'
+      content: { application/problem+json: { schema: { $ref: '#/components/schemas/InfoConflictProblem' } } }
+    InfoNotFound:
+      description: 'Code not_found (not a ready library lesson) or category_not_found'
+      content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } }
+    InvalidInfo:
+      description: >-
+        Code invalid_title (empty after trimming, or more than 200 characters), invalid_tags (spec 004
+        rules), or validation_error
       content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } }
     StatusChanged:
       description: The account's status changed before this action (code status_changed)
@@ -944,6 +1234,7 @@ components:
       description: >-
         Account data only (spec 003 FR-032). Adding a field needs a spec change. Spec 004 adds
         libraryAccess and dailyLessonQuota (FR-011, FR-012, FR-021). Fast 20261219-113633 adds name.
+        Spec 005 adds isModerator (FR-004).
       type: object
       additionalProperties: false
       required: [id, name, email, status, createdAt, lastSignInAt, libraryAccess, dailyLessonQuota]
@@ -954,7 +1245,13 @@ components:
         status: { $ref: '#/components/schemas/UserStatus' }
         createdAt: { type: string, format: date-time }
         lastSignInAt: { type: [string, 'null'], format: date-time }
-        libraryAccess: { type: boolean }
+        libraryAccess: { type: boolean, description: 'The stored library_access flag (an active moderator also reads the library, spec 005 R1)' }
+        isModerator:
+          type: boolean
+          description: >-
+            The stored moderator flag (spec 005 FR-001); kept while the account is disabled. Sent on
+            every row once spec 005 is implemented; to be moved to `required` together with the api
+            change (tasks T028–T031).
         dailyLessonQuota: { $ref: '#/components/schemas/AdminDailyQuota' }
     AdminDailyQuota:
       type: object
@@ -1214,6 +1511,7 @@ components:
                 queuePosition: { type: [integer, 'null'], minimum: 1, description: Position in the worker queue while waiting }
                 capReached: { type: boolean, description: "Today's worker cap is used up; the lesson waits for tomorrow" }
         cancellable: { type: boolean, description: true only while queued and the lesson is mine (FR-028a) }
+        openReports: { type: integer, minimum: 0, description: 'Moderators only, library lessons only: open wrong-answer reports on the lesson (spec 005 FR-009); absent for other learners' }
     VideoAdded:
       description: Answer of POST /videos
       allOf:
@@ -1291,7 +1589,8 @@ components:
       type: object
       properties:
         video: { $ref: '#/components/schemas/Video' }
-        segments: { type: array, items: { $ref: '#/components/schemas/LessonSegment' } }
+        segments: { type: array, description: Active sentences only (spec 005 R3), items: { $ref: '#/components/schemas/LessonSegment' } }
+        timelineVersion: { type: integer, minimum: 0, description: 'The lesson timeline version (spec 005 R8); 0 = never edited. Sent back with attempt and progress calls.' }
         progress:
           type: object
           properties:
@@ -1362,9 +1661,9 @@ components:
         level: { type: integer, minimum: 0, maximum: 4 }
         wordIdx: { type: integer, minimum: 0 }
         at: { type: string, format: date-time }
-    AttemptProgressUpdate:
+    AttemptProgressFields:
       type: object
-      additionalProperties: false
+      description: Fields shared by AttemptProgressUpdate and AttemptProgressPatch
       properties:
         replaysFull: { type: integer, minimum: 0 }
         replaysPartial: { type: integer, minimum: 0 }
@@ -1374,10 +1673,28 @@ components:
         revealedWordIdx: { type: array, description: 'Indexes of the ORIGINAL words of coalesce(editedText, text) (whitespace-separated words that contain a letter or digit; a punctuation-only word is not counted), not normalised tokens. Owner decision 2026-12-10. An index outside the sentence is refused (422).', items: { type: integer, minimum: 0 } }
         hintsUsed: { type: array, maxItems: 500, items: { $ref: '#/components/schemas/HintUse' } }
         timeSpentMs: { type: integer, minimum: 0 }
+    AttemptProgressUpdate:
+      description: Progress of an attempt (also AttemptFinish.finalProgress)
+      allOf: [ { $ref: '#/components/schemas/AttemptProgressFields' } ]
+      unevaluatedProperties: false
+    AttemptProgressPatch:
+      description: Body of PATCH /attempts/{id}; spec 005 adds the optional timelineVersion (FR-032)
+      unevaluatedProperties: false
+      allOf:
+        - { $ref: '#/components/schemas/AttemptProgressFields' }
+        - type: object
+          properties: { timelineVersion: { $ref: '#/components/schemas/ClientTimelineVersion' } }
+    ClientTimelineVersion:
+      type: integer
+      minimum: 0
+      description: >-
+        The Lesson.timelineVersion the client loaded (spec 005 FR-032). Optional; when sent and it
+        is not the lesson's current version, the api answers 409 lesson_updated.
     AttemptFinish:
       type: object
       required: [outcome]
       properties:
+        timelineVersion: { $ref: '#/components/schemas/ClientTimelineVersion' }
         outcome: { type: string, enum: [completed, skipped, revealed] }
         firstSubmitText: { type: [string, 'null'], maxLength: 1000, description: 'Typed text of the first check, used once to compute word errors; not stored as text' }
         finalProgress: { $ref: '#/components/schemas/AttemptProgressUpdate' }
@@ -1542,3 +1859,309 @@ components:
         model: { type: [string, 'null'] }
         promptVersion: { type: [string, 'null'] }
         createdAt: { type: string, format: date-time }
+
+    # ---- Spec 005: moderators and the lesson editor (contracts/editor-api.md) ----
+    MyRole:
+      type: object
+      additionalProperties: false
+      required: [isModerator]
+      properties:
+        isModerator: { type: boolean, description: 'kind = learner AND status = active AND is_moderator, read per request (spec 005 R1)' }
+    LessonUpdatedProblem:
+      description: Problem details; with code lesson_updated it also has the lesson's current timelineVersion (spec 005 FR-032)
+      allOf:
+        - { $ref: '#/components/schemas/Problem' }
+        - type: object
+          properties:
+            code: { type: string }
+            timelineVersion: { type: integer, minimum: 0 }
+          if: { required: [code], properties: { code: { const: lesson_updated } } }
+          then: { required: [timelineVersion] }
+    TimelineConflictProblem:
+      description: Code timeline_conflict (spec 005 R6, FR-026). savedBy follows FR-034a for the caller.
+      allOf:
+        - { $ref: '#/components/schemas/Problem' }
+        - type: object
+          required: [code, savedAt, savedBy]
+          properties:
+            code: { const: timeline_conflict }
+            savedAt: { type: string, format: date-time, description: When the newer version was saved }
+            savedBy: { $ref: '#/components/schemas/SavedByLabel' }
+    InfoConflictProblem:
+      description: Code info_conflict (spec 005 R6)
+      allOf:
+        - { $ref: '#/components/schemas/Problem' }
+        - type: object
+          required: [code, savedAt]
+          properties:
+            code: { const: info_conflict }
+            savedAt: { type: string, format: date-time, description: The current infoUpdatedAt of the lesson }
+    InvalidTimelineProblem:
+      description: Problem details; with code invalid_timeline it also lists the blocking problems (spec 005 FR-023)
+      allOf:
+        - { $ref: '#/components/schemas/Problem' }
+        - type: object
+          properties:
+            code: { type: string }
+            problems: { type: array, minItems: 1, items: { $ref: '#/components/schemas/TimelineProblem' } }
+          if: { required: [code], properties: { code: { const: invalid_timeline } } }
+          then: { required: [problems] }
+    TimelineProblem:
+      type: object
+      additionalProperties: false
+      required: [index, code, detail]
+      description: >-
+        One blocking problem of a timeline save (same rules as validateTimeline in
+        @dictation/timeline). Warnings (cut_word, word_outside, silence, …) are never problems.
+      properties:
+        index: { type: integer, minimum: 0, description: Index of the sentence in the sent `sentences` list (0 for no_sentences) }
+        code: { type: string, enum: [end_before_start, overlap, outside_media, no_words, no_sentences, word_too_long, words_out_of_order] }
+        detail: { type: string }
+    SavedByLabel:
+      type: string
+      description: >-
+        Who saved (spec 005 FR-034a). To a moderator: the saving moderator's name, "Moderator" when
+        they have no name, or "Admin". To the admin: the saving moderator's full email, or "Admin".
+    EditorWord:
+      type: object
+      additionalProperties: false
+      required: [w, start, end, score]
+      description: >-
+        One word with its timing (spec 005 R4). Sent only on editor routes. In a save, `w` is
+        1–50 characters without whitespace (else problem word_too_long), and a changed or added
+        word has score null (the api forces it when `w` differs from the stored word at that
+        position).
+      properties:
+        w: { type: string, minLength: 1 }
+        start: { type: number, minimum: 0 }
+        end: { type: number, minimum: 0 }
+        score: { type: [number, 'null'], minimum: 0, maximum: 1, description: Recogniser confidence; null for a word changed or added in the editor }
+    EditorSentence:
+      type: object
+      additionalProperties: false
+      required: [id, idx, start, end, words, translationPending, openReports]
+      description: An active sentence in the editor
+      properties:
+        id: { type: string, format: uuid }
+        idx: { type: integer, minimum: 0 }
+        start: { type: number, minimum: 0 }
+        end: { type: number, minimum: 0 }
+        words: { type: array, items: { $ref: '#/components/schemas/EditorWord' } }
+        translationPending: { type: boolean, description: 'true while an enrich_sentences job has not written the translation and vocabulary yet (spec 005 R7)' }
+        openReports: { type: integer, minimum: 0, description: Open wrong-answer reports on this sentence }
+    EditorLevelEstimate:
+      type: object
+      additionalProperties: false
+      required: [level, reasons]
+      description: The AI level suggestion shown next to the confirmed level (a suggestion, not a confirmed level)
+      properties:
+        level: { $ref: '#/components/schemas/Cefr' }
+        reasons: { type: array, maxItems: 3, items: { type: string, maxLength: 200 } }
+    EditorVideo:
+      type: object
+      additionalProperties: false
+      required: [id, source, youtubeId, durationS, title, cefrLevel, categoryId, tags, levelEstimate, infoUpdatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        source: { $ref: '#/components/schemas/LessonSource' }
+        youtubeId: { type: [string, 'null'], description: null if and only if source is audio }
+        durationS: { type: [number, 'null'], minimum: 0 }
+        title: { type: [string, 'null'] }
+        cefrLevel: { oneOf: [ { $ref: '#/components/schemas/Cefr' }, { type: 'null' } ], description: The confirmed level }
+        categoryId: { type: [string, 'null'], format: uuid }
+        tags: { type: array, items: { type: string } }
+        levelEstimate: { oneOf: [ { $ref: '#/components/schemas/EditorLevelEstimate' }, { type: 'null' } ] }
+        infoUpdatedAt: { type: [string, 'null'], format: date-time, description: Last info save; send it back as baseUpdatedAt }
+    EditorTimeline:
+      type: object
+      additionalProperties: false
+      required: [version, savedAt, savedBy, sentences]
+      properties:
+        version: { type: integer, minimum: 0, description: '0 = never edited; send it back as baseVersion' }
+        savedAt: { type: [string, 'null'], format: date-time }
+        savedBy: { oneOf: [ { $ref: '#/components/schemas/SavedByLabel' }, { type: 'null' } ] }
+        sentences: { type: array, items: { $ref: '#/components/schemas/EditorSentence' } }
+    EditorConfig:
+      type: object
+      additionalProperties: false
+      required: [longSentenceS, longSentenceWords, silenceS, gapS, nudgeS, minWordS]
+      description: Editor thresholds from EDITOR_* (spec 005 data-model §9)
+      properties:
+        longSentenceS: { type: number, exclusiveMinimum: 0 }
+        longSentenceWords: { type: integer, minimum: 1 }
+        silenceS: { type: number, exclusiveMinimum: 0 }
+        gapS: { type: number, exclusiveMinimum: 0 }
+        nudgeS: { type: number, exclusiveMinimum: 0 }
+        minWordS: { type: number, exclusiveMinimum: 0 }
+    EditorLesson:
+      type: object
+      additionalProperties: false
+      required: [video, timeline, config]
+      properties:
+        video: { $ref: '#/components/schemas/EditorVideo' }
+        timeline: { $ref: '#/components/schemas/EditorTimeline' }
+        config: { $ref: '#/components/schemas/EditorConfig' }
+    InfoSaveRequest:
+      type: object
+      additionalProperties: false
+      required: [baseUpdatedAt, title, cefrLevel, categoryId, tags]
+      properties:
+        baseUpdatedAt: { type: [string, 'null'], format: date-time, description: The infoUpdatedAt the editor loaded }
+        title: { type: string, description: 'Trimmed by the api; 1–200 characters (code invalid_title)' }
+        cefrLevel: { oneOf: [ { $ref: '#/components/schemas/Cefr' }, { type: 'null' } ] }
+        categoryId: { type: [string, 'null'], format: uuid }
+        tags: { type: array, description: 'Normalised by the api (trim, collapse spaces, lower case, unique); at most 10, each 1–40 chars (code invalid_tags, spec 004 FR-034)', items: { type: string } }
+    TimelineSentenceInput:
+      type: object
+      additionalProperties: false
+      required: [start, end, words]
+      properties:
+        id: { type: string, format: uuid, description: 'Present = this is that stored sentence; a sentence whose content differs is retired and inserted again' }
+        start: { type: number }
+        end: { type: number }
+        words: { type: array, maxItems: 200, items: { $ref: '#/components/schemas/EditorWord' } }
+    TimelineSaveRequest:
+      type: object
+      additionalProperties: false
+      required: [baseVersion, sentences]
+      description: The full desired sentence list in order (spec 005 R6). Body ≤ 2 MB; at most 2,000 sentences and 20,000 words.
+      properties:
+        baseVersion: { type: integer, minimum: 0, description: The timeline version the editor loaded }
+        sentences: { type: array, maxItems: 2000, items: { $ref: '#/components/schemas/TimelineSentenceInput' } }
+    TimelineRestoreRequest:
+      type: object
+      additionalProperties: false
+      required: [version, baseVersion]
+      properties:
+        version: { type: integer, minimum: 0, description: The version to restore }
+        baseVersion: { type: integer, minimum: 0, description: The timeline version the editor loaded }
+    TimelineSummary:
+      type: object
+      additionalProperties: false
+      required: [unchanged, changed, added, retired]
+      description: Sentence counts of a save (spec 005 FR-027); the history also has the operation counts
+      properties:
+        unchanged: { type: integer, minimum: 0 }
+        changed: { type: integer, minimum: 0 }
+        added: { type: integer, minimum: 0 }
+        retired: { type: integer, minimum: 0 }
+        splits: { type: integer, minimum: 0 }
+        merges: { type: integer, minimum: 0 }
+        deletes: { type: integer, minimum: 0 }
+        wordEdits: { type: integer, minimum: 0 }
+    TimelineSaveResponse:
+      type: object
+      additionalProperties: false
+      required: [version, summary, sentences]
+      properties:
+        version: { type: integer, minimum: 1, description: The new timeline version }
+        summary: { $ref: '#/components/schemas/TimelineSummary' }
+        sentences: { type: array, items: { $ref: '#/components/schemas/EditorSentence' } }
+    TimelineVersion:
+      type: object
+      additionalProperties: false
+      required: [version, savedAt, savedBy, restoredFrom, summary, sentencesBefore, sentencesAfter]
+      properties:
+        version: { type: integer, minimum: 0, description: '0 = the original timeline, stored at the first save' }
+        savedAt: { type: string, format: date-time }
+        savedBy: { oneOf: [ { $ref: '#/components/schemas/SavedByLabel' }, { type: 'null' } ], description: null for version 0 }
+        restoredFrom: { type: [integer, 'null'], minimum: 0 }
+        summary: { $ref: '#/components/schemas/TimelineSummary' }
+        sentencesBefore: { type: integer, minimum: 0 }
+        sentencesAfter: { type: integer, minimum: 0 }
+    TimelineHistory:
+      type: object
+      additionalProperties: false
+      required: [versions]
+      properties:
+        versions: { type: array, description: Newest first, items: { $ref: '#/components/schemas/TimelineVersion' } }
+    SegmentReportStatus: { type: string, enum: [open, resolved, dismissed] }
+    ReportStatusRequest:
+      type: object
+      additionalProperties: false
+      required: [status, note]
+      properties:
+        status: { $ref: '#/components/schemas/SegmentReportStatus' }
+        note: { type: [string, 'null'], maxLength: 500 }
+    SegmentReportCore:
+      type: object
+      description: Fields shared by SegmentReport (moderator) and AdminSegmentReport
+      required: [id, kind, note, createdAt, status, reporterLabel, statusNote, statusChangedAt]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { type: string, enum: [wrong_answer, wrong_proper_noun] }
+        note: { type: [string, 'null'] }
+        createdAt: { type: string, format: date-time }
+        status: { $ref: '#/components/schemas/SegmentReportStatus' }
+        reporterLabel: { type: string, description: "The reporter's name, or the masked email (an***@gmail.com) when they have no name (spec 005 FR-034)" }
+        statusNote: { type: [string, 'null'] }
+        statusChangedAt: { type: [string, 'null'], format: date-time }
+    SegmentReport:
+      description: A report as moderators see it; never a full email or a user id (spec 005 FR-034)
+      allOf: [ { $ref: '#/components/schemas/SegmentReportCore' } ]
+      unevaluatedProperties: false
+    AdminSegmentReport:
+      description: A report as the admin sees it (spec 005 FR-034)
+      unevaluatedProperties: false
+      allOf:
+        - { $ref: '#/components/schemas/SegmentReportCore' }
+        - type: object
+          required: [reporterName, reporterEmail]
+          properties:
+            reporterName: { type: [string, 'null'] }
+            reporterEmail: { type: string }
+    SegmentReportGroupCore:
+      type: object
+      description: Reports on one sentence (fields shared by the moderator and admin groups)
+      required: [segmentId, videoId, videoTitle, idx, retired, snapshotText, snapshotStart, count, latestAt]
+      properties:
+        segmentId: { type: string, format: uuid }
+        videoId: { type: string, format: uuid }
+        videoTitle: { type: [string, 'null'] }
+        idx: { type: integer, minimum: 0 }
+        retired: { type: boolean, description: The sentence was replaced or deleted by the editor since the report }
+        snapshotText: { type: string, description: The sentence words at the time of the (newest) report }
+        snapshotStart: { type: number, minimum: 0, description: Sentence start at report time; the editor selects the active sentence covering it }
+        count: { type: integer, minimum: 1 }
+        latestAt: { type: string, format: date-time }
+    SegmentReportGroup:
+      unevaluatedProperties: false
+      allOf:
+        - { $ref: '#/components/schemas/SegmentReportGroupCore' }
+        - type: object
+          required: [reports]
+          properties: { reports: { type: array, items: { $ref: '#/components/schemas/SegmentReport' } } }
+    AdminSegmentReportGroup:
+      unevaluatedProperties: false
+      allOf:
+        - { $ref: '#/components/schemas/SegmentReportGroupCore' }
+        - type: object
+          required: [reports]
+          properties: { reports: { type: array, items: { $ref: '#/components/schemas/AdminSegmentReport' } } }
+    SegmentReportPage:
+      type: object
+      additionalProperties: false
+      required: [items, page, total]
+      properties:
+        items: { type: array, maxItems: 50, items: { $ref: '#/components/schemas/SegmentReportGroup' } }
+        page: { type: integer, minimum: 1 }
+        total: { type: integer, minimum: 0, description: Number of groups }
+    AdminSegmentReportPage:
+      type: object
+      additionalProperties: false
+      required: [items, page, total]
+      properties:
+        items: { type: array, maxItems: 50, items: { $ref: '#/components/schemas/AdminSegmentReportGroup' } }
+        page: { type: integer, minimum: 1 }
+        total: { type: integer, minimum: 0, description: Number of groups }
+    SegmentReportCount:
+      type: object
+      additionalProperties: false
+      required: [open, byVideo]
+      properties:
+        open: { type: integer, minimum: 0 }
+        byVideo:
+          type: object
+          description: Open reports per library lesson id; lessons without open reports are absent
+          propertyNames: { format: uuid }
+          additionalProperties: { type: integer, minimum: 1 }
