@@ -93,8 +93,8 @@ moderator tools, remove the role, check they are gone.
 - [X] T032 [US1] Create `ModeratorGuard` (after `JwtAuthGuard`; 403 `not_moderator`; 404 when the library is off) in `apps/api/src/auth/moderator.guard.ts`
 - [X] T033 [P] [US1] Create `GET /me/role` in `apps/api/src/me/role.controller.ts` and a `MeModule` registered in `apps/api/src/app.module.ts`
 - [X] T034 [US1] Add `setModerator`, the list filter and `isModerator` field to `apps/api/src/admin/admin-users.service.ts` and `PUT :id/moderator` + `moderator` query to `apps/api/src/admin/admin-users.controller.ts`
-- [ ] T035 [P] [US1] Admin UI: "Moderator" column, "Chỉ moderator" filter, "Đặt làm moderator"/"Bỏ quyền moderator" with confirm text (ui-text.md) in `apps/web/src/admin/UsersPage.tsx` and `apps/web/src/admin/adminClient.ts`, tests in `apps/web/src/admin/UsersPage.test.tsx`
-- [ ] T036 [P] [US1] Learner role hook `useRole()` (TanStack Query on `GET /me/role`, refetch on window focus) in `apps/web/src/app/role.ts`, next to `apps/web/src/app/meta.ts` and outside the lazy editor chunk (the lesson page and nav import it), with a test in `apps/web/src/app/role.test.ts`
+- [X] T035 [P] [US1] Admin UI: "Moderator" column, "Chỉ moderator" filter, "Đặt làm moderator"/"Bỏ quyền moderator" with confirm text (ui-text.md) in `apps/web/src/admin/UsersPage.tsx` and `apps/web/src/admin/adminClient.ts`, tests in `apps/web/src/admin/UsersPage.test.tsx`
+- [X] T036 [P] [US1] Learner role hook `useRole()` (TanStack Query on `GET /me/role`, refetch on window focus) in `apps/web/src/app/role.ts`, next to `apps/web/src/app/meta.ts` and outside the lazy editor chunk (the lesson page and nav import it), with a test in `apps/web/src/app/role.test.ts`
 
 **Checkpoint**: US1 independent test passes (UI shows the role; moderator tools are added by US2/US4).
 
@@ -132,9 +132,9 @@ word, save, check as a learner.
 
 ### Web (editor chunk)
 
-- [ ] T051 [P] [US2] Tests for `editorReducer` (apply each operation, undo/redo, discard all, dirty flag, flags recomputed, validation problems) in `apps/web/src/features/lesson-editor/editorReducer.test.ts`
-- [ ] T052 [US2] Implement `editorReducer` over `@dictation/timeline` in `apps/web/src/features/lesson-editor/editorReducer.ts`
-- [ ] T053 [P] [US2] Editor API adapter interface with the moderator implementation (`load`, `saveTimeline`, `history`, `saveInfo`, reports calls) in `apps/web/src/features/lesson-editor/editorApi.ts`
+- [X] T051 [P] [US2] Tests for `editorReducer` (apply each operation, undo/redo, discard all, dirty flag, flags recomputed, validation problems) in `apps/web/src/features/lesson-editor/editorReducer.test.ts`
+- [X] T052 [US2] Implement `editorReducer` over `@dictation/timeline` in `apps/web/src/features/lesson-editor/editorReducer.ts`
+- [X] T053 [P] [US2] Editor API adapter interface with the moderator implementation (`load`, `saveTimeline`, `history`, `saveInfo`, reports calls) in `apps/web/src/features/lesson-editor/editorApi.ts`
 - [ ] T054 [US2] `EditorPage` (DesktopOnly, header, two tabs from `?section`, `?sentence` selection, unsaved guard with `useBlocker` and texts from ui-text.md) in `apps/web/src/features/lesson-editor/EditorPage.tsx` and `apps/web/src/features/lesson-editor/editor.module.css`
 - [ ] T055 [US2] `SentenceList` (left column: one scrolling list of compact rows — number, flag chips, report count, start–end, length, words as text; "Chỉ hiện câu cần xem"; select by click or ↑/↓, selected row highlighted and kept in view; `content-visibility: auto`) in `apps/web/src/features/lesson-editor/SentenceList.tsx`
 - [ ] T056 [US2] `ZoomTimeBar` (sentence ±3 s, word blocks from timings, draggable start/end handles, click a word gap to split, playhead, cut-word warning; neighbours' words dashed; a word too narrow for its block shows on hover/focus) reusing styles of `apps/web/src/features/lesson/TimeBar.tsx`, in `apps/web/src/features/lesson-editor/ZoomTimeBar.tsx`
