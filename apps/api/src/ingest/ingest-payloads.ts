@@ -17,6 +17,7 @@ export const INGEST_SCHEMAS = {
   TranscribeResult: defSchema('TranscribeResult'),
   JobFail: defSchema('JobFail'),
   JobStageRequest: defSchema('JobStageRequest'),
+  EnrichSentencesResult: defSchema('EnrichSentencesResult'),
 } as const;
 
 export interface WordIn {
@@ -65,7 +66,26 @@ export interface TranscribeResultIn {
 }
 
 export interface JobsNextRequestIn {
-  types: Array<'transcribe'>;
+  types: Array<'transcribe' | 'transcribe_audio' | 'estimate_level' | 'enrich_sentences'>;
+}
+
+/** A vocabulary item of one sentence of an `enrich_sentences` result (spec 005 research R7). */
+export interface EnrichVocabItemIn {
+  type: 'word' | 'collocation' | 'phrasal_verb' | 'idiom';
+  text: string;
+  lemma: string;
+  /** Inclusive positions of the whitespace-separated words of the sentence text sent in the claim. */
+  wordFrom: number;
+  wordTo: number;
+  pos: string;
+  meaningEn: string;
+  meaningVi: string;
+  cefr?: 'A1' | 'A2' | 'B1' | 'B2' | 'C1' | 'C2' | null;
+}
+
+/** `POST /ingest/jobs/{id}/result` of an `enrich_sentences` job. */
+export interface EnrichSentencesResultIn {
+  sentences: Array<{ segmentId: string; translationVi: string | null; vocab: EnrichVocabItemIn[] }>;
 }
 
 export type JobFailCode = 'too_long' | 'not_audio' | 'no_speech' | 'not_english' | 'download_failed' | 'other';
