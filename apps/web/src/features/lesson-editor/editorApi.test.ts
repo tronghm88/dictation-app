@@ -121,3 +121,14 @@ describe('editorFailure', () => {
     });
   });
 });
+
+describe('createModeratorEditorApi info options (spec 005 T071)', () => {
+  it('offers the categories and tags of the library filters', async () => {
+    const cat = { id: '22222222-2222-4222-8222-222222222222', name: 'Travel' };
+    const { editor, call } = setup({
+      'GET /library/filters': [json(200, { categories: [cat], levels: ['B1'], tags: ['airport'] })],
+    });
+    await expect(editor.infoOptions?.()).resolves.toEqual({ categories: [cat], tags: ['airport'] });
+    expect(call()).toMatchObject({ url: '/api/library/filters', method: 'GET', auth: 'Bearer tok' });
+  });
+});

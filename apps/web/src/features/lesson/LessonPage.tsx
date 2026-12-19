@@ -5,6 +5,8 @@ import { isApiError } from '../../api';
 import type { Lesson, VocabItem } from '../../api';
 import { useActiveTime } from '../../app/activity/useActiveTime';
 import { useApi } from '../../app/auth/AuthContext';
+import { EditLessonLink } from '../../app/EditLessonLink';
+import { useRole } from '../../app/role';
 import { usePlayer } from '../../player/usePlayer';
 import type { PlayerSource } from '../../player/usePlayer';
 import { DesktopOnly, useIsDictationCapable } from './DesktopOnly';
@@ -150,6 +152,8 @@ function LessonView({ data, onRestart }: { data: LessonData; onRestart(): Promis
   const { attachHost, ...player } = usePlayer(playerSource, data.player);
   useActiveTime('dictation', { playing: player.playing });
   const isAudio = data.source === 'audio';
+  // "Sửa bài học" for moderators on library lessons (spec 005 FR-009).
+  const { isModerator } = useRole();
   const playerText = PLAYER_TEXT[data.source];
   const navigate = useNavigate();
   // Back to the library category the lesson was opened from, else to "File của tôi".
@@ -275,6 +279,7 @@ function LessonView({ data, onRestart }: { data: LessonData; onRestart(): Promis
           ← Danh sách bài
         </Link>
         {data.isOwn && <SuggestToLibrary videoId={videoId} initial={data.suggestion} />}
+        {isModerator && !data.isOwn && <EditLessonLink videoId={videoId} openReports={data.openReports} />}
       </header>
       {progressError && (
         <p role="alert" className="alert-error">
