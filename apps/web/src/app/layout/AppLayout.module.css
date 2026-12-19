@@ -154,3 +154,17 @@
     padding: 16px 16px 88px;
   }
 }
+
+/* fast 20261219-113633: greeting with the learner's name */
+.headerEnd {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.greeting {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

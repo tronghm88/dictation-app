@@ -47,8 +47,8 @@ stated below. The existing owner account keeps working as a normal, active learn
 
 ### User Story 1 - Ask for a learner account (Priority: P1)
 
-A person who has no account opens the app, goes to the sign-up page, enters an email address,
-a password and the password again, and submits. The account is created with status "Pending".
+A person who has no account opens the app, goes to the sign-up page, enters a name, an email
+address, a password and the password again, and submits (the name was added 2026-12-19, #20261219-113633). The account is created with status "Pending".
 The page says the request was received and that they can sign in after an administrator
 approves it.
 
@@ -70,13 +70,16 @@ list shows the account as Pending.
    learner page opens.
 3. **Given** the person types the email as `New@Example.com `, **When** they sign up, **Then**
    the account is stored as `new@example.com` and later sign-in works with any letter case.
+4. **Given** the person types the name `  Windy H `, **When** they sign up, **Then** the
+   pending account has the name `Windy H`; another account may use the same name.
+   (added 2026-12-19, #20261219-113633)
 
 ---
 
 ### User Story 2 - Clear feedback when sign-up input is wrong (Priority: P1)
 
-When the person makes a mistake (bad email, short password, passwords do not match, email
-already used), the sign-up page shows a clear message next to the field, keeps what they typed
+When the person makes a mistake (name outside the rule of FR-002a, bad email, short password,
+passwords do not match, email already used), the sign-up page shows a clear message next to the field, keeps what they typed
 (except the passwords), and does not create an account.
 
 **Why this priority**: without clear errors, people get stuck and cannot finish sign-up.
@@ -98,6 +101,10 @@ that no account was created.
 5. **Given** an account (active, pending or disabled) already uses `owner@example.com`,
    **When** someone signs up with that email, **Then** no second account is created, the
    existing account is not changed, and the page shows the neutral message of FR-010.
+6. **Given** the sign-up page, **When** the name is empty, longer than 30 characters, or has a
+   letter with an accent, a symbol or two spaces in a row (e.g. `Hoàng`, `Windy_H`), **Then**
+   the page shows "Name: letters without accents, digits and spaces, 1–30 characters" and no
+   account is created. (added 2026-12-19, #20261219-113633)
 
 ---
 
@@ -131,9 +138,9 @@ sign-in pages, and open admin pages without signing in.
 
 ### User Story 4 - See, find, approve and reject learner accounts (Priority: P1)
 
-On the user management page the admin sees all learner accounts: email, created date, last
-sign-in date and status (Pending, Active or Disabled). The admin can filter by status, search
-by part of the email, and move through the list page by page. For a pending account, the admin
+On the user management page the admin sees all learner accounts: name, email, created date,
+last sign-in date and status (Pending, Active or Disabled). The admin can filter by status,
+search by part of the email or the name (name added 2026-12-19, #20261219-113633), and move through the list page by page. For a pending account, the admin
 clicks "Approve" (the account becomes Active and the learner can sign in) or "Reject" (the
 request is removed at once and the email can be used to sign up again).
 
@@ -147,10 +154,13 @@ sees an empty lesson list, and the rejected request is gone from the list and ca
 **Acceptance Scenarios**:
 
 1. **Given** 4 learner accounts, **When** the admin opens user management, **Then** 4 rows
-   show, newest account first, each with email, created date, last sign-in date (or "Never")
-   and status; the page shows how many accounts are pending.
+   show, newest account first, each with name (or "—"), email, created date, last sign-in date
+   (or "Never") and status; the page shows how many accounts are pending.
+   (changed 2026-12-19, #20261219-113633; was: "each with email, created date, last sign-in date (or "Never") and status")
 2. **Given** accounts `anna@example.com` and `ben@example.com`, **When** the admin searches
    for `ann`, **Then** only `anna@example.com` shows; letter case does not matter.
+2a. **Given** `mai@example.com` named `Windy H` and `ben@example.com` named `Ben`, **When** the
+   admin searches for `WIND`, **Then** only `mai@example.com` shows. (added 2026-12-19, #20261219-113633)
 3. **Given** 120 learner accounts, **When** the admin opens the list, **Then** it shows 50 per
    page with next and previous page controls and the total count.
 4. **Given** a pending account, **When** the admin clicks "Approve", **Then** the status
@@ -308,9 +318,18 @@ learner page shows a link to the admin area.
 - **FR-001**: The system MUST let a person without an account ask for a learner account from a
   sign-up page. The new account MUST have status Pending and MUST NOT be able to sign in, use
   any learner function, or get videos prepared until an admin approves it.
-- **FR-002**: The sign-up form MUST ask for: email address, password, password again, and a
-  required "I understand and agree" checkbox under the data-handling note of FR-013. No other
-  data is required.
+- **FR-002**: The sign-up form MUST ask for: name, email address, password, password again,
+  and a required "I understand and agree" checkbox under the data-handling note of FR-013. The
+  name is required and MUST follow FR-002a. No other data is required.
+  (changed 2026-12-19, #20261219-113633; was: "The sign-up form MUST ask for: email address, password,
+  password again, and a required "I understand and agree" checkbox under the data-handling note
+  of FR-013. No other data is required.")
+- **FR-002a**: A learner's name (not a full name; any name the learner likes) MUST be 1 to 30
+  characters after leading and trailing spaces are removed, and MUST contain only ASCII letters
+  (A–Z, a–z), digits (0–9) and single spaces between words. The trimmed value is stored. Names
+  are not unique. The web form and the api check the same rule. Accounts made before this rule
+  or by the setup command (FR-050) have no name until the learner sets one (FR-014).
+  (added 2026-12-19, #20261219-113633)
 - **FR-003**: The system MUST check that the email is a valid address of at most 320
   characters, after removing leading and trailing spaces, and MUST store it in lower case.
 - **FR-004**: The system MUST require a password of 8 to 256 characters (the same limits as
@@ -348,6 +367,16 @@ learner page shows a link to the admin area.
   agreement MUST be saved with the account. Accounts made by the setup command (FR-050) are not
   asked.
 
+**Learner name** (added 2026-12-19, #20261219-113633)
+
+- **FR-014**: An active learner MUST be able to see and change their name on the settings tab
+  "Profile" (`/settings/profile`). The new name MUST follow FR-002a and cannot be cleared.
+  After a save the page shows "Saved." and the header shows the new name at once.
+- **FR-015**: The learner app header MUST show "Hello, <name>" when the learner has a name, and
+  no greeting when the account has no name.
+- **FR-016**: The name MUST NOT be part of any work sent to a worker (FR-042) and MUST NOT be
+  written into audit records.
+
 **Admin accounts and admin sign-in**
 
 - **FR-020**: Admin accounts MUST be separate from learner accounts. An admin account can only
@@ -367,11 +396,16 @@ learner page shows a link to the admin area.
 
 **User management page**
 
-- **FR-030**: The user management page MUST list all learner accounts with: email, created
-  date, last sign-in date ("Never" if none) and status (Pending, Active, Disabled). Default
-  order: newest first; 50 per page; total count and pending count shown.
+- **FR-030**: The user management page MUST list all learner accounts with: name ("—" if
+  none), email, created date, last sign-in date ("Never" if none) and status (Pending, Active,
+  Disabled). Default order: newest first; 50 per page; total count and pending count shown.
+  (changed 2026-12-19, #20261219-113633; was: "The user management page MUST list all learner accounts
+  with: email, created date, last sign-in date ("Never" if none) and status (Pending, Active,
+  Disabled). Default order: newest first; 50 per page; total count and pending count shown.")
 - **FR-031**: The admin MUST be able to filter the list by status and search it by part of the
-  email, ignoring letter case.
+  email or part of the name, ignoring letter case.
+  (changed 2026-12-19, #20261219-113633; was: "The admin MUST be able to filter the list by status and
+  search it by part of the email, ignoring letter case.")
 - **FR-032**: The admin dashboard MUST NOT show any learning content of a learner: no lessons,
   transcripts, audio, notebook items, statistics or reports.
 - **FR-033**: The admin MUST be able to approve a pending account. It becomes Active, and the
@@ -433,7 +467,8 @@ learner page shows a link to the admin area.
 
 ### Key Entities
 
-- **Learner account**: a person who uses the dictation app. Has an email (unique among learner
+- **Learner account**: a person who uses the dictation app. Has a name (FR-002a; empty for
+  older and setup-command accounts; added 2026-12-19, #20261219-113633), an email (unique among learner
   accounts, ignoring case), a protected password, a status (Pending, Active, Disabled; Pending
   goes to Active by approval or is removed by rejection; Active and Disabled switch), a time
   zone, settings, a created date, a last sign-in date and the date they accepted the

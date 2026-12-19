@@ -61,7 +61,7 @@ describe('no passwords in logs or audit (spec 003 SC-011)', () => {
   it('runs the password flows and finds no password anywhere', async () => {
     await http()
       .post('/api/auth/signup')
-      .send({ email: 'new@example.com', password: SIGNUP_PW, acceptDataNote: true })
+      .send({ name: 'New', email: 'new@example.com', password: SIGNUP_PW, acceptDataNote: true })
       .expect(202);
     await http()
       .post('/api/auth/signup')

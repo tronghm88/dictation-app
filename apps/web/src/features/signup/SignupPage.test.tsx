@@ -7,6 +7,7 @@ const OPEN = { 'GET /meta': [json(200, { signupEnabled: true, sharedWorkerEnable
 const ANON = { 'POST /auth/refresh': [problem(401, 'Unauthorized')] };
 
 interface FillOptions {
+  name?: string;
   email?: string;
   password?: string;
   again?: string;
@@ -14,8 +15,9 @@ interface FillOptions {
 }
 
 async function fill(user: ReturnType<typeof userEvent.setup>, options: FillOptions = {}) {
-  const { email = 'new@example.com', password = 'a fine password', accept = true } = options;
+  const { name = 'Windy', email = 'new@example.com', password = 'a fine password', accept = true } = options;
   const again = options.again ?? password;
+  if (name) await user.type(await screen.findByLabelText('Tên'), name);
   await user.type(await screen.findByLabelText('Email'), email);
   await user.type(screen.getByLabelText('Mật khẩu'), password);
   await user.type(screen.getByLabelText('Nhập lại mật khẩu'), again);
@@ -39,6 +41,7 @@ describe('SignupPage (spec 003 US1)', () => {
     expect(await screen.findByRole('status')).toHaveTextContent('Tài khoản đang chờ quản trị viên duyệt');
     const call = fetch.mock.calls.find(([u]) => u === '/api/auth/signup');
     expect(JSON.parse(String(call?.[1].body))).toEqual({
+      name: 'Windy',
       email: 'New@Example.com',
       password: 'a fine password',
       acceptDataNote: true,
@@ -54,6 +57,49 @@ describe('SignupPage (spec 003 US1)', () => {
     renderApp('/signup', fetch);
     expect(await screen.findByText('Hiện chưa mở đăng ký.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Tạo tài khoản' })).not.toBeInTheDocument();
+  });
+});
+
+describe('SignupPage name (fast 20261219-113633)', () => {
+  const RULE = 'Tên chỉ gồm chữ cái không dấu, số và dấu cách, dài 1–30 ký tự.';
+
+  it('asks for a name first, and sends it trimmed', async () => {
+    const fetch = mockBackend({ ...ANON, ...OPEN, 'POST /auth/signup': [json(202, { status: 'pending' })] });
+    renderApp('/signup', fetch);
+    await screen.findByLabelText('Email');
+    expect(screen.queryByLabelText('Tên')).toBeInTheDocument();
+    await fill(userEvent.setup(), { name: '  Windy H ' });
+    await screen.findByRole('status');
+    const call = fetch.mock.calls.find(([u]) => u === '/api/auth/signup');
+    expect(JSON.parse(String(call?.[1].body)).name).toBe('Windy H');
+  });
+
+  it.each(['', 'Hoàng', 'Windy_H', 'Windy  H', 'a'.repeat(31)])(
+    'refuses the name %j without calling the api',
+    async (name) => {
+      const fetch = mockBackend({ ...ANON, ...OPEN });
+      renderApp('/signup', fetch);
+      await screen.findByLabelText('Email');
+      expect(screen.queryByLabelText('Tên')).toBeInTheDocument();
+      await fill(userEvent.setup(), { name });
+      expect(await screen.findByText(RULE)).toBeInTheDocument();
+      expect(fetch.mock.calls.some(([u]) => u === '/api/auth/signup')).toBe(false);
+    },
+  );
+
+  it('maps a server error on /name to the rule message', async () => {
+    const fetch = mockBackend({
+      ...ANON,
+      ...OPEN,
+      'POST /auth/signup': [
+        codedProblem(422, 'validation_error', { errors: [{ path: '/name', message: 'x', keyword: 'pattern' }] }),
+      ],
+    });
+    renderApp('/signup', fetch);
+    await screen.findByLabelText('Email');
+    expect(screen.queryByLabelText('Tên')).toBeInTheDocument();
+    await fill(userEvent.setup());
+    expect(await screen.findByText(RULE)).toBeInTheDocument();
   });
 });
 

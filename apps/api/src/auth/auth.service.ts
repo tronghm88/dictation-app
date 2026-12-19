@@ -46,12 +46,12 @@ export class AuthService {
    * Argon2 hash + one insert attempt), and the caller gives the same answer, so neither the body
    * nor the time tells which emails have accounts (FR-010). An existing row is never changed.
    */
-  async signup(email: string, password: string, ip: string | undefined): Promise<void> {
+  async signup(name: string, email: string, password: string, ip: string | undefined): Promise<void> {
     const normalized = normalizeEmail(email);
     const passwordHash = await hashPassword(password);
     const inserted = await this.prisma.$executeRaw`
-      INSERT INTO users (id, email, password_hash, status, data_note_version, data_note_accepted_at)
-      VALUES (${uuidv7()}::uuid, ${normalized}, ${passwordHash}, 'pending'::user_status,
+      INSERT INTO users (id, display_name, email, password_hash, status, data_note_version, data_note_accepted_at)
+      VALUES (${uuidv7()}::uuid, ${name}, ${normalized}, ${passwordHash}, 'pending'::user_status,
               ${this.config.signup.dataNoteVersion}, now())
       ON CONFLICT (email) DO NOTHING`;
     await this.audit.record({ kind: 'signup', outcome: inserted === 1 ? 'created' : 'duplicate', ip });

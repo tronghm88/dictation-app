@@ -861,7 +861,7 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** Change the learner's language; reports are shown in it at once, without a new AI call (FR-066c) */
+        /** Change the learner's language (reports are shown in it at once, without a new AI call, FR-066c) and/or name (fast 20261219-113633). At least one member. */
         patch: {
             parameters: {
                 query?: never;
@@ -873,7 +873,8 @@ export interface paths {
                 content: {
                     "application/json": {
                         /** @enum {string} */
-                        locale: "vi" | "en";
+                        locale?: "vi" | "en";
+                        name?: components["schemas"]["LearnerName"];
                     };
                 };
             };
@@ -1870,7 +1871,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List learner accounts (spec 003 FR-030, FR-031); account data only (FR-032) */
+        /** List learner accounts (spec 003 FR-030, FR-031); account data only (FR-032). `q` matches part of the email or the name. */
         get: {
             parameters: {
                 query?: {
@@ -3182,7 +3183,10 @@ export interface components {
             signupEnabled: boolean;
             sharedWorkerEnabled: boolean;
         };
+        /** @description The learner's chosen name (fast 20261219-113633): ASCII letters, digits and single spaces between words, 1–30 characters. The api trims leading and trailing spaces first. */
+        LearnerName: string;
         SignupRequest: {
+            name: components["schemas"]["LearnerName"];
             /** Format: email */
             email: string;
             password: string;
@@ -3200,10 +3204,12 @@ export interface components {
             idleTimeoutMin: number;
             maxSessionH: number;
         };
-        /** @description Account data only (spec 003 FR-032). Adding a field needs a spec change. Spec 004 adds libraryAccess and dailyLessonQuota (FR-011, FR-012, FR-021). */
+        /** @description Account data only (spec 003 FR-032). Adding a field needs a spec change. Spec 004 adds libraryAccess and dailyLessonQuota (FR-011, FR-012, FR-021). Fast 20261219-113633 adds name. */
         AdminUser: {
             /** Format: uuid */
             id: string;
+            /** @description The learner's name; null when none is set */
+            name: string | null;
             email: string;
             status: components["schemas"]["UserStatus"];
             /** Format: date-time */
@@ -3496,6 +3502,8 @@ export interface components {
              * @enum {string}
              */
             locale: "vi" | "en";
+            /** @description The learner's name (fast 20261219-113633); null when none is set */
+            name: string | null;
             activity: {
                 /** @description Time without interaction longer than this is not active time (streak.idleGapS) */
                 idleGapS: number;

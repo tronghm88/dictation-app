@@ -8,8 +8,10 @@ const user = (
   email: string,
   status: 'pending' | 'active' | 'disabled',
   lastSignInAt: string | null = null,
+  name: string | null = null,
 ) => ({
   id: `id-${email.split('@')[0]}`,
+  name,
   email,
   status,
   createdAt: '2026-12-12T08:00:00Z',
@@ -27,7 +29,7 @@ const page = (items: ReturnType<typeof user>[], extra: object = {}) =>
 
 const USERS = [
   user('anna@example.com', 'pending'),
-  user('bob@example.com', 'active', '2026-12-12T09:00:00Z'),
+  user('bob@example.com', 'active', '2026-12-12T09:00:00Z', 'Bob 2'),
   user('carl@example.com', 'disabled'),
 ];
 
@@ -62,6 +64,15 @@ describe('UsersPage (spec 003 US4)', () => {
     expect(within(await row('anna@example.com')).getByText('Chờ duyệt')).toBeInTheDocument();
   });
 
+  it('shows the name column, with "—" when there is no name (fast 20261219-113633)', async () => {
+    renderUsers();
+    await row('anna@example.com');
+    expect(screen.queryByRole('columnheader', { name: 'Tên' })).toBeInTheDocument();
+    // the name is the first column
+    expect(within(await row('bob@example.com')).getAllByRole('cell')[0]).toHaveTextContent(/^Bob 2$/);
+    expect(within(await row('anna@example.com')).getAllByRole('cell')[0]).toHaveTextContent(/^—$/);
+  });
+
   it('sends the status filter, the search and the page to the api', async () => {
     const { fetch } = renderUsers({
       'GET /admin/users': [page(USERS, { total: 120 })],
@@ -74,7 +85,7 @@ describe('UsersPage (spec 003 US4)', () => {
         true,
       ),
     );
-    await u.type(screen.getByLabelText('Tìm email'), 'ann');
+    await u.type(screen.getByLabelText('Tìm email hoặc tên'), 'ann');
     await waitFor(() =>
       expect(calls(fetch, '/api/admin/users?').some(([x]) => String(x).includes('q=ann'))).toBe(true),
     );

@@ -42,6 +42,7 @@ Query: `q` (optional, 1–320 chars, substring of email, case-insensitive), `sta
   "items": [
     {
       "id": "uuid",
+      "name": "Anna",
       "email": "anna@example.com",
       "status": "pending",
       "createdAt": "2026-12-12T08:00:00Z",
@@ -54,6 +55,9 @@ Query: `q` (optional, 1–320 chars, substring of email, case-insensitive), `sta
   "pendingCount": 4
 }
 ```
+`name` is `null` when the learner has none; `q` matches part of the email or of the name
+(FR-030, FR-031 changed 2026-12-19, #20261219-113633). Spec 004 added `libraryAccess` and
+`dailyLessonQuota`; `packages/contracts/openapi.yaml` is the source of truth.
 Order: `created_at DESC, id DESC`. `total` counts the filtered rows; `pendingCount` counts all
 pending accounts. **No other field**: no settings, no counts of lessons, no learning data
 (FR-032). A contract test fails if a new field is added without a spec change.

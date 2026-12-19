@@ -7,6 +7,8 @@ import { type Locale, localeOf } from './locale';
 
 export interface MySettingsDto {
   locale: Locale;
+  /** The learner's chosen name (fast 20261219-113633); null when none is set. */
+  name: string | null;
   /** How the web counts and sends active time (FR-071). */
   activity: { idleGapS: number; flushS: number };
 }
@@ -19,22 +21,32 @@ export class SettingsService {
   ) {}
 
   async get(userId: string): Promise<MySettingsDto> {
-    const user = await this.prisma.user.findUniqueOrThrow({ where: { id: requireUserId(userId) }, select: { settings: true } });
-    return this.toDto(localeOf(user.settings));
+    const user = await this.prisma.user.findUniqueOrThrow({
+      where: { id: requireUserId(userId) },
+      select: { settings: true, displayName: true },
+    });
+    return this.toDto(localeOf(user.settings), user.displayName);
   }
 
-  async setLocale(userId: string, locale: Locale): Promise<MySettingsDto> {
-    // one statement: merged in the database, so a setting written at the same time is not lost
-    await this.prisma.$executeRaw`
-      UPDATE users
-      SET settings = CASE WHEN jsonb_typeof(settings) = 'object' THEN settings ELSE '{}'::jsonb END
-                     || jsonb_build_object('locale', ${locale}::text)
-      WHERE id = ${requireUserId(userId)}::uuid`;
-    return this.toDto(locale);
+  /** Changes the language and/or the name; the body was validated (at least one member). */
+  async update(userId: string, change: { locale?: Locale; name?: string }): Promise<MySettingsDto> {
+    const id = requireUserId(userId);
+    if (change.locale !== undefined) {
+      // one statement: merged in the database, so a setting written at the same time is not lost
+      await this.prisma.$executeRaw`
+        UPDATE users
+        SET settings = CASE WHEN jsonb_typeof(settings) = 'object' THEN settings ELSE '{}'::jsonb END
+                       || jsonb_build_object('locale', ${change.locale}::text)
+        WHERE id = ${id}::uuid`;
+    }
+    if (change.name !== undefined) {
+      await this.prisma.user.update({ where: { id }, data: { displayName: change.name } });
+    }
+    return this.get(id);
   }
 
-  private toDto(locale: Locale): MySettingsDto {
+  private toDto(locale: Locale, name: string | null): MySettingsDto {
     const { idleGapS, flushS } = this.config.defaults.streak;
-    return { locale, activity: { idleGapS, flushS } };
+    return { locale, name, activity: { idleGapS, flushS } };
   }
 }

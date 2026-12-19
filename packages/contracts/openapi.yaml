@@ -227,7 +227,9 @@ paths:
       responses:
         '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/MySettings' } } } }
     patch:
-      summary: Change the learner's language; reports are shown in it at once, without a new AI call (FR-066c)
+      summary: >-
+        Change the learner's language (reports are shown in it at once, without a new AI call,
+        FR-066c) and/or name (fast 20261219-113633). At least one member.
       requestBody:
         required: true
         content:
@@ -235,8 +237,10 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              required: [locale]
-              properties: { locale: { type: string, enum: [vi, en] } }
+              minProperties: 1
+              properties:
+                locale: { type: string, enum: [vi, en] }
+                name: { $ref: '#/components/schemas/LearnerName' }
       responses:
         '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/MySettings' } } } }
         '400': { description: Invalid body, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
@@ -463,7 +467,7 @@ paths:
     get:
       tags: [admin]
       security: [ { adminSession: [] } ]
-      summary: List learner accounts (spec 003 FR-030, FR-031); account data only (FR-032)
+      summary: List learner accounts (spec 003 FR-030, FR-031); account data only (FR-032). `q` matches part of the email or the name.
       parameters:
         - { name: q, in: query, schema: { type: string, minLength: 1, maxLength: 320 } }
         - { name: status, in: query, schema: { $ref: '#/components/schemas/UserStatus' } }
@@ -908,11 +912,20 @@ components:
       additionalProperties: false
       required: [signupEnabled, sharedWorkerEnabled]
       properties: { signupEnabled: { type: boolean }, sharedWorkerEnabled: { type: boolean } }
+    LearnerName:
+      description: >-
+        The learner's chosen name (fast 20261219-113633): ASCII letters, digits and single spaces
+        between words, 1–30 characters. The api trims leading and trailing spaces first.
+      type: string
+      minLength: 1
+      maxLength: 30
+      pattern: '^[A-Za-z0-9]+( [A-Za-z0-9]+)*$'
     SignupRequest:
       type: object
       additionalProperties: false
-      required: [email, password, acceptDataNote]
+      required: [name, email, password, acceptDataNote]
       properties:
+        name: { $ref: '#/components/schemas/LearnerName' }
         email: { type: string, format: email, maxLength: 320 }
         password: { type: string, minLength: 8, maxLength: 256 }
         acceptDataNote: { const: true }
@@ -930,12 +943,13 @@ components:
     AdminUser:
       description: >-
         Account data only (spec 003 FR-032). Adding a field needs a spec change. Spec 004 adds
-        libraryAccess and dailyLessonQuota (FR-011, FR-012, FR-021).
+        libraryAccess and dailyLessonQuota (FR-011, FR-012, FR-021). Fast 20261219-113633 adds name.
       type: object
       additionalProperties: false
-      required: [id, email, status, createdAt, lastSignInAt, libraryAccess, dailyLessonQuota]
+      required: [id, name, email, status, createdAt, lastSignInAt, libraryAccess, dailyLessonQuota]
       properties:
         id: { type: string, format: uuid }
+        name: { type: [string, 'null'], description: The learner's name; null when none is set }
         email: { type: string }
         status: { $ref: '#/components/schemas/UserStatus' }
         createdAt: { type: string, format: date-time }
@@ -1262,9 +1276,10 @@ components:
     MySettings:
       type: object
       additionalProperties: false
-      required: [locale, activity]
+      required: [locale, name, activity]
       properties:
         locale: { type: string, enum: [vi, en], description: Default vi }
+        name: { type: [string, 'null'], description: The learner's name (fast 20261219-113633); null when none is set }
         activity:
           type: object
           additionalProperties: false

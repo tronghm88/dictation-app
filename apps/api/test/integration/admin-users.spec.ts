@@ -81,6 +81,7 @@ describe('admin user management (spec 003 US4, US6, US7)', () => {
         'id',
         'lastSignInAt',
         'libraryAccess',
+        'name',
         'status',
       ]);
 
@@ -107,6 +108,22 @@ describe('admin user management (spec 003 US4, US6, US7)', () => {
       const active = await list({ status: 'active' });
       expect(active.body.total).toBe(2);
       expect(active.body.pendingCount).toBe(1);
+    });
+
+    it('shows the name (null when none) and searches part of the name too (fast 20261219-113633)', async () => {
+      const named = await createUser('mai@example.com', 'some password', 'active');
+      await testPrisma().user.update({ where: { id: named.id }, data: { displayName: 'Windy H' } });
+      await createUser('windyx@example.com', 'some password', 'pending');
+      await createUser('other@example.com', 'some password', 'active');
+
+      const all = await list();
+      expectMatchesContract(all, 'GET', '/admin/users');
+      const byEmail = Object.fromEntries(all.body.items.map((u: { email: string; name: string | null }) => [u.email, u.name]));
+      expect(byEmail).toEqual({ 'mai@example.com': 'Windy H', 'windyx@example.com': null, 'other@example.com': null });
+
+      const found = await list({ q: 'WIND' });
+      expect(found.body.items.map((u: { email: string }) => u.email).sort()).toEqual(['mai@example.com', 'windyx@example.com']);
+      expect(found.body.total).toBe(2);
     });
 
     it('rejects a bad query with 422', async () => {
@@ -148,7 +165,7 @@ describe('admin user management (spec 003 US4, US6, US7)', () => {
 
       const again = await http()
         .post('/api/auth/signup')
-        .send({ email: u.email, password: 'another password', acceptDataNote: true });
+        .send({ name: 'Again', email: u.email, password: 'another password', acceptDataNote: true });
       expect(again.status).toBe(202);
       const row = await testPrisma().user.findUniqueOrThrow({ where: { email: u.email } });
       expect(row.id).not.toBe(u.id);
@@ -531,7 +548,7 @@ describe('admin user management (spec 003 US4, US6, US7)', () => {
     it('a new sign-up has no library access', async () => {
       const res = await http()
         .post('/api/auth/signup')
-        .send({ email: 'new@example.com', password: 'learner password', acceptDataNote: true });
+        .send({ name: 'New', email: 'new@example.com', password: 'learner password', acceptDataNote: true });
       expect(res.status).toBe(202);
       const row = await testPrisma().user.findUniqueOrThrow({ where: { email: 'new@example.com' } });
       expect(row.libraryAccess).toBe(false);

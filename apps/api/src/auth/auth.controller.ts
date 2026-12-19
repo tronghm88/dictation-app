@@ -3,6 +3,7 @@ import type { CookieOptions, Request, Response } from 'express';
 import type { AppConfig } from '../common/config/config';
 import { APP_CONFIG } from '../common/config/config.module';
 import { validateBody } from '../common/http/validate';
+import { NAME_SCHEMA, trimName } from '../common/name';
 import { AuthService, type IssuedTokens } from './auth.service';
 import { AuditService } from '../audit/audit.service';
 import { ProblemException } from '../common/http/problem';
@@ -24,9 +25,10 @@ const LOGIN_SCHEMA = {
 /** Same rules as `SignupRequest` in packages/contracts/openapi.yaml (spec 003). */
 const SIGNUP_SCHEMA = {
   type: 'object',
-  required: ['email', 'password', 'acceptDataNote'],
+  required: ['name', 'email', 'password', 'acceptDataNote'],
   additionalProperties: false,
   properties: {
+    name: NAME_SCHEMA,
     email: { type: 'string', format: 'email', maxLength: 320 },
     password: { type: 'string', minLength: 8, maxLength: 256 },
     acceptDataNote: { const: true },
@@ -70,15 +72,19 @@ export class AuthController {
     }
     this.signupLimiter.hit(key);
 
-    let input: { email: string; password: string };
+    let input: { name: string; email: string; password: string };
     try {
-      // trim before validation, so "New@Example.com " is accepted (FR-003)
-      input = validateBody<{ email: string; password: string }>(SIGNUP_SCHEMA, trimEmail(body), 422);
+      // trim before validation, so "New@Example.com " is accepted (FR-003); the name too
+      input = validateBody<{ name: string; email: string; password: string }>(
+        SIGNUP_SCHEMA,
+        trimName(trimEmail(body)),
+        422,
+      );
     } catch (err) {
       await this.audit.record({ kind: 'signup', outcome: 'invalid', ip: req.ip });
       throw err;
     }
-    await this.auth.signup(input.email, input.password, req.ip);
+    await this.auth.signup(input.name, input.email, input.password, req.ip);
     res.setHeader('Cache-Control', 'no-store');
     return { status: 'pending' as const };
   }

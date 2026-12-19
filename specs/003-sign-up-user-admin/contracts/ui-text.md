@@ -12,6 +12,7 @@ data-handling note before release (spec Assumptions, research R10).
 | `/login` | public (existing) | + link "Tạo tài khoản" when `signupEnabled` |
 | `/admin/login` | public; lazy-loaded admin chunk | Admin sign-in |
 | `/admin/users` | admin session; lazy-loaded | User management |
+| `/settings/profile` | learner | Profile tab: the learner's name (FR-014; added 2026-12-19, #20261219-113633) |
 | `/admin` | → `/admin/users` | |
 
 No learner page links to `/admin/*` (US8).
@@ -22,6 +23,12 @@ No learner page links to `/admin/*` (US8).
 |---|---|---|
 | Create an account (link) | `/login` | Tạo tài khoản |
 | Already have an account? Sign in | `/signup` | Đã có tài khoản? Đăng nhập |
+| Name (field label) | `/signup`, `/settings/profile` (FR-002a, #20261219-113633) | Tên |
+| Name: letters without accents, digits and spaces, 1–30 characters | `/name` any keyword (FR-002a) | Tên chỉ gồm chữ cái không dấu, số và dấu cách, dài 1–30 ký tự. |
+| Profile (settings tab) | `SettingsLayout` (FR-014) | Hồ sơ |
+| Saved. | `/settings/profile` (FR-014) | Đã lưu. |
+| Could not save the name | `/settings/profile` other error | Không lưu được tên. Hãy thử lại. |
+| Hello, <name> | app header (FR-015) | Xin chào, {name} |
 | Enter a valid email address | `/email` `format` or `maxLength` | Hãy nhập một địa chỉ email hợp lệ. |
 | Password needs at least 8 characters | `/password` `minLength` | Mật khẩu cần ít nhất 8 ký tự. |
 | Password is too long (over 256) | `/password` `maxLength` | Mật khẩu dài quá 256 ký tự. |
@@ -58,6 +65,8 @@ Version: `2026-12-1` (`SIGNUP_DATA_NOTE_VERSION`). Change the version when the t
 | Users page title | Quản lý người dùng |
 | Status labels | Chờ duyệt / Đang hoạt động / Đã khóa |
 | Last sign-in empty | Chưa từng |
+| Name column / no name (FR-030, #20261219-113633) | Tên / — |
+| Search label (FR-031, #20261219-113633) | Tìm email hoặc tên |
 | Actions | Duyệt / Từ chối / Khóa / Mở khóa / Đặt mật khẩu mới |
 | Reject confirm | Từ chối và xóa yêu cầu của {email}? |
 | Disable confirm | Khóa tài khoản {email}? Người dùng sẽ bị đăng xuất trong tối đa 15 phút. |

@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link, Outlet, useLocation } from 'react-router';
+import { mySettingsQueryKey } from '../../features/settings/settingsQuery';
 import { canSeeLibrary, limitsQueryKey } from '../../features/videos/videosQuery';
 import { useApi, useAuth } from '../auth/AuthContext';
 import { NAV_ITEMS } from './navItems';
@@ -20,6 +21,9 @@ export function AppLayout() {
   // "Luyện nghe" opens the library tab when this learner can see the library (spec 004 FR-038c).
   const limits = useQuery({ queryKey: limitsQueryKey, queryFn: () => api.getLimits() });
   const libraryVisible = canSeeLibrary(limits.data);
+  // the learner's name (fast 20261219-113633); no greeting when none is set
+  const settings = useQuery({ queryKey: mySettingsQueryKey, queryFn: () => api.get('/me/settings') });
+  const name = settings.data?.name;
 
   return (
     <div className={styles.shell}>
@@ -28,9 +32,12 @@ export function AppLayout() {
       </a>
       <header className={styles.header}>
         <span className={styles.brand}>Dictation</span>
-        <button type="button" className="btn btn-secondary" onClick={() => void logout()}>
-          Đăng xuất
-        </button>
+        <div className={styles.headerEnd}>
+          {name && <span className={styles.greeting}>Xin chào, {name}</span>}
+          <button type="button" className="btn btn-secondary" onClick={() => void logout()}>
+            Đăng xuất
+          </button>
+        </div>
       </header>
       <nav className={styles.nav} aria-label="Điều hướng chính">
         <ul className={styles.list}>

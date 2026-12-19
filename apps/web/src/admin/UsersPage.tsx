@@ -160,7 +160,7 @@ export function UsersPage() {
       <div className={styles.toolbar}>
         <div className="field">
           <label className="field-label" htmlFor="users-search">
-            Tìm email
+            Tìm email hoặc tên
           </label>
           <input
             id="users-search"
@@ -204,6 +204,7 @@ export function UsersPage() {
         <table className={styles.table}>
           <thead>
             <tr>
+              <th scope="col">Tên</th>
               <th scope="col">Email</th>
               <th scope="col">Trạng thái</th>
               <th scope="col">Ngày đăng ký</th>
@@ -216,6 +217,7 @@ export function UsersPage() {
           <tbody>
             {data.items.map((u) => (
               <tr key={u.id}>
+                <td>{u.name ?? '—'}</td>
                 <td>{u.email}</td>
                 <td>
                   <span className={styles.badge}>{STATUS_LABEL[u.status]}</span>

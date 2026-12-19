@@ -11,6 +11,8 @@ import { ProblemException } from '../common/http/problem';
 /** The only fields the admin sees about a learner (spec 003 FR-032). */
 export interface AdminUserDto {
   id: string;
+  /** fast 20261219-113633: the learner's chosen name; null when none is set */
+  name: string | null;
   email: string;
   status: UserStatus;
   createdAt: string;
@@ -31,6 +33,7 @@ export interface AdminUserPageDto {
 
 const FIELDS = {
   id: true,
+  displayName: true,
   email: true,
   status: true,
   createdAt: true,
@@ -43,6 +46,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 type Row = {
   id: string;
+  displayName: string | null;
   email: string;
   status: UserStatus;
   createdAt: Date;
@@ -63,6 +67,7 @@ function toDto(r: Row, quotaDefault: number): AdminUserDto {
   const q = quotaSetting(r);
   return {
     id: r.id,
+    name: r.displayName,
     email: r.email,
     status: r.status,
     createdAt: r.createdAt.toISOString(),
@@ -102,14 +107,18 @@ export class AdminUsersService {
     const pageSize = SERVER_DEFAULTS.admin.pageSize;
     // learners only: the system library account is never listed (spec 004 research R1)
     const conditions: Prisma.Sql[] = [Prisma.sql`kind = 'learner'`];
-    if (filter.q) conditions.push(Prisma.sql`email ILIKE ${likePattern(filter.q)}`);
+    // part of the email or of the name (fast 20261219-113633)
+    if (filter.q) {
+      const like = likePattern(filter.q);
+      conditions.push(Prisma.sql`(email ILIKE ${like} OR display_name ILIKE ${like})`);
+    }
     if (filter.status) conditions.push(Prisma.sql`status = ${filter.status}::user_status`);
     const where = Prisma.sql`WHERE ${Prisma.join(conditions, ' AND ')}`;
     const offset = (filter.page - 1) * pageSize;
 
     const [items, counts] = await Promise.all([
       this.prisma.$queryRaw<Row[]>`
-        SELECT id, email::text AS email, status, created_at AS "createdAt", last_sign_in_at AS "lastSignInAt",
+        SELECT id, display_name AS "displayName", email::text AS email, status, created_at AS "createdAt", last_sign_in_at AS "lastSignInAt",
                library_access AS "libraryAccess", daily_lesson_quota AS "dailyLessonQuota",
                daily_lesson_quota_unlimited AS "dailyLessonQuotaUnlimited"
         FROM users ${where}

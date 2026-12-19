@@ -192,6 +192,9 @@ enum WordErrorType {
 model User {
   id                        String     @id @db.Uuid
   email                     String     @unique @db.Citext
+  /// fast 20261219-113633: the learner's chosen name (not a full name). ASCII letters, digits and
+  /// single spaces, 1–30 chars; NULL for accounts made before it or by seed:user.
+  displayName               String?    @map("display_name") @db.VarChar(30)
   passwordHash              String     @map("password_hash")
   /// IANA time zone name (F-39)
   timezone                  String     @default("Asia/Ho_Chi_Minh")

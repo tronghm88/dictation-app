@@ -11,7 +11,7 @@ describe('POST /api/auth/signup (spec 003 US1, US2)', () => {
   let app: INestApplication;
   const http = () => request(app.getHttpServer());
   const signup = (body: Record<string, unknown>) => http().post('/api/auth/signup').send(body);
-  const valid = (email: string) => ({ email, password: PASSWORD, acceptDataNote: true });
+  const valid = (email: string) => ({ name: 'Windy', email, password: PASSWORD, acceptDataNote: true });
 
   beforeAll(async () => {
     app = await createTestApp({ SIGNUP_ENABLED: 'true' });
@@ -42,6 +42,22 @@ describe('POST /api/auth/signup (spec 003 US1, US2)', () => {
       // FR-008: default settings
       expect(user.timezone).toBe('Asia/Ho_Chi_Minh');
       expect(user.settings).toEqual({});
+      // fast 20261219-113633: the name asked at sign-up
+      expect(user.displayName).toBe('Windy');
+    });
+
+    it('stores the name trimmed; the same name may be used twice (fast 20261219-113633)', async () => {
+      expect((await signup({ ...valid('a@example.com'), name: '  Windy H  ' })).status).toBe(202);
+      expect((await signup({ ...valid('b@example.com'), name: 'Windy H' })).status).toBe(202);
+      const names = (await testPrisma().user.findMany({ where: { kind: 'learner' }, orderBy: { email: 'asc' } })).map(
+        (u) => u.displayName,
+      );
+      expect(names).toEqual(['Windy H', 'Windy H']);
+    });
+
+    it('does not write the name into the audit row (fast 20261219-113633)', async () => {
+      await signup({ ...valid('new@example.com'), name: 'Zyxwvu' });
+      expect(JSON.stringify(await testPrisma().auditEvent.findMany())).not.toContain('Zyxwvu');
     });
 
     it('stores the email trimmed and lower-cased (FR-003)', async () => {
@@ -116,40 +132,84 @@ describe('POST /api/auth/signup (spec 003 US1, US2)', () => {
     it.each([
       [
         'a bad email',
-        { email: 'not-an-email', password: PASSWORD, acceptDataNote: true },
+        { name: 'Windy', email: 'not-an-email', password: PASSWORD, acceptDataNote: true },
         '/email',
         'format',
       ],
       [
         'a short password',
-        { email: 'a@example.com', password: 'short', acceptDataNote: true },
+        { name: 'Windy', email: 'a@example.com', password: 'short', acceptDataNote: true },
         '/password',
         'minLength',
       ],
       [
         'a long password',
-        { email: 'a@example.com', password: 'x'.repeat(257), acceptDataNote: true },
+        { name: 'Windy', email: 'a@example.com', password: 'x'.repeat(257), acceptDataNote: true },
         '/password',
         'maxLength',
       ],
       [
         'a long email',
-        { email: `${'a'.repeat(310)}@example.com`, password: PASSWORD, acceptDataNote: true },
+        { name: 'Windy', email: `${'a'.repeat(310)}@example.com`, password: PASSWORD, acceptDataNote: true },
         '/email',
         'maxLength',
       ],
       [
         'the note not accepted',
-        { email: 'a@example.com', password: PASSWORD, acceptDataNote: false },
+        { name: 'Windy', email: 'a@example.com', password: PASSWORD, acceptDataNote: false },
         '/acceptDataNote',
         'const',
       ],
-      ['the note missing', { email: 'a@example.com', password: PASSWORD }, '/', 'required'],
+      ['the note missing', { name: 'Windy', email: 'a@example.com', password: PASSWORD }, '/', 'required'],
       [
         'an extra member',
-        { email: 'a@example.com', password: PASSWORD, acceptDataNote: true, admin: true },
+        { name: 'Windy', email: 'a@example.com', password: PASSWORD, acceptDataNote: true, admin: true },
         '/',
         'additionalProperties',
+      ],
+      // fast 20261219-113633: name rule
+      ['the name missing', { email: 'a@example.com', password: PASSWORD, acceptDataNote: true }, '/', 'required'],
+      [
+        'an empty name',
+        { name: '', email: 'a@example.com', password: PASSWORD, acceptDataNote: true },
+        '/name',
+        'minLength',
+      ],
+      [
+        'a name of spaces only',
+        { name: '   ', email: 'a@example.com', password: PASSWORD, acceptDataNote: true },
+        '/name',
+        'minLength',
+      ],
+      [
+        'a 31-character name',
+        { name: 'a'.repeat(31), email: 'a@example.com', password: PASSWORD, acceptDataNote: true },
+        '/name',
+        'maxLength',
+      ],
+      [
+        'a name with an accent',
+        { name: 'Hoàng', email: 'a@example.com', password: PASSWORD, acceptDataNote: true },
+        '/name',
+        'pattern',
+      ],
+      [
+        'a name with a symbol',
+        { name: 'Windy_H', email: 'a@example.com', password: PASSWORD, acceptDataNote: true },
+        '/name',
+        'pattern',
+      ],
+      [
+        'a name with two spaces in a row',
+        { name: 'Windy  H', email: 'a@example.com', password: PASSWORD, acceptDataNote: true },
+        '/name',
+        'pattern',
+      ],
+      [
+        'a name with an emoji',
+        { name: 'ab\u{1F600}', email: 'a@example.com', password: PASSWORD, acceptDataNote: true },
+        '/name',
+        'pattern',
       ],
     ])('rejects %s with 422 and creates nothing', async (_name, body, path, keyword) => {
       const res = await signup(body);
