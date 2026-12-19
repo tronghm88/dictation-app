@@ -3,6 +3,7 @@ import type { Response } from 'express';
 import { CurrentUserId, JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { ProblemException } from '../common/http/problem';
 import { validateBody } from '../common/http/validate';
+import { SegmentReportsService } from '../lesson-editor/reports.service';
 import { normaliseTags } from '../library/tags';
 import {
   type AudioUrlDto,
@@ -50,7 +51,10 @@ interface ListQuery {
 @Controller('videos')
 @UseGuards(JwtAuthGuard)
 export class VideosController {
-  constructor(private readonly videos: VideosService) {}
+  constructor(
+    private readonly videos: VideosService,
+    private readonly reports: SegmentReportsService,
+  ) {}
 
   /** 201 new video queued; 200 the learner already has it (no new job, F-02); 422 invalid link. */
   @Post()
@@ -78,8 +82,16 @@ export class VideosController {
     const q = validateBody<ListQuery>(LIST_QUERY_SCHEMA, query, 422);
     const tags = q.tag === undefined ? [] : normaliseTags(typeof q.tag === 'string' ? [q.tag] : q.tag);
     const videos = await this.videos.list(userId, q.origin, { categoryId: q.categoryId, level: q.level, tags });
-    const states = await this.videos.lessonStates(userId, videos);
-    return videos.map((v) => toVideoDto(v, userId, states.get(v.id)));
+    const [states, openReports] = await Promise.all([
+      this.videos.lessonStates(userId, videos),
+      this.reports.openReportsForModerator(userId, videos),
+    ]);
+    // spec 005 FR-009: `openReports` on library lessons, for moderators only
+    return videos.map((v) => {
+      const dto = toVideoDto(v, userId, states.get(v.id));
+      const open = openReports?.get(v.id);
+      return open === undefined ? dto : { ...dto, openReports: open };
+    });
   }
 
   /** Short-lived play link of an audio lesson (spec 002 FR-024b); never cached. */
