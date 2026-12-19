@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { Prisma, type JobStatus, type JobType } from '@prisma/client';
 import type { AppConfig } from '../common/config/config';
 import { APP_CONFIG } from '../common/config/config.module';
+import { activeSegmentWhere } from '../common/db/active-segments';
 import { libraryAccountId } from '../common/db/lesson-access';
 import { PrismaService } from '../common/db/prisma.service';
 import { userScoped } from '../common/db/user-scoped';
@@ -29,6 +30,16 @@ export interface JobRow {
   attempts: number;
   error: string | null;
   deviceId: string | null;
+}
+
+/** At most this many sentences per `enrich_sentences` job; the rest wait for the next job (spec 005 R7). */
+export const ENRICH_MAX_SENTENCES = 500;
+/** Longest sentence text the `enrich_sentences` payload accepts (ingest `EnrichSentencesPayload`). */
+const ENRICH_MAX_TEXT = 1000;
+
+/** Payload of an `enrich_sentences` job (ingest `EnrichSentencesPayload`, spec 005 research R7). */
+export interface EnrichSentencesPayload {
+  sentences: Array<{ segmentId: string; text: string }>;
 }
 
 export interface ClaimingDevice {
@@ -117,6 +128,26 @@ export class JobsService {
       await this.status.syncVideo(tx, job);
       return job;
     });
+  }
+
+  /**
+   * The payload of a claimed `enrich_sentences` job, built now (spec 005 research R7): the
+   * lesson's active sentences with `enrich_pending`, in `idx` order, at most 500, as
+   * `{segmentId, text}` only (no account data, no word timings). Scoped by the job's account.
+   * `null` when nothing is left to do (the caller completes the job). A text longer than the
+   * payload allows is left pending and skipped.
+   */
+  async enrichSentencesPayload(job: JobRow): Promise<EnrichSentencesPayload | null> {
+    const rows = await this.prisma.segment.findMany({
+      where: { ...activeSegmentWhere, enrichPending: true, video: { id: job.refId, userId: job.userId } },
+      orderBy: { idx: 'asc' },
+      take: ENRICH_MAX_SENTENCES,
+      select: { id: true, text: true },
+    });
+    const sentences = rows
+      .filter((r) => r.text.length >= 1 && r.text.length <= ENRICH_MAX_TEXT)
+      .map((r) => ({ segmentId: r.id, text: r.text }));
+    return sentences.length > 0 ? { sentences } : null;
   }
 
   /**

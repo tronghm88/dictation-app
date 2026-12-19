@@ -20,9 +20,10 @@ const logger = new Logger('storeLessonData');
  * `userId` (checked here, Principle III).
  *
  * A lesson whose timeline was saved by the lesson editor (`timeline_version > 0`, spec 005
- * research R3) keeps its sentences and vocabulary: only the words are stored (the caller still
- * updates the `videos` row) and a warning names the lesson, so a re-run never overwrites a
- * moderator's work.
+ * research R3) keeps its sentences, vocabulary and raw words (unedited sentences find their words
+ * by `word_from/word_to` positions in `words.data`, research R4): nothing is stored here (the
+ * caller still updates the `videos` row) and a warning names the lesson id only, so a re-run never
+ * overwrites a moderator's work.
  */
 export async function storeLessonData(
   tx: Prisma.TransactionClient,
@@ -33,14 +34,14 @@ export async function storeLessonData(
   const video = await userScoped(tx.video, userId).findFirst({ where: { id: videoId }, select: { timelineVersion: true } });
   if (!video) throw new Error(`Lesson ${videoId} does not belong to the given account`);
 
-  const words = r.words as unknown as Prisma.InputJsonValue;
-  await tx.videoWords.upsert({ where: { videoId }, create: { videoId, data: words }, update: { data: words } });
   if (video.timelineVersion > 0) {
     logger.warn(
-      `Lesson ${videoId} has an edited timeline (version ${video.timelineVersion}); sentences and vocabulary were not replaced`,
+      `Lesson ${videoId} has an edited timeline (version ${video.timelineVersion}); words, sentences and vocabulary were not replaced`,
     );
     return;
   }
+  const words = r.words as unknown as Prisma.InputJsonValue;
+  await tx.videoWords.upsert({ where: { videoId }, create: { videoId, data: words }, update: { data: words } });
 
   await tx.vocabItem.deleteMany({ where: { segment: { videoId } } });
   await tx.segment.deleteMany({ where: { videoId, idx: { notIn: r.segments.map((s) => s.idx) } } });
