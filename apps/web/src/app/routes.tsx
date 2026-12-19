@@ -19,6 +19,7 @@ import { ReportsPage } from '../features/reports/ReportsPage';
 import { StatsPage } from '../features/stats/StatsPage';
 import { StreakPage } from '../features/streak/StreakPage';
 import { NotFoundPage } from './pages/PlaceholderPage';
+import { adminEditorRoutes } from '../admin/editorRoutes';
 
 const admin = () => import('../admin');
 
@@ -53,6 +54,7 @@ const adminRoute: RouteObject = {
               path: 'suggestions/:id',
               lazy: async () => ({ Component: (await admin()).SuggestionPage }),
             },
+            ...adminEditorRoutes,
           ],
         },
       ],
