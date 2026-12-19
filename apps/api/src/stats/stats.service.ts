@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { AppConfig } from '../common/config/config';
 import { APP_CONFIG } from '../common/config/config.module';
+import { activeSegmentSql } from '../common/db/active-segments';
 import { loadViewer, readableVideoSql } from '../common/db/lesson-access';
 import { PrismaService } from '../common/db/prisma.service';
 import { requireUserId } from '../common/db/user-scoped';
@@ -80,7 +81,10 @@ export class StatsService {
     };
   }
 
-  /** Same rule and order as `practiceAggregates`, but only sentences the learner may still read. */
+  /**
+   * Same rule and order as `practiceAggregates`, but only sentences the learner may still read and
+   * practise: a sentence retired by the lesson editor is not listed (spec 005 R3).
+   */
   private async hardest(userId: string, attempts: Prisma.Sql): Promise<HardSentenceDto[]> {
     const viewer = await loadViewer(this.prisma, userId);
     return this.prisma.$queryRaw<HardSentenceDto[]>`
@@ -91,7 +95,7 @@ export class StatsService {
       FROM ${attempts} f
       JOIN segments g ON g.id = f.segment_id
       JOIN videos v ON v.id = g.video_id
-      WHERE ${readableVideoSql(viewer, this.config)}
+      WHERE ${readableVideoSql(viewer, this.config)} AND ${activeSegmentSql('g')}
       GROUP BY g.id, v.id HAVING avg(f.score) < 100
       ORDER BY avg(f.score), g.id LIMIT ${this.config.defaults.stats.hardestSentences}::int`;
   }
