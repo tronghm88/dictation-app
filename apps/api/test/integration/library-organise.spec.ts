@@ -16,8 +16,10 @@ import {
 } from './setup';
 
 /**
- * Spec 004 T058 (US6, FR-033 to FR-038): category, confirmed level and tags of library lessons;
- * tag suggestions for the admin; learner filters in `GET /videos` and `GET /library/filters`.
+ * Spec 004 T058 (US6, FR-033 to FR-038): tag suggestions for the admin, the bulk category edit and
+ * learner filters in `GET /videos` and `GET /library/filters`. The single-lesson edit of category,
+ * level and tags moved to the lesson editor's info save (spec 005 T070,
+ * `lesson-editor-info.spec.ts`).
  */
 describe('organise and filter the library (spec 004 US6)', () => {
   let app: INestApplication;
@@ -25,8 +27,6 @@ describe('organise and filter the library (spec 004 US6)', () => {
   const prisma = testPrisma();
   const http = () => request(app.getHttpServer());
   const auth = (token: string) => `Bearer ${token}`;
-  const putMeta = (id: string, body: object) =>
-    http().put(`/api/admin/library/${id}/meta`).set('Origin', TEST_ORIGIN).set('Cookie', cookie).send(body);
   const tagsFor = (prefix?: string) =>
     http()
       .get('/api/admin/tags')
@@ -55,80 +55,6 @@ describe('organise and filter the library (spec 004 US6)', () => {
   async function category(name: string, position: number): Promise<string> {
     return (await prisma.libraryCategory.create({ data: { id: uuidv7(), name, position } })).id;
   }
-
-  describe('PUT /admin/library/{id}/meta', () => {
-    it('sets category, level and normalised tags; one audit row with the changed fields', async () => {
-      const id = await libraryLesson('libVideo001');
-      const business = await category('Business', 1);
-
-      const res = await putMeta(id, {
-        categoryId: business,
-        cefrLevel: 'B1',
-        tags: ['  Job   Interview ', 'job interview', 'TRAVEL'],
-      });
-      expect(res.status).toBe(200);
-      expectMatchesContract(res, 'PUT', '/admin/library/{id}/meta');
-      expect(res.body).toMatchObject({
-        id,
-        category: { id: business, name: 'Business' },
-        cefrLevel: 'B1',
-        tags: ['job interview', 'travel'],
-      });
-      expect(await prisma.video.findUniqueOrThrow({ where: { id } })).toMatchObject({
-        categoryId: business,
-        cefrLevel: 'B1',
-        tags: ['job interview', 'travel'],
-      });
-
-      // only the level changes: the audit row has only the level
-      expect((await putMeta(id, { categoryId: business, cefrLevel: 'B2', tags: ['Job Interview', 'travel'] })).status).toBe(200);
-      // nothing changes: no audit row
-      expect((await putMeta(id, { categoryId: business, cefrLevel: 'B2', tags: ['job interview', 'travel'] })).status).toBe(200);
-      // clear everything
-      expect((await putMeta(id, { categoryId: null, cefrLevel: null, tags: [] })).status).toBe(200);
-
-      const audit = await prisma.auditEvent.findMany({ where: { kind: 'library_meta_set' }, orderBy: { id: 'asc' } });
-      expect(audit.map((a) => a.detail)).toEqual([
-        { videoId: id, categoryId: business, cefrLevel: 'B1', tags: ['job interview', 'travel'] },
-        { videoId: id, cefrLevel: 'B2' },
-        { videoId: id, categoryId: null, cefrLevel: null, tags: [] },
-      ]);
-      expect(audit.every((a) => a.adminId !== null)).toBe(true);
-    });
-
-    it('refuses more than 10 tags or a tag over 40 characters (422 invalid_tags)', async () => {
-      const id = await libraryLesson('libVideo001');
-      const eleven = Array.from({ length: 11 }, (_, i) => `tag ${i}`);
-      const tooMany = await putMeta(id, { categoryId: null, cefrLevel: null, tags: eleven });
-      expect(tooMany.status).toBe(422);
-      expectMatchesContract(tooMany, 'PUT', '/admin/library/{id}/meta');
-      expect(tooMany.body.code).toBe('invalid_tags');
-      const tooLong = await putMeta(id, { categoryId: null, cefrLevel: null, tags: ['x'.repeat(41)] });
-      expect(tooLong.body.code).toBe('invalid_tags');
-      const empty = await putMeta(id, { categoryId: null, cefrLevel: null, tags: ['   '] });
-      expect(empty.body.code).toBe('invalid_tags');
-      // 11 tags that are 10 after removing duplicates are fine; 40 characters is fine
-      const dupes = [...eleven.slice(0, 9), 'x'.repeat(40), 'X'.repeat(40)];
-      expect((await putMeta(id, { categoryId: null, cefrLevel: null, tags: dupes })).status).toBe(200);
-      expect(await prisma.auditEvent.count({ where: { kind: 'library_meta_set' } })).toBe(1);
-    });
-
-    it('answers 404 category_not_found for an unknown category and 404 for a learner\'s own lesson', async () => {
-      const id = await libraryLesson('libVideo001');
-      const unknown = await putMeta(id, { categoryId: uuidv7(), cefrLevel: null, tags: [] });
-      expect(unknown.status).toBe(404);
-      expectMatchesContract(unknown, 'PUT', '/admin/library/{id}/meta');
-      expect(unknown.body.code).toBe('category_not_found');
-
-      const learner = await loginAs(app, 'a@example.com');
-      const own = await seedFixtureLesson(prisma, learner.userId, 'ownVideo001');
-      const res = await putMeta(own.videoId, { categoryId: null, cefrLevel: 'B1', tags: ['x'] });
-      expect(res.status).toBe(404);
-      expect(res.body.code).toBe('not_found');
-      expect(await prisma.video.findUniqueOrThrow({ where: { id: own.videoId } })).toMatchObject({ cefrLevel: null, tags: [] });
-      expect(await prisma.auditEvent.count({ where: { kind: 'library_meta_set' } })).toBe(0);
-    });
-  });
 
   it('GET /admin/tags suggests library tags by normalised prefix, at most 20', async () => {
     const a = await libraryLesson('libVideo001');

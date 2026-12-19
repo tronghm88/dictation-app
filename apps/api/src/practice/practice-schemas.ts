@@ -6,6 +6,11 @@
  */
 const uuid = { type: 'string', format: 'uuid' } as const;
 const count = { type: 'integer', minimum: 0, maximum: 1_000_000 } as const;
+/**
+ * `ClientTimelineVersion` (spec 005 FR-032): the lesson version the client loaded. Optional: an
+ * old client that does not send it is accepted.
+ */
+const timelineVersion = { type: 'integer', minimum: 0, maximum: 2_000_000_000 } as const;
 
 const TIME_RANGE = {
   type: 'object',
@@ -39,11 +44,18 @@ export const PROGRESS_UPDATE_SCHEMA = {
   },
 } as const;
 
+/** Body of `PATCH /attempts/{id}` (`AttemptProgressPatch`): the progress fields and the optional version. */
+export const PROGRESS_PATCH_SCHEMA = {
+  ...PROGRESS_UPDATE_SCHEMA,
+  properties: { ...PROGRESS_UPDATE_SCHEMA.properties, timelineVersion },
+} as const;
+
 export const FINISH_SCHEMA = {
   type: 'object',
   required: ['outcome'],
   additionalProperties: false,
   properties: {
+    timelineVersion,
     outcome: { type: 'string', enum: ['completed', 'skipped', 'revealed'] },
     firstSubmitText: { type: ['string', 'null'], maxLength: 1000 },
     finalProgress: PROGRESS_UPDATE_SCHEMA,
@@ -61,12 +73,12 @@ export const START_ATTEMPT_SCHEMA = {
   type: 'object',
   required: ['sessionId', 'segmentId'],
   additionalProperties: false,
-  properties: { sessionId: uuid, segmentId: uuid },
+  properties: { sessionId: uuid, segmentId: uuid, timelineVersion },
 } as const;
 
 export const PROGRESS_SCHEMA = {
   type: 'object',
   required: ['currentSegmentIdx'],
   additionalProperties: false,
-  properties: { currentSegmentIdx: { type: 'integer', minimum: 0, maximum: 100_000 } },
+  properties: { currentSegmentIdx: { type: 'integer', minimum: 0, maximum: 100_000 }, timelineVersion },
 } as const;

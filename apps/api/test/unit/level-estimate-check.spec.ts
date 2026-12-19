@@ -77,6 +77,9 @@ describe('level estimate check', () => {
     expect(computeLevelMetrics(sentences, words)).toEqual({ wpm: 50, meanWords: 2.5, unclearShare: 0.5, words: 5 });
     expect(computeLevelMetrics([], [])).toEqual({ wpm: 0, meanWords: 0, unclearShare: 0, words: 0 });
     expect(computeLevelMetrics(sentences, [{ start: 2, end: 2 }])).toMatchObject({ wpm: 0, words: 1 });
+    // a sentence written by the lesson editor counts its own words (spec 005 R4): (2 + 4) / 2 = 3
+    const edited = [sentences[0]!, { ...sentences[1]!, wordCount: 4 }];
+    expect(computeLevelMetrics(edited, words)).toMatchObject({ meanWords: 3, words: 5 });
   });
 
   it('rounds like Python round(): exact halves to the even neighbour', () => {

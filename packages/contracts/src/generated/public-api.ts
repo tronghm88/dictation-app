@@ -2960,68 +2960,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/library/{id}/meta": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /** Set category, confirmed level and tags (spec 004 FR-033, FR-042); audit library_meta_set */
-        put: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    id: components["parameters"]["Id"];
-                };
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["LibraryMetaRequest"];
-                };
-            };
-            responses: {
-                /** @description Updated */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["AdminLibraryItem"];
-                    };
-                };
-                401: components["responses"]["Problem"];
-                403: components["responses"]["Problem"];
-                /** @description Unknown lesson */
-                404: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description Code invalid_tags (more than 10 */
-                422: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-            };
-        };
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/admin/library/{id}/estimate-level": {
         parameters: {
             query?: never;
@@ -3193,7 +3131,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Save title, confirmed level, category and tags (spec 005 FR-013); replaces PUT /admin/library/{id}/meta (task T070); audit lesson_info_set */
+        /** Save title, confirmed level, category and tags (spec 005 FR-013); replaces the removed spec 004 meta route (task T070); audit lesson_info_set */
         put: {
             parameters: {
                 query?: never;

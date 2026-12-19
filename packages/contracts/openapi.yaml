@@ -818,23 +818,6 @@ paths:
         '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/AdminLibraryDetail' } } } }
         '401': { $ref: '#/components/responses/Problem' }
         '404': { $ref: '#/components/responses/Problem' }
-  /admin/library/{id}/meta:
-    put:
-      tags: [admin]
-      security: [ { adminSession: [] } ]
-      summary: Set category, confirmed level and tags (spec 004 FR-033, FR-042); audit library_meta_set
-      parameters: [ { $ref: '#/components/parameters/Id' } ]
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: '#/components/schemas/LibraryMetaRequest' }
-      responses:
-        '200': { description: Updated, content: { application/json: { schema: { $ref: '#/components/schemas/AdminLibraryItem' } } } }
-        '401': { $ref: '#/components/responses/Problem' }
-        '403': { $ref: '#/components/responses/Problem' }
-        '404': { description: Unknown lesson, or code category_not_found, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
-        '422': { description: Code invalid_tags (more than 10, or a tag of the wrong length), content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
   /admin/library/{id}/estimate-level:
     post:
       tags: [admin]
@@ -885,7 +868,7 @@ paths:
     put:
       tags: [admin]
       security: [ { adminSession: [] } ]
-      summary: Save title, confirmed level, category and tags (spec 005 FR-013); replaces PUT /admin/library/{id}/meta (task T070); audit lesson_info_set
+      summary: Save title, confirmed level, category and tags (spec 005 FR-013); replaces the removed spec 004 meta route (task T070); audit lesson_info_set
       parameters: [ { $ref: '#/components/parameters/VideoId' } ]
       requestBody:
         required: true

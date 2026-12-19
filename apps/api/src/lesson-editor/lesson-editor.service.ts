@@ -1,17 +1,21 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { Cefr, Prisma } from '@prisma/client';
+import { type Cefr, Prisma } from '@prisma/client';
 import type { DiffSummary } from '@dictation/timeline';
+import { categoryExists, categoryNotFound } from '../admin/admin-library.service';
+import { auditDetail, AuditService, type LessonInfoChanges } from '../audit/audit.service';
 import type { AppConfig } from '../common/config/config';
 import { APP_CONFIG } from '../common/config/config.module';
 import { libraryAccountId } from '../common/db/lesson-access';
 import { PrismaService } from '../common/db/prisma.service';
 import { ProblemException } from '../common/http/problem';
 import { validateBody } from '../common/http/validate';
+import { normaliseTags } from '../library/tags';
 import { editableLessonWhere, editorSentences, lessonNotFound, saverLabels, UUID } from './editor-data';
 import type {
   EditorActor,
   EditorLessonDto,
   EditorVideoDto,
+  InfoSaveIn,
   TimelineHistoryDto,
   TimelineSaveIn,
   TimelineSaveResultDto,
@@ -63,6 +67,27 @@ export const TIMELINE_SAVE_SCHEMA = {
   },
 } as const;
 
+/** Longest lesson title after trimming (FR-013). */
+const MAX_TITLE = 200;
+
+/**
+ * `InfoSaveRequest` as JSON Schema 2020-12. Title length and the tag rules are checked after
+ * trimming and normalising (`422 invalid_title`, `422 invalid_tags`); the schema only bounds the
+ * raw input.
+ */
+export const INFO_SAVE_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['baseUpdatedAt', 'title', 'cefrLevel', 'categoryId', 'tags'],
+  properties: {
+    baseUpdatedAt: { type: ['string', 'null'], format: 'date-time' },
+    title: { type: 'string', maxLength: 1000 },
+    cefrLevel: { enum: [...CEFR, null] },
+    categoryId: { type: ['string', 'null'], format: 'uuid' },
+    tags: { type: 'array', maxItems: 100, items: { type: 'string', maxLength: 200 } },
+  },
+} as const;
+
 const SUMMARY_KEYS = ['unchanged', 'changed', 'added', 'retired', 'splits', 'merges', 'deletes', 'wordEdits'] as const;
 
 /**
@@ -75,6 +100,7 @@ export class LessonEditorService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly writer: TimelineWriter,
+    private readonly audit: AuditService,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
 
@@ -97,6 +123,96 @@ export class LessonEditorService {
       },
       config: { longSentenceS, longSentenceWords, silenceS, gapS, nudgeS, minWordS },
     };
+  }
+
+  /**
+   * `PUT {base}/info` (FR-012, FR-013; the rules of spec 004 FR-033, FR-034 moved from the removed
+   * `PUT /admin/library/{id}/meta`). Title trimmed, 1–200 characters (`422 invalid_title`); tags
+   * normalised (`422 invalid_tags`); unknown category → `404 category_not_found`. Under a row lock:
+   * when the lesson's `info_updated_at` is set and is not `baseUpdatedAt`, someone saved since the
+   * editor loaded → `409 info_conflict { savedAt }`, nothing written. Writes only the changed
+   * fields and `info_updated_at`, with one `lesson_info_set` audit row of `[old, new]` pairs; no
+   * write and no audit row when nothing changed. Never touches the timeline (FR-010).
+   */
+  async saveInfo(actor: EditorActor, videoId: string, body: unknown): Promise<EditorVideoDto> {
+    const input = validateBody<InfoSaveIn>(INFO_SAVE_SCHEMA, body, 422);
+    const title = input.title.trim();
+    if (title.length === 0 || title.length > MAX_TITLE) {
+      throw new ProblemException(422, {
+        code: 'invalid_title',
+        detail: `The title must have 1 to ${MAX_TITLE} characters.`,
+      });
+    }
+    const tags = normaliseTags(input.tags);
+    if (!UUID.test(videoId)) throw lessonNotFound();
+    const libraryId = await libraryAccountId(this.prisma);
+    if (input.categoryId !== null && !(await categoryExists(this.prisma, input.categoryId))) throw categoryNotFound();
+
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        const locked = await tx.$queryRaw<Array<{ id: string }>>`
+          SELECT id::text FROM videos
+          WHERE id = ${videoId}::uuid AND user_id = ${libraryId}::uuid AND removed_at IS NULL AND status = 'ready'
+          FOR UPDATE`;
+        if (locked.length === 0) throw lessonNotFound();
+        const current = await tx.video.findUniqueOrThrow({ where: { id: videoId }, select: VIDEO_SELECT });
+        const savedAt = current.infoUpdatedAt;
+        const base = input.baseUpdatedAt === null ? null : new Date(input.baseUpdatedAt).getTime();
+        if (savedAt !== null && savedAt.getTime() !== base) {
+          throw new ProblemException(409, {
+            code: 'info_conflict',
+            detail: 'The lesson information was changed by someone else since you opened it.',
+            savedAt: savedAt.toISOString(),
+          });
+        }
+
+        const changes: LessonInfoChanges = {};
+        const data: Prisma.VideoUpdateInput = {};
+        if (current.title !== title) {
+          changes.title = [current.title, title];
+          data.title = title;
+        }
+        if (current.cefrLevel !== input.cefrLevel) {
+          changes.cefrLevel = [current.cefrLevel, input.cefrLevel];
+          data.cefrLevel = input.cefrLevel;
+        }
+        if (current.categoryId !== input.categoryId) {
+          changes.categoryId = [current.categoryId, input.categoryId];
+          data.category = input.categoryId === null ? { disconnect: true } : { connect: { id: input.categoryId } };
+        }
+        if (current.tags.join('\n') !== tags.join('\n')) {
+          changes.tags = [current.tags, tags];
+          data.tags = tags;
+        }
+        if (Object.keys(changes).length === 0) return toVideoDto(current);
+
+        const updated = await tx.video.update({
+          where: { id: videoId },
+          data: { ...data, infoUpdatedAt: new Date() },
+          select: VIDEO_SELECT,
+        });
+        await this.audit.record(
+          {
+            kind: 'lesson_info_set',
+            outcome: 'success',
+            ...(actor.kind === 'admin' ? { adminId: actor.adminId } : { actorUserId: actor.userId }),
+            ip: actor.ip,
+            detail: auditDetail.lessonInfoSet(videoId, changes),
+          },
+          tx,
+        );
+        return toVideoDto(updated);
+      });
+    } catch (err) {
+      // the category was deleted meanwhile
+      if (
+        err instanceof Prisma.PrismaClientKnownRequestError &&
+        (err.code === 'P2003' || err.code === 'P2025' || err.code === 'P2018')
+      ) {
+        throw categoryNotFound();
+      }
+      throw err;
+    }
   }
 
   /** `PUT {base}/timeline` (research R6). Body: `TimelineSaveRequest`; `422 validation_error` when it does not match. */
@@ -150,16 +266,7 @@ export class LessonEditorService {
     const video = await this.prisma.video.findFirst({
       where: editableLessonWhere(videoId, await libraryAccountId(this.prisma)),
       select: {
-        id: true,
-        source: true,
-        youtubeId: true,
-        durationS: true,
-        title: true,
-        cefrLevel: true,
-        categoryId: true,
-        tags: true,
-        levelEstimate: true,
-        infoUpdatedAt: true,
+        ...VIDEO_SELECT,
         timelineVersion: true,
         timelineSavedAt: true,
         timelineSavedByAdminId: true,
@@ -170,6 +277,20 @@ export class LessonEditorService {
     return video;
   }
 }
+
+/** The columns of `EditorVideo`. */
+const VIDEO_SELECT = {
+  id: true,
+  source: true,
+  youtubeId: true,
+  durationS: true,
+  title: true,
+  cefrLevel: true,
+  categoryId: true,
+  tags: true,
+  levelEstimate: true,
+  infoUpdatedAt: true,
+} as const satisfies Prisma.VideoSelect;
 
 function toVideoDto(v: {
   id: string;

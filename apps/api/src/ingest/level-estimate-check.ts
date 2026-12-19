@@ -129,10 +129,14 @@ export async function storeLevelEstimate(
   return true;
 }
 
-/** One stored sentence for the metrics: its word range in `words` and low-confidence words. */
+/**
+ * One stored sentence for the metrics: its word range in `words`, its own word count when the
+ * lesson editor wrote it (`segments.words`, spec 005 research R4) and low-confidence words.
+ */
 export interface MetricsSentence {
   wordFrom: number;
   wordTo: number;
+  wordCount?: number;
   lowConfidenceWordIdx: readonly number[];
 }
 
@@ -149,7 +153,8 @@ export interface MetricsWord {
  * - `words`: number of words of the lesson;
  * - `wpm`: `words` / (end of the last word − start of the first word) × 60; 0 when that time is
  *   0 (pauses between sentences count as speaking time);
- * - `meanWords`: Σ (`wordTo` − `wordFrom` + 1) / number of sentences; 0 without sentences;
+ * - `meanWords`: Σ words per sentence / number of sentences (`wordCount` of an editor-written
+ *   sentence, else `wordTo` − `wordFrom` + 1); 0 without sentences;
  * - `unclearShare`: share of sentences with a non-empty `lowConfidenceWordIdx`; 0 without sentences.
  * Rounding as Python's `round`: `wpm` and `meanWords` to 1 decimal, `unclearShare` to 3.
  */
@@ -160,7 +165,7 @@ export function computeLevelMetrics(sentences: readonly MetricsSentence[], words
     wpm = span > 0 ? roundHalfEven((words.length / span) * 60, 1) : 0;
   }
   const n = sentences.length;
-  const sentenceWords = sentences.reduce((sum, s) => sum + Math.max(0, s.wordTo - s.wordFrom + 1), 0);
+  const sentenceWords = sentences.reduce((sum, s) => sum + (s.wordCount ?? Math.max(0, s.wordTo - s.wordFrom + 1)), 0);
   return {
     wpm,
     meanWords: n > 0 ? roundHalfEven(sentenceWords / n, 1) : 0,
