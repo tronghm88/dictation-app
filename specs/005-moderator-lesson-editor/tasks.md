@@ -113,7 +113,7 @@ word, save, check as a learner.
 - [ ] T038 [P] [US2] Integration tests for `PUT /moderation/lessons/{id}/timeline`: split/merge/move/trim/delete/word edit results; unchanged rows keep id and attempts; changed rows retired, new rows inserted with `enrich_pending`; idx 0..n-1; `422 invalid_timeline` problems; `409 timeline_conflict` with `savedBy`; body > 2 MB → 413; version row and audit row; server forces `score = null` on changed words; lesson removed from the library during a save → `404 not_found` and nothing written, in `apps/api/test/integration/lesson-editor-timeline.spec.ts`
 - [ ] T039 [P] [US2] Atomicity test: a failure injected after retiring rows leaves the old timeline and version unchanged (SC-003) in `apps/api/test/integration/lesson-editor-timeline.spec.ts`
 - [ ] T040 [P] [US2] Integration tests for `enrich_sentences`: one queued job per lesson after several saves; claim payload built at claim time (≤ 500, no account data); result written only to active same-text rows, vocab rechecked, `enrich_pending` cleared; retired/unknown ids ignored; counts toward the worker cap, in `apps/api/test/integration/enrich-sentences.spec.ts`
-- [ ] T041 [P] [US2] Worker tests: `enrich_sentences` job builds translations and vocab for the given texts and posts the result; invalid payload fails non-retryable, in `apps/worker/tests/test_run_enrich_job.py`
+- [X] T041 [P] [US2] Worker tests: `enrich_sentences` job builds translations and vocab for the given texts and posts the result; invalid payload fails non-retryable, in `apps/worker/tests/test_run_enrich_job.py`
 
 ### API
 
@@ -127,8 +127,8 @@ word, save, check as a learner.
 
 ### Worker
 
-- [ ] T049 [P] [US2] Add `EnrichSentencesJob`/`EnrichSentencesResult` models in `apps/worker/src/worker/models/ingest.py` and `post_enrich_result` in `apps/worker/src/worker/api_client.py`
-- [ ] T050 [US2] Add `enrich_sentences` to `JOB_TYPES` and `_build_enrich_result` (existing `translate_sentences` and vocabulary step of `lesson.py` on the given texts) in `apps/worker/src/worker/runner.py`
+- [X] T049 [P] [US2] Add `EnrichSentencesJob`/`EnrichSentencesResult` models in `apps/worker/src/worker/models/ingest.py` and `post_enrich_result` in `apps/worker/src/worker/api_client.py`
+- [X] T050 [US2] Add `enrich_sentences` to `JOB_TYPES` and `_build_enrich_result` (existing `translate_sentences` and vocabulary step of `lesson.py` on the given texts) in `apps/worker/src/worker/runner.py`
 
 ### Web (editor chunk)
 
