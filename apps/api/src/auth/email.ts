@@ -15,16 +15,17 @@ export function maskEmail(email: string): string {
 }
 
 /**
- * Masked email for moderators (spec 005 FR-034, research R9): the first 2 characters of the
- * local part + `***` + `@domain` (`an***@gmail.com`); a 1-character local part shows that
- * character then `***`. `***` when the input is not an email. Never returns the full address.
- * The audit mask `maskEmail` is a separate, stricter rule.
+ * Masked email for moderators (spec 005 FR-034, research R9): the first character of the local
+ * part + `***` + `@domain` (`a***@gmail.com`), for every local-part length, so a short local part
+ * is never shown whole (security review L1). `***` when the input is not an email. Never returns
+ * the full address. Kept apart from the audit mask `maskEmail` (same output today) so each rule
+ * can follow its own spec.
  */
 export function maskEmailForModerator(email: string): string {
   const e = normalizeEmail(email);
   const at = e.lastIndexOf('@');
   if (at < 1) return '***';
-  return `${e.slice(0, Math.min(2, at))}***${e.slice(at)}`;
+  return `${e[0]}***${e.slice(at)}`;
 }
 
 /** Who reported a sentence, as moderators see it (FR-034): the name, else the masked email. */

@@ -509,6 +509,9 @@ model SegmentReport {
   snapshotText           String              @map("snapshot_text")
   snapshotStart          Float               @map("snapshot_start") @db.Real
   snapshotEnd            Float               @map("snapshot_end") @db.Real
+  /// The lesson was a library lesson at report time (security review M1); only these rows are
+  /// listed for moderators and the admin. No default: every insert sets it.
+  onLibrary              Boolean             @map("on_library")
   statusChangedAt        DateTime?           @map("status_changed_at") @db.Timestamptz(6)
   /// No foreign key
   statusChangedByAdminId String?             @map("status_changed_by_admin_id") @db.Uuid

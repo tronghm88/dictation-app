@@ -124,7 +124,9 @@ function reportNotFound(): ProblemException {
  *
  * Principle III: this is the ONE named exception to `user_id` scoping — reports of all learners
  * are read here, and only on library lessons (`videos.user_id` = the library account, not
- * removed, ready). Learners' own lessons are never listed (FR-037).
+ * removed, ready) AND only reports made while the lesson was a library lesson
+ * (`segment_reports.on_library`). Learners' own lessons are never listed, also not after the
+ * admin moves one to the library (FR-037, security review M1).
  *
  * Actor-agnostic (research R2): the moderator routes and the admin routes (US5) call the same
  * methods. A moderator answer carries `reporterLabel` only (name, else masked email); the admin
@@ -150,7 +152,7 @@ export class SegmentReportsService {
     const from = Prisma.sql`
       FROM segment_reports r JOIN videos v ON v.id = r.video_id
       WHERE v.user_id = ${libraryId}::uuid AND v.removed_at IS NULL AND v.status = 'ready'
-        AND r.status = ${status}::segment_report_status ${videoFilter}`;
+        AND r.on_library AND r.status = ${status}::segment_report_status ${videoFilter}`;
     const [groups, totals] = await Promise.all([
       this.prisma.$queryRaw<Array<{ segmentId: string }>>`
         SELECT r.segment_id::text AS "segmentId" ${from}
@@ -166,7 +168,12 @@ export class SegmentReportsService {
 
     const [reports, segments] = await Promise.all([
       this.prisma.segmentReport.findMany({
-        where: { segmentId: { in: segmentIds }, status, ...(q.videoId ? { videoId: q.videoId } : {}) },
+        where: {
+          segmentId: { in: segmentIds },
+          status,
+          onLibrary: true,
+          ...(q.videoId ? { videoId: q.videoId } : {}),
+        },
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         select: REPORT_SELECT,
       }),
@@ -233,7 +240,8 @@ export class SegmentReportsService {
   /**
    * `PUT {reports}/{reportId}/status` (FR-036): any status to any status (reopen allowed), with an
    * optional note ≤ 500; saves who and when and writes a `report_status_set` audit row.
-   * `404 not_found` for an unknown report or one on a lesson that is not a library lesson.
+   * `404 not_found` for an unknown report, one on a lesson that is not a library lesson, or one
+   * made before the lesson became a library lesson (`on_library = false`).
    */
   setStatus(
     actor: EditorActor & { kind: 'moderator' },
@@ -257,7 +265,11 @@ export class SegmentReportsService {
     const libraryId = await libraryAccountId(this.prisma);
     return this.prisma.$transaction(async (tx) => {
       const current = await tx.segmentReport.findFirst({
-        where: { id: reportId, video: { userId: libraryId, removedAt: null, status: 'ready' } },
+        where: {
+          id: reportId,
+          onLibrary: true,
+          video: { userId: libraryId, removedAt: null, status: 'ready' },
+        },
         select: { id: true, status: true, videoId: true },
       });
       if (!current) throw reportNotFound();
@@ -286,13 +298,17 @@ export class SegmentReportsService {
     });
   }
 
-  /** Open reports per library lesson (ready, not removed); lessons without open reports are absent. */
+  /**
+   * Open library reports (`on_library`) per library lesson (ready, not removed); lessons without
+   * open reports are absent.
+   */
   private async openByVideo(videoIds?: readonly string[]): Promise<Map<string, number>> {
     const libraryId = await libraryAccountId(this.prisma);
     const rows = await this.prisma.segmentReport.groupBy({
       by: ['videoId'],
       where: {
         status: 'open',
+        onLibrary: true,
         ...(videoIds ? { videoId: { in: [...videoIds] } } : {}),
         video: { userId: libraryId, removedAt: null, status: 'ready' },
       },

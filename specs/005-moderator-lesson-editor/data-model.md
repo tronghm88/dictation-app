@@ -65,7 +65,7 @@ No column change. Rows of retired sentences are kept (notebook links stay valid)
 `enrich_sentences` result inserts items for the new rows (same `word_range` rules, re-checked by
 `recheckVocabItems`).
 
-## 5. `segment_reports` (+9 columns)
+## 5. `segment_reports` (+10 columns)
 
 | Column | Type | Rule |
 |---|---|---|
@@ -77,6 +77,7 @@ No column change. Rows of retired sentences are kept (notebook links stay valid)
 | `status_changed_by_admin_id` | `uuid NULL` | No FK. |
 | `status_changed_by_user_id` | `uuid NULL` | Moderator; no FK. |
 | `status_note` | `text NULL` | ≤ 500 characters. |
+| `on_library` | `boolean NOT NULL` (no default) | Security review M1: `true` when the lesson was owned by the library account at report time (set by `reportSegment` under a `FOR SHARE` lock on the video row). Lists, counts, the editor's `openReports` and status changes (moderator and admin) use only `on_library = true` rows, so reports a learner made on their own lesson stay hidden after the lesson is moved to the library (FR-007, FR-037). Added by migration `20261219150000_report_on_library`; backfilled `true` when the lesson is owned by the library account now AND the reporter is not `videos.moved_from_user_id`, else `false`. |
 
 Index `segment_reports (video_id, status, created_at DESC)`.
 
@@ -127,4 +128,10 @@ at claim time the job is completed with no work.
 
 - Backfill `segment_reports.video_id/snapshot_*` from `segments` in the same migration.
 - Replace the unique constraint by the partial unique index (no data change: no retired rows yet).
+- `20261219150000_report_on_library` (security review M1) adds `segment_reports.on_library`.
+  Backfill rule: `true` only when the lesson is owned by the library account now and the reporter
+  is not the learner it was moved from. A learner's own lesson can be read (so reported) only by
+  its owner, so this matches lessons moved before and after release 005. Known limits (both hide,
+  never show): a report the original learner made after the move, and reports made while a lesson
+  was in the library that was later returned, get `false`.
 - No data is deleted. Production run needs human approval (constitution workflow).

@@ -2088,7 +2088,7 @@ components:
         note: { type: [string, 'null'] }
         createdAt: { type: string, format: date-time }
         status: { $ref: '#/components/schemas/SegmentReportStatus' }
-        reporterLabel: { type: string, description: "The reporter's name, or the masked email (an***@gmail.com) when they have no name (spec 005 FR-034)" }
+        reporterLabel: { type: string, description: "The reporter's name, or the masked email (a***@gmail.com) when they have no name (spec 005 FR-034)" }
         statusNote: { type: [string, 'null'] }
         statusChangedAt: { type: [string, 'null'], format: date-time }
     SegmentReport:

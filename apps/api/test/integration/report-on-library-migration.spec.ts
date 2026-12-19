@@ -83,7 +83,7 @@ describe('migration report_on_library', () => {
     const after = await prisma.$queryRaw<Array<{ id: string; on_library: boolean }>>`
       SELECT id::text, on_library FROM segment_reports`;
     const byId = new Map(after.map((r) => [r.id, r.on_library]));
-    expect(rows.map(([id, , , , expected]) => [id, byId.get(id)])).toEqual(
+    expect(rows.map(([id]) => [id, byId.get(id)])).toEqual(
       rows.map(([id, , , , expected]) => [id, expected]),
     );
     const [col] = await prisma.$queryRaw<Array<{ is_nullable: string; column_default: string | null; data_type: string }>>`

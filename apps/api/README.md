@@ -149,7 +149,7 @@ progress, notebooks and statistics stay private (`404 not_found`).
 |---|---|---|
 | `GET /api/me/role` | learner | `{ isModerator }`; `false` while `LIBRARY_ENABLED=false` |
 | `GET/PUT /api/moderation/lessons/{videoId}[/info\|/timeline\|/history]` | moderator | lesson editor; `403 not_moderator` without the role, `404` while `LIBRARY_ENABLED=false` |
-| `GET /api/moderation/reports[/count]`, `PUT /api/moderation/reports/{reportId}/status` | moderator | wrong-answer reports on library lessons; the reporter is shown by name, or masked email (`an***@gmail.com`) when the learner has no name |
+| `GET /api/moderation/reports[/count]`, `PUT /api/moderation/reports/{reportId}/status` | moderator | wrong-answer reports on library lessons; the reporter is shown by name, or masked email (`a***@gmail.com`) when the learner has no name |
 | `/api/admin/library/{videoId}/editor/*`, `/api/admin/reports/*` | admin | same bodies; the admin also sees the reporter's name and full email, and can restore an old timeline version. Works while the library is off |
 
 A timeline save is checked against the version the editor loaded (`409 timeline_conflict`) and

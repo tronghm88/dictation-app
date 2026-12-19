@@ -15,14 +15,14 @@ no live system was called, no `.env*` or secret file was read.
 | 1d | Disabled / pending / deleted accounts refused | PASS | `isModerator = learner && status === 'active' && is_moderator` (`lesson-access.ts:68`); a missing row gives `false` → `403 not_moderator`. Role can only be turned on for an active learner (`admin-users.service.ts:292-295`). See L4 for re-enable. |
 | 1e | Library-off behaviour | PASS | Guard answers `404` before any DB read when `LIBRARY_ENABLED=false` (`moderator.guard.ts:28-30`); `/me/role` answers `false`; `openReportsForModerator` returns `null`; admin routes keep working (by design, R2). |
 | 1f | Moderator routes refuse the admin cookie; admin routes refuse a learner token | PASS | `JwtAuthGuard` reads only `Authorization: Bearer`; `AdminSessionGuard` reads only the `admin_session` cookie (path `/api/admin`, `SameSite=Strict`, `HttpOnly`). |
-| 2a | No full email / user id in moderator report DTOs | PASS (see L1) | `toReportDto` returns `reporterLabel` only for moderators (`reports.service.ts:306-318`); `REPORT_SELECT` never selects `user_id`. Admin adds `reporterName`/`reporterEmail` only when `viewer === 'admin'`. |
+| 2a | No full email / user id in moderator report DTOs | PASS (L1 fixed) | `toReportDto` returns `reporterLabel` only for moderators (`reports.service.ts:306-318`); `REPORT_SELECT` never selects `user_id`. Admin adds `reporterName`/`reporterEmail` only when `viewer === 'admin'`. |
 | 2b | No email / user id in `savedBy` (load, history, 409) | PASS | `savedByLabel` returns name / "Moderator" / "Admin" for moderators (`email.ts:49-54`); the saver ids are never put in a DTO (`editor-data.ts:95-121`, `lesson-editor.service.ts:261-290`, `timeline-writer.ts:224-233`). |
 | 2c | No typed answers or practice data in moderator responses | PASS | Editor and report DTOs (`editor-types.ts`, `reports.service.ts:45-92`) contain lesson content, report note and status only. No attempt, progress or notebook table is read in `lesson-editor/*`. |
 | 2d | Admin-only fields only on admin routes | PASS | `restore` exists only on the admin controller; admin report fields gated on the `viewer` argument, which is a literal set by each controller. |
 | 2e | Web side: no extra data kept or shown | PASS | No `dangerouslySetInnerHTML`, `localStorage`, `console.*` in `features/lesson-editor/*`, `admin/adminEditorApi.ts`, `app/role.ts`; path parts are `encodeURIComponent`-ed; role refetched on focus. |
 | 3 | Word timings only on editor routes | PASS | Learner `toLessonSegment` (`lessons.service.ts:283-299`) has no `words`; timings only in `editorSentences` (editor load/save). History returns summaries, not snapshots. |
 | 4a | Editor queries limited to library lessons (IDOR on `videoId`) | PASS | `editableLessonWhere` = `id, user_id = library, removed_at IS NULL, status = 'ready'` for load/history/audio; the `FOR UPDATE` lock rows re-check the same (`lesson-editor.service.ts:165-169`, `timeline-writer.ts:139-142`). Non-UUID ids → 404 before SQL. |
-| 4b | Report queries limited to library lessons (IDOR on `reportId`) | PARTIAL | `setStatus` scopes by `video.user_id = library` (`reports.service.ts:259-262`); list/count join `videos` on the library account. **But** see M1: reports written while a moved lesson was still the learner's own lesson are listed. |
+| 4b | Report queries limited to library lessons (IDOR on `reportId`) | PARTIAL → fixed (M1) | `setStatus` scopes by `video.user_id = library` (`reports.service.ts:259-262`); list/count join `videos` on the library account. **But** see M1: reports written while a moved lesson was still the learner's own lesson are listed. |
 | 4c | Client-sent sentence ids cannot reach other lessons | PASS | `diffTimelines` maps client ids only to `before` rows of this lesson; retire/park/insert use ids from `before` or fresh `uuidv7()`, and `parkKeptRows` also filters `video_id` (`timeline-writer.ts:275-287`). |
 | 5a | Timeline body: size, counts, word rules | PASS (see L2, L3) | 2 MB parser; `maxItems` 2000 sentences / 200 words per sentence; 20,000 words total; `additionalProperties: false`; word ≤ 50 code points, no whitespace, not punctuation-only for new words; times checked against media length; client `score` is ignored (`withStoredScores`). |
 | 5b | Info body (title, tags, category) | PASS | Schema bounds raw input; trimmed title 1–200; `normaliseTags`; unknown category → 404; `additionalProperties: false` (no mass assignment: only the 4 fields are written). |
@@ -39,6 +39,8 @@ no live system was called, no `.env*` or secret file was read.
 No Critical or High findings.
 
 ### M1 — Medium: reports made on a learner's own lesson become visible to moderators after the lesson is moved to the library
+
+**Status: fixed** (owner decision 2026-12-19; see Follow-up).
 
 - **Where**: `apps/api/src/lesson-editor/reports.service.ts:150-153` (list), `:290-302` (count),
   `apps/api/src/lesson-editor/editor-data.ts:70` (open counts in the editor); the cause is
@@ -60,6 +62,8 @@ No Critical or High findings.
   lesson → admin moves it → moderator list does not show the report.
 
 ### L1 — Low: the moderator email mask reveals the full address for 1–2 character local parts
+
+**Status: fixed** (owner decision 2026-12-19; see Follow-up).
 
 - **Where**: `apps/api/src/auth/email.ts:23-28`.
 - **Impact**: `ab@example.com` becomes `ab***@example.com` and `a@example.com` becomes
@@ -143,5 +147,16 @@ line by line; infrastructure (nginx, Cloudflare, CORS at the proxy) is out of sc
 - L2 fixed: the 2 MB editor path regex is case-insensitive (`apps/api/src/app.setup.ts`); test added
   in `lesson-editor-timeline.spec.ts`.
 - L5 fixed: audit comment updated (`apps/api/src/audit/audit.service.ts`).
-- M1, L1: open, waiting for the owner's decision.
+- M1 fixed (owner decision: record at report time). New column `segment_reports.on_library
+  boolean NOT NULL` (migration `20261219150000_report_on_library`); `reportSegment` sets it from
+  the lesson owner under a `FOR SHARE` lock on the video row; the list, count, editor
+  `openReports`, `GET /videos` `openReports` and `setStatus` (404 otherwise) use only
+  `on_library = true`, for moderators and the admin alike. Backfill: `true` when the lesson is
+  owned by the library account now AND the reporter is not `videos.moved_from_user_id`; known
+  limits (hide, never show): a report the original learner made after the move, and reports on a
+  lesson later returned to its learner, become `false`. Tests: isolation test in
+  `moderation-reports.spec.ts`, backfill test in `report-on-library-migration.spec.ts`.
+- L1 fixed (owner decision: first character only). `maskEmailForModerator` gives `a***@domain`
+  for every local-part length (`apps/api/src/auth/email.ts`); FR-034, research R9, contract and
+  README examples and the unit/web tests updated.
 - L3, L4: accepted for now (low risk); revisit with M1.

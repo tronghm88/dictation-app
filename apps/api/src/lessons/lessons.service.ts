@@ -7,7 +7,7 @@ import type { AppConfig } from '../common/config/config';
 import { APP_CONFIG } from '../common/config/config.module';
 import { effectiveLearnerConfig, type LearnerConfig } from '../common/config/learner-config';
 import { activeSegmentSql, activeSegmentWhere } from '../common/db/active-segments';
-import { loadViewer, readableVideoWhere } from '../common/db/lesson-access';
+import { libraryAccountId, loadViewer, readableVideoWhere } from '../common/db/lesson-access';
 import { PrismaService } from '../common/db/prisma.service';
 import { requireUserId, userScoped } from '../common/db/user-scoped';
 import { ProblemException } from '../common/http/problem';
@@ -206,18 +206,26 @@ export class LessonsService {
 
   async reportSegment(userId: string, segmentId: string, kind: SegmentReportKind, note: string | null): Promise<void> {
     const segment = await this.readableSegment(userId, segmentId);
-    // spec 005 data-model §5: the lesson and the sentence as it was at report time
-    await userScoped(this.prisma.segmentReport, userId).create({
-      data: {
-        id: uuidv7(),
-        segmentId: segment.id,
-        kind,
-        note,
-        videoId: segment.videoId,
-        snapshotText: segment.editedText ?? segment.text,
-        snapshotStart: segment.start,
-        snapshotEnd: segment.end,
-      },
+    const libraryId = await libraryAccountId(this.prisma);
+    // spec 005 data-model §5: the lesson, whether it is a library lesson, and the sentence as it
+    // was at report time. The share lock keeps a parallel move to the library (which updates the
+    // row FOR UPDATE) from changing the owner between the read and the insert (security M1).
+    await this.prisma.$transaction(async (tx) => {
+      const [owner] = await tx.$queryRaw<Array<{ userId: string }>>`
+        SELECT user_id::text AS "userId" FROM videos WHERE id = ${segment.videoId}::uuid FOR SHARE`;
+      await userScoped(tx.segmentReport, userId).create({
+        data: {
+          id: uuidv7(),
+          segmentId: segment.id,
+          kind,
+          note,
+          videoId: segment.videoId,
+          onLibrary: owner?.userId === libraryId,
+          snapshotText: segment.editedText ?? segment.text,
+          snapshotStart: segment.start,
+          snapshotEnd: segment.end,
+        },
+      });
     });
   }
 
