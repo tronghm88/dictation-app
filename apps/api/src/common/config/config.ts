@@ -140,6 +140,12 @@ export interface AppConfig {
    * references are deleted, at most `maxDeletes` per run; `dryRun` only counts them.
    */
   audioSweep: { intervalMin: number; graceH: number; maxDeletes: number; dryRun: boolean };
+  /**
+   * Lesson editor (spec 005 data-model §9, research R12): flag thresholds and step sizes sent to
+   * the editor, and the score under which a saved word is low-confidence (keep equal to the
+   * worker's `lowConfidenceScore`).
+   */
+  editor: EditorConfig;
   ai: {
     enabled: boolean;
     provider?: AiProvider;
@@ -149,6 +155,23 @@ export interface AppConfig {
     maxOutputTokens: number;
   };
   defaults: ServerDefaults;
+}
+
+export interface EditorConfig {
+  /** A sentence longer than this many seconds is flagged `too_long`. */
+  longSentenceS: number;
+  /** A sentence with more words than this is flagged `too_long`. */
+  longSentenceWords: number;
+  /** Silence inside or at the edges of a sentence longer than this is flagged `silence`. */
+  silenceS: number;
+  /** A gap between two sentences longer than this is flagged `gap`. */
+  gapS: number;
+  /** Step of the ± buttons and the `[` `]` `{` `}` keys. */
+  nudgeS: number;
+  /** Shortest time given to an added word. */
+  minWordS: number;
+  /** 0–1; a saved word with a lower score is low-confidence (`null` never is). */
+  lowConfidenceScore: number;
 }
 
 export class ConfigError extends Error {
@@ -185,6 +208,18 @@ export function loadConfig(env: Env = process.env): AppConfig {
     const n = Number(v);
     if (!Number.isInteger(n) || n < min || n > max) {
       invalid.push(max === Number.MAX_SAFE_INTEGER ? `${name} (integer >= ${min})` : `${name} (integer ${min}-${max})`);
+      return def;
+    }
+    return n;
+  };
+  /** A finite decimal number; `minExclusive` true = must be greater than `min`. */
+  const num = (name: string, def: number, min: number, minExclusive: boolean, max = Number.POSITIVE_INFINITY): number => {
+    const v = str(name);
+    if (v === undefined) return def;
+    const n = Number(v);
+    if (!Number.isFinite(n) || (minExclusive ? n <= min : n < min) || n > max) {
+      const low = minExclusive ? `> ${min}` : `>= ${min}`;
+      invalid.push(Number.isFinite(max) ? `${name} (number ${low} and <= ${max})` : `${name} (number ${low})`);
       return def;
     }
     return n;
@@ -264,6 +299,15 @@ export function loadConfig(env: Env = process.env): AppConfig {
       graceH: int('AUDIO_SWEEP_GRACE_H', 24, 1),
       maxDeletes: int('AUDIO_SWEEP_MAX_DELETES', 100, 1, 1000),
       dryRun: bool('AUDIO_SWEEP_DRY_RUN', false),
+    },
+    editor: {
+      longSentenceS: num('EDITOR_LONG_SENTENCE_S', 15, 0, true),
+      longSentenceWords: int('EDITOR_LONG_SENTENCE_WORDS', 25),
+      silenceS: num('EDITOR_SILENCE_S', 2, 0, true),
+      gapS: num('EDITOR_GAP_S', 3, 0, true),
+      nudgeS: num('EDITOR_NUDGE_S', 0.1, 0, true),
+      minWordS: num('EDITOR_MIN_WORD_S', 0.05, 0, true),
+      lowConfidenceScore: num('EDITOR_LOW_CONFIDENCE_SCORE', 0.3, 0, false, 1),
     },
     ai: {
       enabled: aiEnabled,
