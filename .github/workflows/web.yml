@@ -1,9 +1,9 @@
 name: web
 on:
   push:
-    paths: ['apps/web/**', 'packages/grading/**', 'packages/contracts/**', 'package-lock.json', '.github/workflows/web.yml']
+    paths: ['apps/web/**', 'packages/grading/**', 'packages/timeline/**', 'packages/contracts/**', 'package-lock.json', '.github/workflows/web.yml']
   pull_request:
-    paths: ['apps/web/**', 'packages/grading/**', 'packages/contracts/**', 'package-lock.json', '.github/workflows/web.yml']
+    paths: ['apps/web/**', 'packages/grading/**', 'packages/timeline/**', 'packages/contracts/**', 'package-lock.json', '.github/workflows/web.yml']
 jobs:
   test:
     runs-on: ubuntu-latest

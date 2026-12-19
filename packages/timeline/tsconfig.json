@@ -1,0 +1,11 @@
+{
+  "extends": "@dictation/tsconfig/tsconfig.base.json",
+  "compilerOptions": {
+    "module": "commonjs",
+    "moduleResolution": "node",
+    "rootDir": ".",
+    "outDir": "dist",
+    "types": []
+  },
+  "include": ["src", "test"]
+}

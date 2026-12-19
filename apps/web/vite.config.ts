@@ -11,6 +11,7 @@ export default defineConfig({
     // Shared packages are compiled from source by Vite (no separate build step for web).
     alias: {
       '@dictation/grading': pkg('grading/src/index.ts'),
+      '@dictation/timeline': pkg('timeline/src/index.ts'),
       '@dictation/contracts': pkg('contracts/src/index.ts'),
     },
   },
