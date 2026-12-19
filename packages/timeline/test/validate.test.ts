@@ -15,7 +15,9 @@ describe('validateTimeline (FR-023)', () => {
   });
 
   it('refuses an empty timeline', () => {
-    expect(validateTimeline([], 10)).toEqual([{ index: null, code: 'no_sentences', detail: expect.any(String) }]);
+    expect(validateTimeline([], 10)).toEqual([
+      { index: null, code: 'no_sentences', detail: expect.any(String) },
+    ]);
   });
 
   it('refuses a sentence that ends before or at its start', () => {
@@ -58,7 +60,9 @@ describe('validateTimeline (FR-023)', () => {
   it('refuses words out of time order', () => {
     const s = ok();
     s[0] = { ...s[0]!, words: [wd('there', 1.6, 2.0), wd('Hello', 1.1, 1.5)] };
-    expect(validateTimeline(s, 10)).toEqual([{ index: 0, code: 'words_out_of_order', wordIndex: 1, detail: expect.any(String) }]);
+    expect(validateTimeline(s, 10)).toEqual([
+      { index: 0, code: 'words_out_of_order', wordIndex: 1, detail: expect.any(String) },
+    ]);
     s[0] = { ...s[0]!, words: [wd('Hello', 1.5, 1.1)] }; // a word that ends before its start
     expect(codes(s)).toEqual([['words_out_of_order', 0]]);
   });

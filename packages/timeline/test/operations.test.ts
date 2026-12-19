@@ -19,8 +19,16 @@ import { clone, sn, wd } from './helpers';
 const cfg = { minWordS: 0.05 };
 
 // "Hello there friend" [1.0–3.0] and "How are you" [3.5–5.5]
-const a = sn([wd('Hello', 1.1, 1.5), wd('there', 1.6, 2.0), wd('friend', 2.2, 2.8)], { id: 'a', start: 1.0, end: 3.0 });
-const b = sn([wd('How', 3.6, 3.9), wd('are', 4.0, 4.3), wd('you', 4.5, 5.2)], { id: 'b', start: 3.5, end: 5.5 });
+const a = sn([wd('Hello', 1.1, 1.5), wd('there', 1.6, 2.0), wd('friend', 2.2, 2.8)], {
+  id: 'a',
+  start: 1.0,
+  end: 3.0,
+});
+const b = sn([wd('How', 3.6, 3.9), wd('are', 4.0, 4.3), wd('you', 4.5, 5.2)], {
+  id: 'b',
+  start: 3.5,
+  end: 5.5,
+});
 const list = [a, b];
 
 const codeOf = (fn: () => unknown): string | undefined => {
@@ -83,7 +91,11 @@ describe('merge (FR-019)', () => {
 
 describe('moveFirstWordToPrevious / moveLastWordToNext (FR-020)', () => {
   it('moves the first word to the end of the previous sentence; both times follow the word', () => {
-    const late = sn([wd('friend', 2.2, 3.3), wd('How', 3.6, 3.9), wd('are', 4.0, 4.3)], { id: 'b', start: 3.1, end: 4.5 });
+    const late = sn([wd('friend', 2.2, 3.3), wd('How', 3.6, 3.9), wd('are', 4.0, 4.3)], {
+      id: 'b',
+      start: 3.1,
+      end: 4.5,
+    });
     const out = moveFirstWordToPrevious([a, late], 1);
     expect(out[0]!.words.map((w) => w.w)).toEqual(['Hello', 'there', 'friend', 'friend']);
     expect(out[0]!.end).toBe(3.3); // extended to cover the moved word
@@ -168,7 +180,16 @@ describe('deleteSentence (FR-021)', () => {
 
 describe('editWords (FR-024, clarification Q1)', () => {
   it('a changed word keeps its times and gets score null', () => {
-    const out = editWords(list, 0, [{ w: 'Hello', source: 0 }, { w: 'their', source: 1 }, { w: 'friend', source: 2 }], cfg);
+    const out = editWords(
+      list,
+      0,
+      [
+        { w: 'Hello', source: 0 },
+        { w: 'their', source: 1 },
+        { w: 'friend', source: 2 },
+      ],
+      cfg,
+    );
     expect(out[0]!.words[1]).toEqual({ w: 'their', start: 1.6, end: 2.0, score: null });
     expect(out[0]!.words[0]).toEqual(a.words[0]); // unchanged word keeps its score
     expect(out[0]!.id).toBe('a');
@@ -182,25 +203,57 @@ describe('editWords (FR-024, clarification Q1)', () => {
   });
 
   it('an added word gets a time inside the gap between its neighbours', () => {
-    const out = editWords(list, 0, [{ w: 'Hello', source: 0 }, { w: 'my' }, { w: 'there', source: 1 }, { w: 'friend', source: 2 }], cfg);
+    const out = editWords(
+      list,
+      0,
+      [{ w: 'Hello', source: 0 }, { w: 'my' }, { w: 'there', source: 1 }, { w: 'friend', source: 2 }],
+      cfg,
+    );
     expect(out[0]!.words[1]).toEqual({ w: 'my', start: 1.5, end: 1.6, score: null });
   });
 
   it('several added words share the gap equally', () => {
-    const out = editWords(list, 0, [{ w: 'Hello', source: 0 }, { w: 'there', source: 1 }, { w: 'my' }, { w: 'dear' }, { w: 'friend', source: 2 }], cfg);
+    const out = editWords(
+      list,
+      0,
+      [
+        { w: 'Hello', source: 0 },
+        { w: 'there', source: 1 },
+        { w: 'my' },
+        { w: 'dear' },
+        { w: 'friend', source: 2 },
+      ],
+      cfg,
+    );
     expect(out[0]!.words[2]).toEqual({ w: 'my', start: 2.0, end: 2.1, score: null });
     expect(out[0]!.words[3]).toEqual({ w: 'dear', start: 2.1, end: 2.2, score: null });
   });
 
   it('an added first or last word uses the sentence edge as its neighbour', () => {
-    const out = editWords(list, 0, [{ w: 'Oh' }, { w: 'Hello', source: 0 }, { w: 'there', source: 1 }, { w: 'friend', source: 2 }, { w: 'now' }], cfg);
+    const out = editWords(
+      list,
+      0,
+      [
+        { w: 'Oh' },
+        { w: 'Hello', source: 0 },
+        { w: 'there', source: 1 },
+        { w: 'friend', source: 2 },
+        { w: 'now' },
+      ],
+      cfg,
+    );
     expect(out[0]!.words[0]).toEqual({ w: 'Oh', start: 1.0, end: 1.1, score: null });
     expect(out[0]!.words[4]).toEqual({ w: 'now', start: 2.8, end: 3.0, score: null });
   });
 
   it('without a gap, an added word takes a share of a neighbour, at least minWordS long and inside the sentence', () => {
     const tight = sn([wd('one', 1.0, 1.4), wd('two', 1.4, 1.8)], { start: 1.0, end: 1.8 });
-    const out = editWords([tight], 0, [{ w: 'one', source: 0 }, { w: 'and' }, { w: 'two', source: 1 }], cfg)[0]!;
+    const out = editWords(
+      [tight],
+      0,
+      [{ w: 'one', source: 0 }, { w: 'and' }, { w: 'two', source: 1 }],
+      cfg,
+    )[0]!;
     const added = out.words[1]!;
     expect(added.end - added.start).toBeGreaterThanOrEqual(0.05 - 1e-9);
     expect(added.start).toBeGreaterThanOrEqual(out.words[0]!.start);
@@ -213,8 +266,14 @@ describe('editWords (FR-024, clarification Q1)', () => {
 
   it('keeps words in time order (by start)', () => {
     const tight = sn([wd('one', 1.0, 1.4), wd('two', 1.4, 1.8)], { start: 1.0, end: 1.8 });
-    const out = editWords([tight], 0, [{ w: 'one', source: 0 }, { w: 'x' }, { w: 'y' }, { w: 'z' }, { w: 'two', source: 1 }], cfg)[0]!;
-    for (let i = 1; i < out.words.length; i++) expect(out.words[i]!.start).toBeGreaterThanOrEqual(out.words[i - 1]!.start);
+    const out = editWords(
+      [tight],
+      0,
+      [{ w: 'one', source: 0 }, { w: 'x' }, { w: 'y' }, { w: 'z' }, { w: 'two', source: 1 }],
+      cfg,
+    )[0]!;
+    for (let i = 1; i < out.words.length; i++)
+      expect(out.words[i]!.start).toBeGreaterThanOrEqual(out.words[i - 1]!.start);
     for (const w of out.words) expect(w.end).toBeGreaterThan(w.start);
   });
 
@@ -224,15 +283,42 @@ describe('editWords (FR-024, clarification Q1)', () => {
 
   it('refuses words that are empty, longer than 50 characters, with whitespace, or punctuation only', () => {
     for (const w of ['', 'x'.repeat(51), 'two words', 'tab\there', '...', '?!', '—']) {
-      expect(codeOf(() => editWords(list, 0, [{ w }], cfg)), w).toBe('invalid_word');
+      expect(
+        codeOf(() => editWords(list, 0, [{ w }], cfg)),
+        w,
+      ).toBe('invalid_word');
     }
     expect(codeOf(() => editWords(list, 0, [{ w: 'x'.repeat(50) }], cfg))).toBeUndefined();
     expect(codeOf(() => editWords(list, 0, [{ w: "don't," }], cfg))).toBeUndefined();
   });
 
   it('refuses sources out of order, repeated, or outside the sentence', () => {
-    expect(codeOf(() => editWords(list, 0, [{ w: 'there', source: 1 }, { w: 'Hello', source: 0 }], cfg))).toBe('bad_edit');
-    expect(codeOf(() => editWords(list, 0, [{ w: 'a', source: 0 }, { w: 'b', source: 0 }], cfg))).toBe('bad_edit');
+    expect(
+      codeOf(() =>
+        editWords(
+          list,
+          0,
+          [
+            { w: 'there', source: 1 },
+            { w: 'Hello', source: 0 },
+          ],
+          cfg,
+        ),
+      ),
+    ).toBe('bad_edit');
+    expect(
+      codeOf(() =>
+        editWords(
+          list,
+          0,
+          [
+            { w: 'a', source: 0 },
+            { w: 'b', source: 0 },
+          ],
+          cfg,
+        ),
+      ),
+    ).toBe('bad_edit');
     expect(codeOf(() => editWords(list, 0, [{ w: 'a', source: 3 }], cfg))).toBe('bad_edit');
   });
 
@@ -245,7 +331,12 @@ describe('editWords (FR-024, clarification Q1)', () => {
 
 describe('replaceWord / insertWord / removeWord (helpers over editWords)', () => {
   it('replaceWord changes one word: same times, score null', () => {
-    expect(replaceWord(list, 1, 2, 'u', cfg)[1]!.words[2]).toEqual({ w: 'u', start: 4.5, end: 5.2, score: null });
+    expect(replaceWord(list, 1, 2, 'u', cfg)[1]!.words[2]).toEqual({
+      w: 'u',
+      start: 4.5,
+      end: 5.2,
+      score: null,
+    });
   });
 
   it('replaceWord with the same text changes nothing', () => {

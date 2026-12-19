@@ -11,13 +11,19 @@ const old = [
 
 describe('mapPosition (FR-030)', () => {
   it('moves to the new sentence that contains the old sentence start', () => {
-    const now = [sn([wd('ab', 1.0, 3.0)], { start: 1.0, end: 3.5 }), sn([wd('c', 4.0, 4.5)], { start: 4.0, end: 5.0 })];
+    const now = [
+      sn([wd('ab', 1.0, 3.0)], { start: 1.0, end: 3.5 }),
+      sn([wd('c', 4.0, 4.5)], { start: 4.0, end: 5.0 }),
+    ];
     expect(mapPosition(old, now, 1)).toBe(0); // 2.5 inside the merged sentence
     expect(mapPosition(old, now, 2)).toBe(1);
   });
 
   it('a start on a touching edge belongs to the sentence that starts there', () => {
-    const now = [sn([wd('x', 1.0, 2.0)], { start: 1.0, end: 2.5 }), sn([wd('y', 2.5, 3.0)], { start: 2.5, end: 3.5 })];
+    const now = [
+      sn([wd('x', 1.0, 2.0)], { start: 1.0, end: 2.5 }),
+      sn([wd('y', 2.5, 3.0)], { start: 2.5, end: 3.5 }),
+    ];
     expect(mapPosition(old, now, 1)).toBe(1);
   });
 

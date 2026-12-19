@@ -33,9 +33,12 @@ describe('flags (FR-015, clarification U1)', () => {
   });
 
   it('too_long: by seconds or by words', () => {
-    expect(flags(sn([wd('a', 0, 1), wd('b', 15.0, 15.2)], { start: 0, end: 15.2 }), undefined, { ...cfg, silenceS: 99 })).toEqual([
-      'too_long',
-    ]);
+    expect(
+      flags(sn([wd('a', 0, 1), wd('b', 15.0, 15.2)], { start: 0, end: 15.2 }), undefined, {
+        ...cfg,
+        silenceS: 99,
+      }),
+    ).toEqual(['too_long']);
     const many = Array.from({ length: 26 }, (_, i) => wd(`w${i}`, i * 0.3, i * 0.3 + 0.25));
     expect(flags(sn(many), undefined, cfg)).toEqual(['too_long']);
     expect(flags(sn(many.slice(0, 25)), undefined, cfg)).toEqual([]);
