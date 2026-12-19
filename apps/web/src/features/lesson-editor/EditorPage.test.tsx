@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { installMatchMedia } from '../../test/matchMedia';
 import { codedProblem, json, mockBackend, renderApp } from '../../test/renderApp';
-import { editorSearch } from './EditorPage';
+import { editorSearch, resolveEditorTarget } from './EditorPage';
 
 vi.mock('../../player/youtube', () => ({
   createYouTubePlayer: vi.fn(() => new Promise(() => {})),
@@ -132,19 +132,36 @@ describe('EditorPage (spec 005 T054)', () => {
   });
 });
 
-describe('EditorPage ?at (spec 005 FR-035, T076)', () => {
-  it('builds the link with at only when no sentence number is given', () => {
-    expect(editorSearch('timeline', 3, 12.5)).toBe('?section=timeline&sentence=3');
-    expect(editorSearch('timeline', undefined, 12.5)).toBe('?section=timeline&at=12.5');
+describe('EditorPage link target (spec 005 FR-035, T076)', () => {
+  it('builds ?sentence, ?segment and ?at links', () => {
+    expect(editorSearch('timeline', 3)).toBe('?section=timeline&sentence=3');
+    expect(editorSearch('timeline', { segment: 'abc' })).toBe('?section=timeline&segment=abc');
+    expect(editorSearch('timeline', { at: 12.5 })).toBe('?section=timeline&at=12.5');
+    expect(editorSearch('info')).toBe('?section=info');
+  });
+
+  it('selects the sentence with the id from ?segment', async () => {
+    renderApp(
+      `/videos/${VID}/edit${editorSearch('timeline', { segment: '22222222-2222-4222-8222-000000000002' })}`,
+      backend(),
+    );
+    expect(await screen.findByRole('region', { name: 'Câu 2' })).toBeInTheDocument();
+  });
+
+  it('falls back to ?at when the ?segment sentence is gone', () => {
+    const sentences = LESSON.timeline.sentences;
+    expect(resolveEditorTarget(new URLSearchParams('segment=gone&at=4.2'), sentences)).toBe(1);
+    expect(resolveEditorTarget(new URLSearchParams('segment=gone'), sentences)).toBeNull();
+    expect(resolveEditorTarget(new URLSearchParams('sentence=9'), sentences)).toBe(1);
   });
 
   it('selects the sentence that covers the time', async () => {
-    renderApp(`/videos/${VID}/edit${editorSearch('timeline', undefined, 4.5)}`, backend());
+    renderApp(`/videos/${VID}/edit${editorSearch('timeline', { at: 4.5 })}`, backend());
     expect(await screen.findByRole('region', { name: 'Câu 2' })).toBeInTheDocument();
   });
 
   it('selects the next sentence when the time falls in a gap (a deleted stretch)', async () => {
-    renderApp(`/videos/${VID}/edit${editorSearch('timeline', undefined, 3.5)}`, backend());
+    renderApp(`/videos/${VID}/edit${editorSearch('timeline', { at: 3.5 })}`, backend());
     expect(await screen.findByRole('region', { name: 'Câu 2' })).toBeInTheDocument();
   });
 });

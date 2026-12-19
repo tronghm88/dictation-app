@@ -738,7 +738,7 @@ describe('LessonPage library lesson (spec 004 US1, T022)', () => {
 });
 
 describe('LessonPage "Sửa bài học" (spec 005 FR-009, T061)', () => {
-  const libraryLesson = (openReports?: number) =>
+  const libraryLesson = () =>
     lesson({
       video: {
         id: VIDEO,
@@ -747,16 +747,19 @@ describe('LessonPage "Sửa bài học" (spec 005 FR-009, T061)', () => {
         status: 'ready',
         origin: 'library',
         canCorrect: false,
-        ...(openReports === undefined ? {} : { openReports }),
       },
     });
+  /** The lesson response has no count: the page reads `byVideo` of the reports count. */
+  const counts = (open: number) =>
+    json(200, { open: open + 5, byVideo: open > 0 ? { [VIDEO]: open, other: 5 } : { other: 5 } });
   const editLink = () => screen.queryByRole('link', { name: /^Sửa bài học/ });
 
   it('shows moderators the editor link with the open report count in the header', async () => {
     await openLesson(
       backend({
-        [`GET /videos/${VIDEO}/lesson`]: [json(200, libraryLesson(2))],
+        [`GET /videos/${VIDEO}/lesson`]: [json(200, libraryLesson())],
         'GET /me/role': [json(200, { isModerator: true })],
+        'GET /moderation/reports/count': [counts(2)],
       }),
     );
     const link = await screen.findByRole('link', { name: 'Sửa bài học (2 báo cáo)' });
@@ -767,8 +770,9 @@ describe('LessonPage "Sửa bài học" (spec 005 FR-009, T061)', () => {
   it('shows no badge without open reports', async () => {
     await openLesson(
       backend({
-        [`GET /videos/${VIDEO}/lesson`]: [json(200, libraryLesson(0))],
+        [`GET /videos/${VIDEO}/lesson`]: [json(200, libraryLesson())],
         'GET /me/role': [json(200, { isModerator: true })],
+        'GET /moderation/reports/count': [counts(0)],
       }),
     );
     expect(await screen.findByRole('link', { name: 'Sửa bài học' })).toBeInTheDocument();

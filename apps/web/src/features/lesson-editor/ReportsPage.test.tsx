@@ -86,8 +86,8 @@ beforeEach(() => installMatchMedia({ width: 1440, finePointer: true }));
 afterEach(() => installMatchMedia.restore());
 
 describe('reportEditorSearch (FR-035)', () => {
-  it('opens the sentence number of an active sentence, and the time of a retired one', () => {
-    expect(reportEditorSearch(ACTIVE_GROUP)).toBe('?section=timeline&sentence=12');
+  it('opens an active sentence by id, and a retired one by its time', () => {
+    expect(reportEditorSearch(ACTIVE_GROUP)).toBe(`?section=timeline&segment=${SEG}`);
     expect(reportEditorSearch(RETIRED_GROUP)).toBe('?section=timeline&at=4.5');
   });
 });
@@ -114,7 +114,7 @@ describe('ReportsPage (spec 005 US4, T076)', () => {
     const active = await screen.findByRole('article', { name: /Small talk.*Câu 12/ });
     expect(within(active).getByRole('link', { name: 'Mở trong trình sửa' })).toHaveAttribute(
       'href',
-      `/videos/${VID}/edit?section=timeline&sentence=12`,
+      `/videos/${VID}/edit?section=timeline&segment=${SEG}`,
     );
     const retired = group(/Weather.*Câu 5/);
     expect(within(retired).getByText('Đã thay đổi')).toBeInTheDocument();

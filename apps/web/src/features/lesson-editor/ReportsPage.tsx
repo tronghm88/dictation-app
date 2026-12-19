@@ -34,14 +34,17 @@ const formatDate = (iso: string) => {
 };
 
 /**
- * Editor link of a report group (FR-035): the sentence number when the reported sentence is still
- * active, else `at` = its start at report time, and the editor selects the active sentence that
- * covers that time (`sentenceAt`).
+ * Editor link of a report group (FR-035): the reported sentence by id while it is active; when it
+ * was retired, `at` = its start at report time, and the editor selects the active sentence that
+ * covers that time (`sentenceAt`, computed from the loaded lesson). The api gives no index of the
+ * active sentence, and `idx` is the reported row's own number.
  */
-export function reportEditorSearch(group: Pick<Group<SegmentReportCore>, 'idx' | 'retired' | 'snapshotStart'>) {
+export function reportEditorSearch(
+  group: Pick<Group<SegmentReportCore>, 'segmentId' | 'retired' | 'snapshotStart'>,
+): string {
   return group.retired
-    ? editorSearch('timeline', undefined, group.snapshotStart)
-    : editorSearch('timeline', group.idx + 1);
+    ? editorSearch('timeline', { at: group.snapshotStart })
+    : editorSearch('timeline', { segment: group.segmentId });
 }
 
 export interface ReportsViewProps<R extends SegmentReportCore> {
