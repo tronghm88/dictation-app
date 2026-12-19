@@ -10,6 +10,7 @@ import { DevicesModule } from './devices/devices.module';
 import { HealthController } from './health.controller';
 import { IngestModule } from './ingest/ingest.module';
 import { JobsModule } from './jobs/jobs.module';
+import { LessonEditorModule } from './lesson-editor/lesson-editor.module';
 import { LessonsModule } from './lessons/lessons.module';
 import { LibraryModule } from './library/library.module';
 import { MeModule } from './me/me.module';
@@ -45,6 +46,7 @@ import { VideosModule } from './videos/videos.module';
     AiStepModule,
     SettingsModule,
     MeModule,
+    LessonEditorModule,
     MetaModule,
     AdminModule,
   ],

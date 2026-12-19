@@ -1,48 +1,18 @@
-import { Controller, Get, type INestApplication, UseGuards } from '@nestjs/common';
-import { Test } from '@nestjs/testing';
+import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { seedFixtureLesson } from '../../prisma/seed-fixture-lesson';
-import { AppModule } from '../../src/app.module';
-import { configureApp } from '../../src/app.setup';
-import { JwtAuthGuard } from '../../src/auth/jwt-auth.guard';
-import { ModeratorGuard } from '../../src/auth/moderator.guard';
 import { expectMatchesContract } from '../contract/openapi-validator';
 import {
   TEST_ORIGIN,
   adminLogin,
   createAdmin,
+  createTestApp,
   disconnectTestPrisma,
   libraryAccountIdForTest,
   loginAs,
-  setTestEnv,
   testPrisma,
   truncateAll,
 } from './setup';
-
-/**
- * A probe route behind the same guards as every `/moderation/*` route (research R2). The real
- * moderation routes arrive with US2/US4; the guard rules are checked here once.
- */
-@Controller('moderation/probe')
-@UseGuards(JwtAuthGuard, ModeratorGuard)
-class ModerationProbeController {
-  @Get()
-  get(): { ok: true } {
-    return { ok: true };
-  }
-}
-
-async function createAppWithProbe(env: Record<string, string>): Promise<INestApplication> {
-  setTestEnv(env);
-  const moduleRef = await Test.createTestingModule({
-    imports: [AppModule],
-    controllers: [ModerationProbeController],
-  }).compile();
-  const app = moduleRef.createNestApplication({ bodyParser: false, logger: ['error', 'warn'] });
-  configureApp(app);
-  await app.init();
-  return app;
-}
 
 describe('moderator role (spec 005 US1, FR-001 to FR-008, research R1, R2)', () => {
   let appOn: INestApplication; // LIBRARY_ENABLED=true
@@ -51,8 +21,8 @@ describe('moderator role (spec 005 US1, FR-001 to FR-008, research R1, R2)', () 
   const prisma = testPrisma();
 
   beforeAll(async () => {
-    appOff = await createAppWithProbe({});
-    appOn = await createAppWithProbe({ LIBRARY_ENABLED: 'true' });
+    appOff = await createTestApp({});
+    appOn = await createTestApp({ LIBRARY_ENABLED: 'true' });
   });
   afterAll(async () => {
     await appOn.close();
@@ -63,6 +33,7 @@ describe('moderator role (spec 005 US1, FR-001 to FR-008, research R1, R2)', () 
     await truncateAll();
     await createAdmin();
     cookie = await adminLogin(appOn);
+    libraryVideoId = await seedLibraryLesson();
   });
 
   const bearer = (token: string) => `Bearer ${token}`;
@@ -70,8 +41,10 @@ describe('moderator role (spec 005 US1, FR-001 to FR-008, research R1, R2)', () 
     const req = request(app.getHttpServer()).get('/api/me/role');
     return token ? req.set('Authorization', bearer(token)) : req;
   };
+  /** A real moderation route (research R2): every `/moderation/*` route has the same guards. */
+  let libraryVideoId: string;
   const probe = (app: INestApplication, token?: string) => {
-    const req = request(app.getHttpServer()).get('/api/moderation/probe');
+    const req = request(app.getHttpServer()).get(`/api/moderation/lessons/${libraryVideoId}`);
     return token ? req.set('Authorization', bearer(token)) : req;
   };
   const setModerator = (id: string, enabled: boolean) =>
@@ -113,6 +86,16 @@ describe('moderator role (spec 005 US1, FR-001 to FR-008, research R1, R2)', () 
       expect((await role(appOn, me.accessToken)).body).toEqual({ isModerator: true });
     });
 
+    it('is false while LIBRARY_ENABLED=false, also for a moderator (the tools are hidden, R2)', async () => {
+      const me = await loginAs(appOff, 'me@example.com');
+      await setModerator(me.userId, true);
+      const res = await role(appOff, me.accessToken);
+      expect(res.status).toBe(200);
+      expectMatchesContract(res, 'GET', '/me/role');
+      expect(res.body).toEqual({ isModerator: false });
+      expect((await role(appOn, me.accessToken)).body).toEqual({ isModerator: true });
+    });
+
     it('needs a learner token (401), and the admin cookie is not one', async () => {
       expect((await role(appOn)).status).toBe(401);
       const withCookie = await request(appOn.getHttpServer()).get('/api/me/role').set('Cookie', cookie);
@@ -130,7 +113,7 @@ describe('moderator role (spec 005 US1, FR-001 to FR-008, research R1, R2)', () 
       await setModerator(me.userId, true);
       const ok = await probe(appOn, me.accessToken);
       expect(ok.status).toBe(200);
-      expect(ok.body).toEqual({ ok: true });
+      expect(ok.body.video.id).toBe(libraryVideoId);
 
       await setModerator(me.userId, false);
       // the same access token: the role is not in the token (FR-003)
@@ -150,7 +133,7 @@ describe('moderator role (spec 005 US1, FR-001 to FR-008, research R1, R2)', () 
 
     it('401 without a learner token; the admin cookie does not reach /moderation/*', async () => {
       expect((await probe(appOn)).status).toBe(401);
-      const res = await request(appOn.getHttpServer()).get('/api/moderation/probe').set('Cookie', cookie);
+      const res = await request(appOn.getHttpServer()).get(`/api/moderation/lessons/${libraryVideoId}`).set('Cookie', cookie);
       expect(res.status).toBe(401);
     });
 
@@ -168,7 +151,7 @@ describe('moderator role (spec 005 US1, FR-001 to FR-008, research R1, R2)', () 
   describe('library access through the role (FR-006)', () => {
     it('a moderator with library_access=false reads library lessons; removal takes it away at once', async () => {
       const me = await loginAs(appOn, 'me@example.com');
-      const videoId = await seedLibraryLesson();
+      const videoId = libraryVideoId;
       const lesson = () =>
         request(appOn.getHttpServer()).get(`/api/videos/${videoId}/lesson`).set('Authorization', bearer(me.accessToken));
       const libraryList = async () =>

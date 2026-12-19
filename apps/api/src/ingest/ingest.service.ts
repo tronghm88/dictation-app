@@ -1,5 +1,6 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { JobType, Prisma } from '@prisma/client';
+import { uuidv7 } from 'uuidv7';
 import { AUDIO_STORE, type AudioStore, jobAudioKey, PLAYBACK_CONTENT_TYPE } from '../audio/audio-store';
 import { storeCall } from '../audio/store-call';
 import type { AppConfig } from '../common/config/config';
@@ -9,9 +10,13 @@ import { PrismaService } from '../common/db/prisma.service';
 import { userScoped } from '../common/db/user-scoped';
 import { ProblemException } from '../common/http/problem';
 import { validateBody } from '../common/http/validate';
-import { type ClaimingDevice, type JobRow, JobsService } from '../jobs/jobs.service';
+import { activeSegmentSql } from '../common/db/active-segments';
+import { queueEnrichJob } from '../jobs/enrich-queue';
+import { type ClaimingDevice, type EnrichSentencesPayload, type JobRow, JobsService } from '../jobs/jobs.service';
 import {
   checkTranscribeResult,
+  type EnrichSentencesResultIn,
+  type EnrichVocabItemIn,
   FINAL_FAIL_CODES,
   INGEST_SCHEMAS,
   type JobFailIn,
@@ -30,10 +35,13 @@ import {
   storeLevelEstimate,
 } from './level-estimate-check';
 import { storeLessonData } from './store-lesson-data';
+import { sentenceWords, vocabMatchesWords } from './vocab-recheck';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** A result can hold up to 5 000 segments and 20 000 vocabulary items (ingest schema). */
 const RESULT_TX_TIMEOUT_MS = 60_000;
+/** Claims in a row that may find an `enrich_sentences` job with nothing left to do (spec 005 R7). */
+const MAX_EMPTY_CLAIMS = 5;
 /** Lifetime of the presigned GET of a learner's original upload in a job payload (data-model §3). */
 const UPLOAD_GET_TTL_S = 3600;
 
@@ -64,7 +72,7 @@ export interface JobEnvelope {
   jobId: string;
   type: JobType;
   attempt: number;
-  payload: TranscribePayload | TranscribeAudioPayload | EstimateLevelPayload;
+  payload: TranscribePayload | TranscribeAudioPayload | EstimateLevelPayload | EnrichSentencesPayload;
 }
 
 /** `POST /ingest/jobs/{id}/audio-upload-url`: presigned PUT of the playback M4A (a bearer credential). */
@@ -108,8 +116,19 @@ export class IngestService {
 
   async next(device: ClaimingDevice, body: unknown): Promise<JobEnvelope | null> {
     const { types } = validateBody<JobsNextRequestIn>(INGEST_SCHEMAS.JobsNextRequest, body, 422);
-    const job = await this.jobs.claim(device, types);
-    if (!job) return null;
+    for (let i = 0; i < MAX_EMPTY_CLAIMS; i++) {
+      const job = await this.jobs.claim(device, types);
+      if (!job) return null;
+      if (job.type !== 'enrich_sentences') return this.envelope(job);
+      // spec 005 R7: the payload is built at claim time; nothing left to do → the job is done
+      const payload = await this.jobs.enrichSentencesPayload(job);
+      if (payload) return { jobId: job.id, type: job.type, attempt: job.attempts, payload };
+      await this.prisma.$transaction((tx) => this.jobs.complete(tx, job));
+    }
+    return null;
+  }
+
+  private async envelope(job: JobRow): Promise<JobEnvelope> {
     if (job.type === 'transcribe_audio') return this.audioEnvelope(job);
     if (job.type === 'estimate_level') {
       return { jobId: job.id, type: job.type, attempt: job.attempts, payload: await this.estimateLevelPayload(job) };
@@ -245,7 +264,9 @@ export class IngestService {
    * back to `queued`, or `failed` when no attempts are left).
    */
   async result(device: ClaimingDevice, jobId: string, body: unknown): Promise<void> {
-    if ((await this.jobType(device, jobId)) === 'estimate_level') return this.estimateLevelResult(device, jobId, body);
+    const type = await this.jobType(device, jobId);
+    if (type === 'estimate_level') return this.estimateLevelResult(device, jobId, body);
+    if (type === 'enrich_sentences') return this.enrichSentencesResult(device, jobId, body);
     // spec 004 research R12: the estimate is checked on its own; an invalid one never rejects the lesson
     const { rest, levelEstimate } = splitLevelEstimate(body);
     let data: TranscribeResultIn | undefined;
@@ -340,6 +361,98 @@ export class IngestService {
       await this.jobs.complete(tx, job);
     });
     if (invalid) throw invalid;
+  }
+
+  /**
+   * Result of an `enrich_sentences` job (spec 005 research R7, contracts/ingest-api-delta.md).
+   * Written only to the lesson's rows that are still active and still `enrich_pending` (a row's
+   * text never changes: an edit retires it and inserts a new row, so an active row still has the
+   * text sent in the claim). Unknown, retired or already enriched ids are ignored. Per sentence:
+   * a `null` translation writes nothing and keeps the row pending (a later job retries it);
+   * otherwise the translation is stored, `enrich_pending` cleared, and the vocabulary items that
+   * pass the word-range re-check (`vocabMatchesWords` on that text, Principle II) and whose lemma
+   * the lesson's active sentences do not have yet are inserted. Pending rows that were not in this
+   * job (over 500) get the next queued job. A body of another shape → 422 and the attempt counts
+   * as failed. Idempotent: a repeated result of a done job is a no-op.
+   */
+  private async enrichSentencesResult(device: ClaimingDevice, jobId: string, body: unknown): Promise<void> {
+    let data: EnrichSentencesResultIn | undefined;
+    let invalid: ProblemException | undefined;
+    try {
+      data = validateBody<EnrichSentencesResultIn>(INGEST_SCHEMAS.EnrichSentencesResult, body, 422);
+    } catch (err) {
+      if (!(err instanceof ProblemException)) throw err;
+      invalid = err;
+    }
+    await this.prisma.$transaction(
+      async (tx) => {
+        const job = await this.lockJob(tx, device, jobId);
+        if (invalid || !data) {
+          if (job.status === 'processing') {
+            await this.jobs.recordFailure(tx, job, `Result rejected by the api: ${summary(invalid!)}`, true);
+          }
+          return;
+        }
+        if (job.status === 'done') return; // repeated call: already stored
+        if (job.status !== 'processing') throw notProcessing();
+        await this.storeEnrichment(tx, job, data);
+        await this.jobs.complete(tx, job);
+      },
+      { timeout: RESULT_TX_TIMEOUT_MS },
+    );
+    if (invalid) throw invalid;
+  }
+
+  private async storeEnrichment(tx: Prisma.TransactionClient, job: JobRow, data: EnrichSentencesResultIn): Promise<void> {
+    const ids = [...new Set(data.sentences.map((s) => s.segmentId.toLowerCase()))];
+    // scoped by the job's account (Principle III); locked so two jobs never write one row twice
+    const rows = await tx.$queryRaw<Array<{ id: string; text: string }>>`
+      SELECT g.id::text, g.text FROM segments g JOIN videos v ON v.id = g.video_id
+      WHERE g.id = ANY(${ids}::uuid[]) AND g.video_id = ${job.refId}::uuid AND v.user_id = ${job.userId}::uuid
+        AND ${activeSegmentSql('g')} AND g.enrich_pending
+      FOR UPDATE OF g`;
+    const textById = new Map(rows.map((r) => [r.id, r.text]));
+    const known = await tx.$queryRaw<Array<{ lemma: string }>>`
+      SELECT DISTINCT lower(btrim(vi.lemma)) AS lemma FROM vocab_items vi JOIN segments g ON g.id = vi.segment_id
+      WHERE g.video_id = ${job.refId}::uuid AND ${activeSegmentSql('g')}`;
+    const lemmas = new Set(known.map((k) => k.lemma));
+
+    const vocab: Array<EnrichVocabItemIn & { segmentId: string }> = [];
+    const done = new Set<string>();
+    for (const s of data.sentences) {
+      const id = s.segmentId.toLowerCase();
+      const text = textById.get(id);
+      if (text === undefined || done.has(id) || s.translationVi === null) continue;
+      done.add(id);
+      await tx.segment.update({ where: { id }, data: { translationVi: s.translationVi, enrichPending: false } });
+      const words = sentenceWords(text);
+      for (const v of s.vocab) {
+        if (!vocabMatchesWords(words, v.wordFrom, v.wordTo, v.text)) continue;
+        const lemma = (v.lemma.trim() || v.text.trim()).toLowerCase();
+        if (lemmas.has(lemma)) continue;
+        lemmas.add(lemma);
+        vocab.push({ ...v, segmentId: id });
+      }
+    }
+    if (vocab.length > 0) {
+      const col = <T>(f: (v: (typeof vocab)[number]) => T): T[] => vocab.map(f);
+      await tx.$executeRaw`
+        INSERT INTO vocab_items (id, segment_id, type, text, lemma, word_range, pos, meaning_en, meaning_vi, cefr)
+        SELECT u.id, u.segment_id, u.type::vocab_type, u.text, u.lemma, int4range(u.wf, u.wt, '[]'), u.pos,
+               u.meaning_en, u.meaning_vi, u.cefr::cefr
+        FROM unnest(
+          ${col(() => uuidv7())}::uuid[], ${col((v) => v.segmentId)}::uuid[], ${col((v) => v.type)}::text[],
+          ${col((v) => v.text)}::text[], ${col((v) => v.lemma)}::text[], ${col((v) => v.wordFrom)}::int[],
+          ${col((v) => v.wordTo)}::int[], ${col((v) => v.pos)}::text[], ${col((v) => v.meaningEn)}::text[],
+          ${col((v) => v.meaningVi)}::text[], ${col((v) => v.cefr ?? null)}::text[]
+        ) AS u(id, segment_id, type, text, lemma, wf, wt, pos, meaning_en, meaning_vi, cefr)`;
+    }
+    // more than 500 were pending at claim time: the rest get the next job
+    const sent = data.sentences.map((s) => s.segmentId.toLowerCase());
+    const left = await tx.segment.count({
+      where: { videoId: job.refId, retiredAt: null, enrichPending: true, id: { notIn: sent } },
+    });
+    if (left > 0) await queueEnrichJob(tx, job.userId, job.refId);
   }
 
   async fail(device: ClaimingDevice, jobId: string, body: unknown): Promise<void> {

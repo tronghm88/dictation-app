@@ -109,21 +109,21 @@ word, save, check as a learner.
 
 ### Tests (write first)
 
-- [ ] T037 [P] [US2] Integration tests for `GET /moderation/lessons/{id}`: library ready lessons only (own lessons of others 404, removed 404, not ready 404), words from `words.data` or `segments.words`, `openReports`, `config`, in `apps/api/test/integration/lesson-editor.spec.ts`
-- [ ] T038 [P] [US2] Integration tests for `PUT /moderation/lessons/{id}/timeline`: split/merge/move/trim/delete/word edit results; unchanged rows keep id and attempts; changed rows retired, new rows inserted with `enrich_pending`; idx 0..n-1; `422 invalid_timeline` problems; `409 timeline_conflict` with `savedBy`; body > 2 MB → 413; version row and audit row; server forces `score = null` on changed words; lesson removed from the library during a save → `404 not_found` and nothing written, in `apps/api/test/integration/lesson-editor-timeline.spec.ts`
-- [ ] T039 [P] [US2] Atomicity test: a failure injected after retiring rows leaves the old timeline and version unchanged (SC-003) in `apps/api/test/integration/lesson-editor-timeline.spec.ts`
-- [ ] T040 [P] [US2] Integration tests for `enrich_sentences`: one queued job per lesson after several saves; claim payload built at claim time (≤ 500, no account data); result written only to active same-text rows, vocab rechecked, `enrich_pending` cleared; retired/unknown ids ignored; counts toward the worker cap, in `apps/api/test/integration/enrich-sentences.spec.ts`
+- [X] T037 [P] [US2] Integration tests for `GET /moderation/lessons/{id}`: library ready lessons only (own lessons of others 404, removed 404, not ready 404), words from `words.data` or `segments.words`, `openReports`, `config`, in `apps/api/test/integration/lesson-editor.spec.ts`
+- [X] T038 [P] [US2] Integration tests for `PUT /moderation/lessons/{id}/timeline`: split/merge/move/trim/delete/word edit results; unchanged rows keep id and attempts; changed rows retired, new rows inserted with `enrich_pending`; idx 0..n-1; `422 invalid_timeline` problems; `409 timeline_conflict` with `savedBy`; body > 2 MB → 413; version row and audit row; server forces `score = null` on changed words; lesson removed from the library during a save → `404 not_found` and nothing written, in `apps/api/test/integration/lesson-editor-timeline.spec.ts`
+- [X] T039 [P] [US2] Atomicity test: a failure injected after retiring rows leaves the old timeline and version unchanged (SC-003) in `apps/api/test/integration/lesson-editor-timeline.spec.ts`
+- [X] T040 [P] [US2] Integration tests for `enrich_sentences`: one queued job per lesson after several saves; claim payload built at claim time (≤ 500, no account data); result written only to active same-text rows, vocab rechecked, `enrich_pending` cleared; retired/unknown ids ignored; counts toward the worker cap, in `apps/api/test/integration/enrich-sentences.spec.ts`
 - [X] T041 [P] [US2] Worker tests: `enrich_sentences` job builds translations and vocab for the given texts and posts the result; invalid payload fails non-retryable, in `apps/worker/tests/test_run_enrich_job.py`
 
 ### API
 
-- [ ] T042 [US2] Create the `lesson-editor` module skeleton (`apps/api/src/lesson-editor/lesson-editor.module.ts`, `EditorActor` type, library-lesson lookup `ready + not removed + library account`) and register it in `apps/api/src/app.module.ts`
-- [ ] T043 [US2] Implement `LessonEditorService.load` (words per sentence from `segments.words` or `words.data[word_from..word_to]`, open report counts, config, `savedBy` masked for moderators) in `apps/api/src/lesson-editor/lesson-editor.service.ts`
-- [ ] T044 [US2] Implement `timeline-writer.ts` (`FOR UPDATE` on the video, version check, `validateTimeline`, `diffTimelines`, retire/insert, two-step idx rewrite, derived fields per data-model §3, version 0 snapshot on first save, `timeline_versions` row, `videos.timeline_*`, `enrich_pending`, audit) in `apps/api/src/lesson-editor/timeline-writer.ts`
-- [ ] T045 [US2] Implement `LessonEditorService.saveTimeline` and `history` using the writer in `apps/api/src/lesson-editor/lesson-editor.service.ts`
-- [ ] T046 [US2] Create `ModerationController` with `GET lessons/:id`, `PUT lessons/:id/timeline`, `GET lessons/:id/history` (JwtAuthGuard + ModeratorGuard, body schemas and size limit) in `apps/api/src/lesson-editor/moderation.controller.ts`
-- [ ] T047 [US2] Queue the coalesced `enrich_sentences` job after a save (advisory lock like `estimate_level`) in `apps/api/src/lesson-editor/timeline-writer.ts`; build the claim payload at claim time in `apps/api/src/jobs/jobs.service.ts`
-- [ ] T048 [US2] Handle the `enrich_sentences` result (validation, `recheckVocabItems`, active same-text write, vocab insert) in `apps/api/src/ingest/ingest.service.ts` and payload types in `apps/api/src/ingest/ingest-payloads.ts`
+- [X] T042 [US2] Create the `lesson-editor` module skeleton (`apps/api/src/lesson-editor/lesson-editor.module.ts`, `EditorActor` type, library-lesson lookup `ready + not removed + library account`) and register it in `apps/api/src/app.module.ts`
+- [X] T043 [US2] Implement `LessonEditorService.load` (words per sentence from `segments.words` or `words.data[word_from..word_to]`, open report counts, config, `savedBy` masked for moderators) in `apps/api/src/lesson-editor/lesson-editor.service.ts`
+- [X] T044 [US2] Implement `timeline-writer.ts` (`FOR UPDATE` on the video, version check, `validateTimeline`, `diffTimelines`, retire/insert, two-step idx rewrite, derived fields per data-model §3, version 0 snapshot on first save, `timeline_versions` row, `videos.timeline_*`, `enrich_pending`, audit) in `apps/api/src/lesson-editor/timeline-writer.ts`
+- [X] T045 [US2] Implement `LessonEditorService.saveTimeline` and `history` using the writer in `apps/api/src/lesson-editor/lesson-editor.service.ts`
+- [X] T046 [US2] Create `ModerationController` with `GET lessons/:id`, `PUT lessons/:id/timeline`, `GET lessons/:id/history` (JwtAuthGuard + ModeratorGuard, body schemas and size limit) in `apps/api/src/lesson-editor/moderation.controller.ts`
+- [X] T047 [US2] Queue the coalesced `enrich_sentences` job after a save (advisory lock like `estimate_level`) in `apps/api/src/lesson-editor/timeline-writer.ts`; build the claim payload at claim time in `apps/api/src/jobs/jobs.service.ts`
+- [X] T048 [US2] Handle the `enrich_sentences` result (validation, `recheckVocabItems`, active same-text write, vocab insert) in `apps/api/src/ingest/ingest.service.ts` and payload types in `apps/api/src/ingest/ingest-payloads.ts`
 
 ### Worker
 
@@ -186,10 +186,10 @@ filter show them.
 **Independent test**: spec US4 — two learners report a sentence; moderator sees "2 báo cáo",
 opens it, fixes it, marks it resolved.
 
-- [ ] T072 [P] [US4] Integration tests: report creation stores `video_id` and snapshot; list groups by sentence, newest first, filters, 50 per page, library lessons only (own lessons excluded); moderator sees `reporterLabel` (name, or masked email when no name) and never an email or user id; admin sees `reporterName` and `reporterEmail`; status change + reopen + note ≤ 500 + audit; counts endpoint; retired sentence shows snapshot and `retired: true`, in `apps/api/test/integration/moderation-reports.spec.ts`
-- [ ] T073 [US4] Store `video_id` and `snapshot_*` in `reportSegment` in `apps/api/src/lessons/lessons.service.ts`
-- [ ] T074 [US4] Implement `ReportsService` (list, count, setStatus, masking per actor) in `apps/api/src/lesson-editor/reports.service.ts`
-- [ ] T075 [US4] Add `GET reports`, `GET reports/count`, `PUT reports/:id/status` to `apps/api/src/lesson-editor/moderation.controller.ts`; add `openReports` to library list items for moderators in `apps/api/src/library/library.controller.ts` (or its service)
+- [X] T072 [P] [US4] Integration tests: report creation stores `video_id` and snapshot; list groups by sentence, newest first, filters, 50 per page, library lessons only (own lessons excluded); moderator sees `reporterLabel` (name, or masked email when no name) and never an email or user id; admin sees `reporterName` and `reporterEmail`; status change + reopen + note ≤ 500 + audit; counts endpoint; retired sentence shows snapshot and `retired: true`, in `apps/api/test/integration/moderation-reports.spec.ts`
+- [X] T073 [US4] Store `video_id` and `snapshot_*` in `reportSegment` in `apps/api/src/lessons/lessons.service.ts`
+- [X] T074 [US4] Implement `ReportsService` (list, count, setStatus, masking per actor) in `apps/api/src/lesson-editor/reports.service.ts`
+- [X] T075 [US4] Add `GET reports`, `GET reports/count`, `PUT reports/:id/status` to `apps/api/src/lesson-editor/moderation.controller.ts`; add `openReports` to library list items for moderators in `apps/api/src/library/library.controller.ts` (or its service)
 - [ ] T076 [US4] `ReportsPage` (filters, grouped rows, masked reporter, "Mở trong trình sửa" → `/videos/:videoId/edit?section=timeline&sentence=…` selecting the active sentence covering `snapshotStart`, status actions with note) in `apps/web/src/features/lesson-editor/ReportsPage.tsx`, tests in `apps/web/src/features/lesson-editor/ReportsPage.test.tsx`
 - [ ] T077 [US4] Route `/moderation/reports` and nav item "Báo lỗi bài học" for moderators in `apps/web/src/app/routes.tsx` and `apps/web/src/app/layout/`; report marks on rows in `apps/web/src/features/lesson-editor/SentenceList.tsx`
 - [ ] T078 [US4] Playwright e2e for the reports flow in `apps/web/tests/e2e/moderation-reports.spec.ts`

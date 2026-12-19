@@ -270,7 +270,7 @@ describe('ingest API (US1)', () => {
       expect(await testPrisma().segment.count({ where: { videoId } })).toBe(1);
     });
 
-    it('a re-run never touches the sentences or vocabulary of a lesson changed by the editor (spec 005 R3)', async () => {
+    it('a re-run never touches the sentences, vocabulary or words of a lesson changed by the editor (spec 005 R3)', async () => {
       const { device, videoId } = await setup();
       const jobId = await claim(device.token);
       await result(device.token, jobId);
@@ -293,6 +293,7 @@ describe('ingest API (US1)', () => {
       await prisma.video.update({ where: { id: videoId }, data: { timelineVersion: 1 } });
       const segmentsBefore = await prisma.segment.findMany({ where: { videoId }, orderBy: [{ idx: 'asc' }, { id: 'asc' }] });
       const vocabBefore = await prisma.vocabItem.findMany({ orderBy: { id: 'asc' } });
+      const wordsBefore = (await prisma.videoWords.findUniqueOrThrow({ where: { videoId } })).data;
       const warn = jest.spyOn(Logger.prototype, 'warn');
 
       // the job runs again with another result
@@ -309,9 +310,10 @@ describe('ingest API (US1)', () => {
         segmentsBefore,
       );
       expect(await prisma.vocabItem.findMany({ orderBy: { id: 'asc' } })).toEqual(vocabBefore);
-      // words and title are still updated
+      // the raw words stay too: unedited sentences find theirs by word_from/word_to; the title is updated
       const words = await prisma.videoWords.findUniqueOrThrow({ where: { videoId } });
-      expect((words.data as Array<{ w: string }>).map((w) => w.w)).toEqual(['Hello', 'there', 'Good', 'morning']);
+      expect(words.data).toEqual(wordsBefore);
+      expect((words.data as Array<{ w: string }>).map((w) => w.w)).toEqual(['Hello', 'world', 'Good', 'morning']);
       expect((await prisma.video.findUniqueOrThrow({ where: { id: videoId } })).title).toBe('A new title');
       // a warning names the lesson id only (no transcript text)
       const messages = warn.mock.calls.map((c) => String(c[0]));

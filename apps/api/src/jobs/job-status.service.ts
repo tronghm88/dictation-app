@@ -28,10 +28,11 @@ const VIDEO_STATUS: Record<JobStatus, VideoStatus> = {
 @Injectable()
 export class JobStatusService {
   async syncVideo(tx: Prisma.TransactionClient, job: JobState): Promise<void> {
-    // spec 004 research R6: a lesson that fails for good gives its quota slot back (FR-023)
-    if (job.status === 'failed' && job.type !== 'estimate_level') await releaseQuotaUse(tx, job.userId, job.refId);
-    // Lesson jobs only: a YouTube link (`transcribe`) or a learner upload (`transcribe_audio`, spec 002 US5)
+    // Lesson jobs only: a YouTube link (`transcribe`) or a learner upload (`transcribe_audio`, spec 002 US5).
+    // `estimate_level` and `enrich_sentences` (spec 005) never change the lesson's status or quota.
     if (job.type !== 'transcribe' && job.type !== 'transcribe_audio') return;
+    // spec 004 research R6: a lesson that fails for good gives its quota slot back (FR-023)
+    if (job.status === 'failed') await releaseQuotaUse(tx, job.userId, job.refId);
     await userScoped(tx.video, job.userId).updateMany({
       where: { id: job.refId },
       data: { status: VIDEO_STATUS[job.status], lastError: job.status === 'done' ? null : job.error },
