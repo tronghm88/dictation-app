@@ -47,7 +47,7 @@ reads these reports and edits library text is a later feature. This feature adds
   includes library access: while the role is on, the Library tab is shown and library lessons
   can be practised, whatever the access setting.
 - Q: Who can see who reported a wrong answer? → A: Moderators see the reporter's email partly
-  hidden (for example `an***@gmail.com`); the admin sees the full email. Learner usernames are
+  hidden (for example `a***@gmail.com`); the admin sees the full email. Learner usernames are
   not part of this feature.
 - Q: (analyze, 2026-12-19) What do moderators see for the reporter and for "last saved by", now
   that learners have a name (fast change 20261219-113633-learner-name)? → A: The learner's name;
@@ -206,7 +206,7 @@ sentence, mark it resolved, and check it leaves the open list.
 1. **Given** 5 open reports on 3 library lessons, **When** a moderator opens Reports, **Then** 5
    reports are shown, newest first, grouped by sentence, filterable by lesson and by status
    (Open, Resolved, Dismissed). Each report shows the reporter's name (or, when the learner has no
-   name, a partly hidden email such as `an***@gmail.com`); the admin sees the full email.
+   name, a partly hidden email such as `a***@gmail.com`); the admin sees the full email.
 2. **Given** an open report on sentence 12, **When** the moderator clicks it, **Then** the lesson
    editor opens on the Timeline section with sentence 12 selected.
 3. **Given** an open report, **When** the moderator marks it "Resolved", **Then** it leaves the
@@ -406,9 +406,9 @@ which sentences are completed and where the lesson continues.
   learner note, number of reports on the same sentence, and date; filterable by status and by
   lesson; newest first.
 - **FR-034**: The Reports view MUST show moderators the reporting learner's name. When the
-  learner has no name, it MUST show the email partly hidden: the first 2 characters of the part
-  before "@", then "***", then "@" and the domain (for example `an***@gmail.com`; a 1-character
-  part shows that character then "***"). The admin MUST see the full email (and the name).
+  learner has no name, it MUST show the email partly hidden: only the first character of the part
+  before "@", then "***", then "@" and the domain (for example `a***@gmail.com`), whatever the
+  length of that part. The admin MUST see the full email (and the name).
   Moderators MUST NOT be able to get a full email or a user id from any page or response.
 - **FR-034a**: The editor MUST show who saved the timeline last: to moderators the moderator's
   name ("Moderator" when there is no name) or "Admin"; to the admin the full email or "Admin".
@@ -416,7 +416,9 @@ which sentences are completed and where the lesson continues.
   reported sentence selected (or the sentence that now covers its time).
 - **FR-036**: A moderator or admin MUST be able to set a report to Resolved or Dismissed, with an
   optional note, and to reopen it; status changes MUST record who and when.
-- **FR-037**: Reports on learners' own lessons MUST NOT appear in the Reports view.
+- **FR-037**: Reports on learners' own lessons MUST NOT appear in the Reports view. This includes
+  reports a learner made on their own lesson before the admin moved it to the library; only
+  reports made while the lesson was a library lesson appear.
 
 ### Key Entities
 

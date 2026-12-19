@@ -51,7 +51,7 @@ function backendWithReports() {
   });
   backend.reports = [
     report(R(1), active, { note: 'Đáp án là 20', createdAt: '2026-12-18T10:00:00.000Z' }),
-    report(R(2), active, { reporterLabel: 'an***@example.com', createdAt: '2026-12-17T10:00:00.000Z' }),
+    report(R(2), active, { reporterLabel: 'a***@example.com', createdAt: '2026-12-17T10:00:00.000Z' }),
     report(R(3), retired, { reporterLabel: 'Lan', kind: 'wrong_proper_noun', createdAt: '2026-12-16T10:00:00.000Z' }),
   ];
   return backend;
@@ -85,7 +85,7 @@ test('a moderator follows the reports to the editor and resolves one with a note
   await expect(active.getByRole('heading', { level: 2 })).toHaveText(/Small talk.*Câu 2/);
   await expect(active).toContainText('2 báo cáo');
   await expect(active.getByText('Người báo: Minh')).toBeVisible();
-  await expect(active.getByText('Người báo: an***@example.com')).toBeVisible();
+  await expect(active.getByText('Người báo: a***@example.com')).toBeVisible();
   await expect(active.getByText('Đáp án là 20')).toBeVisible();
   const retired = group(page, 'It is raining so');
   await expect(retired).toContainText('Đã thay đổi');
@@ -116,7 +116,7 @@ test('a moderator follows the reports to the editor and resolves one with a note
   await expect(active.getByText('Người báo: Minh')).toHaveCount(0);
   expect(backend.statusPuts).toEqual([{ reportId: R(1), body: { status: 'resolved', note: 'Đã sửa đáp án' } }]);
   await expect(active).toContainText('1 báo cáo');
-  await expect(active.getByText('Người báo: an***@example.com')).toBeVisible();
+  await expect(active.getByText('Người báo: a***@example.com')).toBeVisible();
   await expect(item.getByTestId('nav-open-reports')).toContainText('2 báo cáo');
 
   // It is under "Đã xử lý", with the note.

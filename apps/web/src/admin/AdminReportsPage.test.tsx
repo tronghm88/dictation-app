@@ -42,7 +42,7 @@ const GROUP = {
     report('33333333-3333-4333-8333-000000000001'),
     // Without a name: the admin still sees the full email (moderators see a masked label).
     report('33333333-3333-4333-8333-000000000002', {
-      reporterLabel: 'an***@example.com',
+      reporterLabel: 'a***@example.com',
       reporterName: null,
       reporterEmail: 'anna@example.com',
     }),

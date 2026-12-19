@@ -262,15 +262,17 @@ Principle I); re-run the whole lesson (re-downloads, loses edits).
 DEFAULT open`, `video_id` (copied at insert, for listing), `snapshot_text`, `snapshot_start`,
 `snapshot_end` (the sentence at report time; backfilled from the current segment in the
 migration), `status_changed_at`, `status_changed_by_admin_id`, `status_changed_by_user_id`,
-`status_note` (≤ 500). Listing joins videos of the library account only (FR-037), groups by
+`status_note` (≤ 500). Listing joins videos of the library account only and keeps only reports
+made while the lesson was a library lesson (`on_library`, security review M1) (FR-037), groups by
 `segment_id` with a count, newest first, filters by status and lesson; page size 50.
 "Open in editor" sends `segmentId` and `snapshotStart`; when the segment is retired the editor
 selects the active sentence that contains `snapshotStart`.
 
 Reporter identity (clarifications Q4 and analyze 2026-12-19, FR-034): the moderator DTO has only
 `reporterLabel` = `users.display_name` (from fast change 20261219-113633-learner-name), or, when
-it is NULL, the email masked by a new `maskEmailForModerator` (first 2 characters of the local
-part + `***@` + domain; 1-character local part → that character + `***`). The admin DTO has
+it is NULL, the email masked by a new `maskEmailForModerator` (first character of the local
+part + `***@` + domain, for every local-part length, so a short local part is never shown whole —
+security review L1). The admin DTO has
 `reporterName` and `reporterEmail`. "Last saved by" (FR-034a): moderators get the saver's
 `display_name` (else "Moderator") or "Admin"; the admin gets the full email or "Admin".
 The existing `maskEmail` (1 character, audit rows) is not changed. The learner's typed answer is

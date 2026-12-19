@@ -4803,7 +4803,7 @@ export interface components {
             /** Format: date-time */
             createdAt: string;
             status: components["schemas"]["SegmentReportStatus"];
-            /** @description The reporter's name, or the masked email (an***@gmail.com) when they have no name (spec 005 FR-034) */
+            /** @description The reporter's name, or the masked email (a***@gmail.com) when they have no name (spec 005 FR-034) */
             reporterLabel: string;
             statusNote: string | null;
             /** Format: date-time */

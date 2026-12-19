@@ -57,7 +57,7 @@ export function wordsOf(
 
 /**
  * The active sentences of a lesson as the editor shows them, in `idx` order, with the number of
- * open reports per sentence. `db` may be a transaction (the save answers what it wrote).
+ * open library reports (`on_library`) per sentence. `db` may be a transaction (the save answers what it wrote).
  */
 export async function editorSentences(db: Db, videoId: string): Promise<EditorSentenceDto[]> {
   const [rows, words, reports] = await Promise.all([
@@ -67,7 +67,12 @@ export async function editorSentences(db: Db, videoId: string): Promise<EditorSe
       select: { id: true, idx: true, start: true, end: true, words: true, wordFrom: true, wordTo: true, enrichPending: true },
     }),
     db.videoWords.findUnique({ where: { videoId }, select: { data: true } }),
-    db.segmentReport.groupBy({ by: ['segmentId'], where: { videoId, status: 'open' }, _count: { _all: true } }),
+    // reports made while the lesson was a learner's own lesson are never counted (security M1)
+    db.segmentReport.groupBy({
+      by: ['segmentId'],
+      where: { videoId, status: 'open', onLibrary: true },
+      _count: { _all: true },
+    }),
   ]);
   const raw = rawWords(words?.data);
   const open = new Map(reports.map((r) => [r.segmentId, r._count._all]));

@@ -41,7 +41,8 @@ describe('migration moderator_lesson_editor', () => {
     const [first, second] = segmentIds;
     await prisma.$executeRaw`UPDATE segments SET edited_text = ${'Corrected text.'} WHERE id = ${second}::uuid`;
 
-    // rows as they were before the migration: no video id, no snapshot
+    // rows as they were before the migration: no video id, no snapshot (on_library comes from
+    // the later report_on_library migration)
     await prisma.$executeRawUnsafe(`
       ALTER TABLE segment_reports ALTER COLUMN video_id DROP NOT NULL,
         ALTER COLUMN snapshot_text DROP NOT NULL,
@@ -50,9 +51,9 @@ describe('migration moderator_lesson_editor', () => {
     const r1 = uuidv7();
     const r2 = uuidv7();
     await prisma.$executeRaw`
-      INSERT INTO segment_reports (id, user_id, segment_id, kind)
-      VALUES (${r1}::uuid, ${userId}::uuid, ${first}::uuid, 'wrong_answer'),
-             (${r2}::uuid, ${userId}::uuid, ${second}::uuid, 'wrong_proper_noun')`;
+      INSERT INTO segment_reports (id, user_id, segment_id, kind, on_library)
+      VALUES (${r1}::uuid, ${userId}::uuid, ${first}::uuid, 'wrong_answer', false),
+             (${r2}::uuid, ${userId}::uuid, ${second}::uuid, 'wrong_proper_noun', false)`;
     await backfill();
 
     const rows = await prisma.$queryRaw<

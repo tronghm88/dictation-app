@@ -38,6 +38,7 @@ describe('GET /moderation/lessons/{videoId} (spec 005 US2)', () => {
         segmentId,
         videoId,
         kind: 'wrong_answer',
+        onLibrary: true,
         status,
         snapshotText: 'x',
         snapshotStart: 0,

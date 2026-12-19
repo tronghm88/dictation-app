@@ -4,8 +4,10 @@ import { uuidv7 } from 'uuidv7';
 import { seedFixtureLesson } from '../../prisma/seed-fixture-lesson';
 import { SegmentReportsService } from '../../src/lesson-editor/reports.service';
 import { expectMatchesContract } from '../contract/openapi-validator';
-import { auth, moderator, replaceSentence } from './editor-fixture';
+import { auth, getLesson, moderator, replaceSentence, type EditorSentenceDto } from './editor-fixture';
 import {
+  TEST_ORIGIN,
+  adminLogin,
   createAdmin,
   createTestApp,
   disconnectTestPrisma,
@@ -81,6 +83,7 @@ describe('moderation reports (spec 005 US4)', () => {
         videoId,
         kind: 'wrong_answer',
         createdAt: new Date(createdAt),
+        onLibrary: true,
         snapshotText: text,
         snapshotStart: 1,
         snapshotEnd: 2,
@@ -161,7 +164,7 @@ describe('moderation reports (spec 005 US4)', () => {
       latestAt: '2026-12-05T10:00:00.000Z',
     });
     expect(items[0]!.reports.map((r) => [r.id, r.reporterLabel])).toEqual([
-      [newest, 'an***@gmail.com'],
+      [newest, 'a***@gmail.com'],
       [expect.any(String), 'Minh'],
     ]);
     // FR-034: no full email and no user id anywhere in a moderator answer
@@ -215,6 +218,84 @@ describe('moderation reports (spec 005 US4)', () => {
     expect((await prisma.segmentReport.findUniqueOrThrow({ where: { id: ownReport.id } })).status).toBe(
       'open',
     );
+  });
+
+  it('reports made on a learner own lesson stay hidden after the admin moves it to the library (M1, FR-037)', async () => {
+    const mod = await moderator(app, prisma);
+    await createAdmin();
+    const cookie = await adminLogin(app);
+    const admin = {
+      get: (path: string) => http().get(path).set('Cookie', cookie),
+      move: (userId: string, videoIds: string[]) =>
+        http()
+          .post('/api/admin/library/move')
+          .set('Origin', TEST_ORIGIN)
+          .set('Cookie', cookie)
+          .send({ userId, videoIds }),
+      setStatus: (reportId: string) =>
+        http()
+          .put(`/api/admin/reports/${reportId}/status`)
+          .set('Origin', TEST_ORIGIN)
+          .set('Cookie', cookie)
+          .send({ status: 'resolved', note: null }),
+    };
+    const owner = await reporter('owner@example.com', 'Owner Name');
+    const own = await seedFixtureLesson(prisma, owner.userId, 'ownLesson01');
+    await report(owner.accessToken, own.segmentIds[1]!, 'my private note');
+    const ownReport = await prisma.segmentReport.findFirstOrThrow({ where: { videoId: own.videoId } });
+    expect(ownReport.onLibrary).toBe(false);
+
+    const moved = await admin.move(owner.userId, [own.videoId]);
+    expect(moved.status).toBe(200);
+    expect((await prisma.video.findUniqueOrThrow({ where: { id: own.videoId } })).userId).toBe(
+      await libraryAccountIdForTest(prisma),
+    );
+
+    // moderator: list, count, editor counts, the library list and the status change
+    const modList = await list(mod.accessToken);
+    expect(modList.body).toEqual({ items: [], page: 1, total: 0 });
+    expect((await list(mod.accessToken, { videoId: own.videoId })).body.total).toBe(0);
+    const modCount = await http().get('/api/moderation/reports/count').set('Authorization', auth(mod.accessToken));
+    expect(modCount.body).toEqual({ open: 0, byVideo: {} });
+    const modEditor = await getLesson(app, mod.accessToken, own.videoId);
+    expect(modEditor.status).toBe(200);
+    const modSentences = modEditor.body.timeline.sentences as EditorSentenceDto[];
+    expect(modSentences.every((s) => s.openReports === 0)).toBe(true);
+    const library = await http()
+      .get('/api/videos')
+      .query({ origin: 'library' })
+      .set('Authorization', auth(mod.accessToken));
+    expect(library.body.find((v: { id: string }) => v.id === own.videoId)).toMatchObject({ openReports: 0 });
+    const put = await setStatus(mod.accessToken, ownReport.id, { status: 'resolved', note: null });
+    expect(put.status).toBe(404);
+    expect(JSON.stringify([modList.body, modEditor.body])).not.toContain('my private note');
+
+    // admin: the same set
+    const adminList = await admin.get('/api/admin/reports');
+    expect(adminList.status).toBe(200);
+    expect(adminList.body.total).toBe(0);
+    expect((await admin.get('/api/admin/reports/count')).body).toEqual({ open: 0, byVideo: {} });
+    const adminEditor = await admin.get(`/api/admin/library/${own.videoId}/editor`);
+    expect(adminEditor.status).toBe(200);
+    expect(
+      (adminEditor.body.timeline.sentences as EditorSentenceDto[]).every((s) => s.openReports === 0),
+    ).toBe(true);
+    expect((await admin.setStatus(ownReport.id)).status).toBe(404);
+    expect((await prisma.segmentReport.findUniqueOrThrow({ where: { id: ownReport.id } })).status).toBe('open');
+
+    // a report made after the move is a library report and is shown
+    const other = await reporter('other@example.com', 'Other');
+    await report(other.accessToken, own.segmentIds[2]!, 'after the move');
+    const after = await list(mod.accessToken);
+    expect(after.body.total).toBe(1);
+    expect(after.body.items[0].reports.map((r: { note: string }) => r.note)).toEqual(['after the move']);
+    expect(
+      (await http().get('/api/moderation/reports/count').set('Authorization', auth(mod.accessToken))).body,
+    ).toEqual({ open: 1, byVideo: { [own.videoId]: 1 } });
+    const editorAfter = (await getLesson(app, mod.accessToken, own.videoId)).body.timeline
+      .sentences as EditorSentenceDto[];
+    expect(editorAfter.map((s) => s.openReports)).toEqual([0, 0, 1, 0, 0, 0, 0, 0, 0, 0]);
+    expect((await admin.get('/api/admin/reports')).body.total).toBe(1);
   });
 
   it('filters by status (default open) and pages 50 groups at a time', async () => {
@@ -380,7 +461,7 @@ describe('moderation reports (spec 005 US4)', () => {
 
     const page = await service.list('admin', {});
     expect(page.items[0]!.reports.map((r) => [r.reporterLabel, r.reporterName, r.reporterEmail])).toEqual([
-      ['bo***@example.com', null, 'bo@example.com'],
+      ['b***@example.com', null, 'bo@example.com'],
       ['Anna', 'Anna', 'anna@gmail.com'],
     ]);
     const id = page.items[0]!.reports[0]!.id;
