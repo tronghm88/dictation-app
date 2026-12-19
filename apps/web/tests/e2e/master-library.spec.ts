@@ -16,6 +16,7 @@ type LevelEstimate = Schemas['LevelEstimate'];
 type LibraryItem = Schemas['AdminLibraryDetail'];
 type Suggestion = Schemas['AdminSuggestionDetail'];
 type MetaRequest = Schemas['LibraryMetaRequest'];
+type InfoRequest = Schemas['InfoSaveRequest'];
 
 const NOW = '2026-12-13T08:00:00.000Z';
 const NEWS: Category = { id: '66666666-6666-4666-8666-000000000001', name: 'Tin tức' };
@@ -112,9 +113,9 @@ class LibraryBackend {
   library: LibraryItem[] = [];
   categories: Category[] = [NEWS, TRAVEL];
   suggestions: Suggestion[] = [];
-  /** Bodies of `POST /admin/library/youtube`, `PUT /admin/library/{id}/meta` and approvals. */
+  /** Bodies of `POST /admin/library/youtube`, `PUT /admin/library/{id}/editor/info` and approvals. */
   libraryAdds: unknown[] = [];
-  metaPuts: MetaRequest[] = [];
+  infoPuts: InfoRequest[] = [];
   approvals: MetaRequest[] = [];
   /** Own lessons in the worker queue (FR-028: the position counts these). */
   queuedBefore = 2;
@@ -205,6 +206,22 @@ class LibraryBackend {
         .map((c) => ({ ...c, lessonCount: count(c.id) }))
         .filter((c) => c.lessonCount > 0),
       uncategorizedCount: count(null),
+    };
+  }
+
+  /** `EditorVideo` of a library lesson (the admin editor's Info tab). */
+  private editorVideo(l: LibraryItem): Schemas['EditorVideo'] {
+    return {
+      id: l.id,
+      source: l.source,
+      youtubeId: l.source === 'youtube' ? 'lllllllllll' : null,
+      durationS: l.durationS,
+      title: l.title,
+      cefrLevel: l.cefrLevel,
+      categoryId: l.category?.id ?? null,
+      tags: l.tags,
+      levelEstimate: l.levelEstimate ? { level: l.levelEstimate.level, reasons: l.levelEstimate.reasons } : null,
+      infoUpdatedAt: null,
     };
   }
 
@@ -330,18 +347,30 @@ class LibraryBackend {
       const item = this.library.find((l) => l.id === detail[1]);
       return item ? json(route, 200, item) : problem(route, 404, 'not_found');
     }
-    const meta = /^\/library\/([^/]+)\/meta$/.exec(path);
-    if (method === 'PUT' && meta) {
-      const item = this.library.find((l) => l.id === meta[1]);
+    // Category, level and tags are set in the editor's Info tab (spec 005; the meta route is gone).
+    const editor = /^\/library\/([^/]+)\/editor$/.exec(path);
+    if (method === 'GET' && editor) {
+      const item = this.library.find((l) => l.id === editor[1]);
+      if (!item || item.status !== 'ready') return problem(route, 404, 'not_found');
+      return json(route, 200, {
+        video: this.editorVideo(item),
+        timeline: { version: 0, savedAt: null, savedBy: null, sentences: [] },
+        config: { longSentenceS: 15, longSentenceWords: 25, silenceS: 2, gapS: 3, nudgeS: 0.1, minWordS: 0.05 },
+      });
+    }
+    const info = /^\/library\/([^/]+)\/editor\/info$/.exec(path);
+    if (method === 'PUT' && info) {
+      const item = this.library.find((l) => l.id === info[1]);
       if (!item) return problem(route, 404, 'not_found');
-      const req = body as unknown as MetaRequest;
-      this.metaPuts.push(req);
+      const req = body as unknown as InfoRequest;
+      this.infoPuts.push(req);
+      item.title = req.title;
       item.category = this.categories.find((c) => c.id === req.categoryId) ?? null;
       item.cefrLevel = req.cefrLevel;
       item.tags = req.tags;
-      const { sentences: _sentences, ...rest } = item;
-      return json(route, 200, rest);
+      return json(route, 200, { ...this.editorVideo(item), infoUpdatedAt: NOW });
     }
+    if (method === 'GET' && path === '/reports/count') return json(route, 200, { open: 0, byVideo: {} });
     if (method === 'GET' && path === '/categories') {
       const items = this.categories.map((c, i) => ({
         ...c,
@@ -554,21 +583,25 @@ test('the admin adds a YouTube link and sets category, level and tags; the learn
   await expect(admin.page.getByRole('heading', { level: 1, name: 'Weather report' })).toBeVisible();
   await expect(admin.page.getByRole('heading', { name: 'Trình độ gợi ý: B1' })).toBeVisible();
 
-  // Category, the suggested level, a new tag and an existing tag offered by its prefix.
+  // Category, the suggested level and tags are set in the editor's Info tab (spec 005 T068–T070).
+  await admin.page.getByRole('link', { name: /^Sửa bài học/ }).click();
+  await expect(admin.page).toHaveURL(`/admin/library/${LIB(2)}/edit?section=info`);
   await admin.page.getByLabel('Chủ đề', { exact: true }).selectOption({ label: 'Tin tức' });
   await admin.page.getByRole('button', { name: 'Dùng trình độ này' }).click();
-  await expect(admin.page.getByLabel('Trình độ', { exact: true })).toHaveValue('B1');
-  const tagInput = admin.page.getByLabel('Thẻ (tối đa 10)');
+  await expect(admin.page.getByLabel('Trình độ (CEFR)')).toHaveValue('B1');
+  const tagInput = admin.page.getByLabel('Thẻ', { exact: true });
   await tagInput.fill('  Weather ');
   await tagInput.press('Enter');
-  await tagInput.fill('dai');
-  await admin.page.getByRole('button', { name: '+ daily life' }).click();
+  await tagInput.fill('daily life');
+  await admin.page.getByRole('button', { name: 'Thêm thẻ' }).click();
   await expect(admin.page.getByRole('list', { name: 'Thẻ của bài' })).toContainText('weather');
-  await admin.page.getByRole('button', { name: 'Lưu' }).click();
-  await expect(admin.page.getByRole('status')).toHaveText('Đã lưu chủ đề, trình độ và thẻ.');
-  expect(backend.metaPuts).toEqual([
-    { categoryId: NEWS.id, cefrLevel: 'B1', tags: ['weather', 'daily life'] },
+  await admin.page.getByRole('button', { name: 'Lưu', exact: true }).click();
+  await expect(admin.page.getByRole('status')).toHaveText('Đã lưu.');
+  expect(backend.infoPuts).toEqual([
+    { baseUpdatedAt: null, title: 'Weather report', categoryId: NEWS.id, cefrLevel: 'B1', tags: ['weather', 'daily life'] },
   ]);
+  await admin.page.getByRole('link', { name: '← Về bài học' }).click();
+  await expect(admin.page.locator('dl')).toContainText('Tin tức');
   await admin.page.getByRole('link', { name: '← Thư viện' }).click();
   await expect(admin.page.getByRole('row', { name: /Weather report/ })).toContainText('Tin tức');
   await admin.context.close();
@@ -649,8 +682,10 @@ test('a learner suggests an own lesson and the admin approves it into the librar
 
   // The link opens the new library lesson with the chosen metadata.
   await admin.page.getByRole('link', { name: 'Mở bài trong thư viện' }).click();
-  await expect(admin.page.getByLabel('Chủ đề', { exact: true })).toHaveValue(TRAVEL.id);
-  await expect(admin.page.getByLabel('Trình độ', { exact: true })).toHaveValue('A2');
+  const facts = admin.page.locator('dl');
+  await expect(facts).toContainText('Du lịch');
+  await expect(facts).toContainText('A2');
+  await expect(facts).toContainText('small talk');
   await admin.context.close();
 
   // The own lesson stays; the library copy is in its category.
