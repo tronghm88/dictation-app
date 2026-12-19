@@ -1,8 +1,11 @@
+import { Logger } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { uuidv7 } from 'uuidv7';
 import { userScoped } from '../common/db/user-scoped';
 import type { TranscribeResultIn } from './ingest-payloads';
 import { recheckVocabItems } from './vocab-recheck';
+
+const logger = new Logger('storeLessonData');
 
 /**
  * Stores the prepared content of one lesson inside the caller's transaction (Principle VI),
@@ -15,6 +18,11 @@ import { recheckVocabItems } from './vocab-recheck';
  *
  * The result must already be validated (`checkTranscribeResult`). `videoId` must belong to
  * `userId` (checked here, Principle III).
+ *
+ * A lesson whose timeline was saved by the lesson editor (`timeline_version > 0`, spec 005
+ * research R3) keeps its sentences and vocabulary: only the words are stored (the caller still
+ * updates the `videos` row) and a warning names the lesson, so a re-run never overwrites a
+ * moderator's work.
  */
 export async function storeLessonData(
   tx: Prisma.TransactionClient,
@@ -22,12 +30,17 @@ export async function storeLessonData(
   videoId: string,
   r: TranscribeResultIn,
 ): Promise<void> {
-  if ((await userScoped(tx.video, userId).count({ where: { id: videoId } })) !== 1) {
-    throw new Error(`Lesson ${videoId} does not belong to the given account`);
-  }
+  const video = await userScoped(tx.video, userId).findFirst({ where: { id: videoId }, select: { timelineVersion: true } });
+  if (!video) throw new Error(`Lesson ${videoId} does not belong to the given account`);
 
   const words = r.words as unknown as Prisma.InputJsonValue;
   await tx.videoWords.upsert({ where: { videoId }, create: { videoId, data: words }, update: { data: words } });
+  if (video.timelineVersion > 0) {
+    logger.warn(
+      `Lesson ${videoId} has an edited timeline (version ${video.timelineVersion}); sentences and vocabulary were not replaced`,
+    );
+    return;
+  }
 
   await tx.vocabItem.deleteMany({ where: { segment: { videoId } } });
   await tx.segment.deleteMany({ where: { videoId, idx: { notIn: r.segments.map((s) => s.idx) } } });
