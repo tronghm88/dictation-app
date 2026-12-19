@@ -3,7 +3,9 @@ import { Link, Outlet, useLocation } from 'react-router';
 import { mySettingsQueryKey } from '../../features/settings/settingsQuery';
 import { canSeeLibrary, limitsQueryKey } from '../../features/videos/videosQuery';
 import { useApi, useAuth } from '../auth/AuthContext';
-import { NAV_ITEMS } from './navItems';
+import { useOpenReportCount } from '../reportCount';
+import { useRole } from '../role';
+import { MODERATOR_REPORTS_ITEM, NAV_ITEMS } from './navItems';
 import type { NavItem } from './navItems';
 import styles from './AppLayout.module.css';
 
@@ -24,6 +26,12 @@ export function AppLayout() {
   // the learner's name (fast 20261219-113633); no greeting when none is set
   const settings = useQuery({ queryKey: mySettingsQueryKey, queryFn: () => api.get('/me/settings') });
   const name = settings.data?.name;
+  // "Báo lỗi bài học" with the open report count, for moderators only (spec 005 T077).
+  const { isModerator } = useRole();
+  const openReports = useOpenReportCount(isModerator);
+  const items = isModerator
+    ? NAV_ITEMS.flatMap((item) => (item.to === '/settings' ? [MODERATOR_REPORTS_ITEM, item] : [item]))
+    : NAV_ITEMS;
 
   return (
     <div className={styles.shell}>
@@ -41,8 +49,9 @@ export function AppLayout() {
       </header>
       <nav className={styles.nav} aria-label="Điều hướng chính">
         <ul className={styles.list}>
-          {NAV_ITEMS.map((item) => {
+          {items.map((item) => {
             const active = isActive(item, pathname);
+            const badge = item === MODERATOR_REPORTS_ITEM && openReports > 0 ? openReports : 0;
             return (
               <li key={item.to}>
                 <Link
@@ -57,6 +66,12 @@ export function AppLayout() {
                   <span className={styles.labelShort} aria-hidden="true">
                     {item.shortLabel}
                   </span>
+                  {badge > 0 && (
+                    <span className={styles.badge} data-testid="nav-open-reports">
+                      <span aria-hidden="true">{badge}</span>
+                      <span className={styles.srOnly}>({badge} báo cáo)</span>
+                    </span>
+                  )}
                 </Link>
               </li>
             );

@@ -781,14 +781,14 @@ describe('LessonPage "Sửa bài học" (spec 005 FR-009, T061)', () => {
       'GET /me/role': [json(200, { isModerator: false })],
     });
     await openLesson(fetch);
-    await waitFor(() => expect(calls(fetch, 'GET', '/me/role')).toHaveLength(1));
+    await waitFor(() => expect(calls(fetch, 'GET', '/me/role').length).toBeGreaterThan(0));
     expect(editLink()).not.toBeInTheDocument();
   });
 
   it('shows nothing on own lessons of a moderator', async () => {
     const fetch = backend({ 'GET /me/role': [json(200, { isModerator: true })] });
     await openLesson(fetch);
-    await waitFor(() => expect(calls(fetch, 'GET', '/me/role')).toHaveLength(1));
+    await waitFor(() => expect(calls(fetch, 'GET', '/me/role').length).toBeGreaterThan(0));
     expect(editLink()).not.toBeInTheDocument();
   });
 });

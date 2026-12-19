@@ -131,3 +131,20 @@ describe('EditorPage (spec 005 T054)', () => {
     ).toBeInTheDocument();
   });
 });
+
+describe('EditorPage ?at (spec 005 FR-035, T076)', () => {
+  it('builds the link with at only when no sentence number is given', () => {
+    expect(editorSearch('timeline', 3, 12.5)).toBe('?section=timeline&sentence=3');
+    expect(editorSearch('timeline', undefined, 12.5)).toBe('?section=timeline&at=12.5');
+  });
+
+  it('selects the sentence that covers the time', async () => {
+    renderApp(`/videos/${VID}/edit${editorSearch('timeline', undefined, 4.5)}`, backend());
+    expect(await screen.findByRole('region', { name: 'Câu 2' })).toBeInTheDocument();
+  });
+
+  it('selects the next sentence when the time falls in a gap (a deleted stretch)', async () => {
+    renderApp(`/videos/${VID}/edit${editorSearch('timeline', undefined, 3.5)}`, backend());
+    expect(await screen.findByRole('region', { name: 'Câu 2' })).toBeInTheDocument();
+  });
+});

@@ -12,6 +12,7 @@ import type { EditorApi, EditorLesson, SegmentReportCore, TimelineSaveResponse }
 import { TEXT } from './editorText';
 import { InfoTab } from './InfoTab';
 import { TimelineTab } from './TimelineTab';
+import { sentenceAt } from './timelineModel';
 import styles from './editor.module.css';
 
 export type EditorSection = 'info' | 'timeline';
@@ -21,11 +22,13 @@ export const editorLessonKey = (kind: EditorApi['kind'], videoId: string) => ['l
 
 /**
  * Search part of an editor link: `?section=…&sentence=N`, where `N` is the sentence number as
- * shown ("Câu N", 1-based).
+ * shown ("Câu N", 1-based). Without a sentence number, `at` (seconds) selects the sentence that
+ * covers that time (`&at=40.1`; a report on a retired sentence, FR-035).
  */
-export function editorSearch(section: EditorSection, sentence?: number): string {
+export function editorSearch(section: EditorSection, sentence?: number, at?: number): string {
   const q = new URLSearchParams({ section });
   if (sentence !== undefined) q.set('sentence', String(sentence));
+  else if (at !== undefined && Number.isFinite(at)) q.set('at', String(at));
   return `?${q.toString()}`;
 }
 
@@ -72,6 +75,11 @@ export function LessonEditor({ api, videoId, backTo }: LessonEditorProps) {
   const [initialSentence] = useState(() =>
     Number.isInteger(sentenceParam) && sentenceParam >= 1 ? sentenceParam - 1 : null,
   );
+  const atRaw = params.get('at');
+  const [initialAt] = useState(() => {
+    const t = atRaw === null || atRaw === '' ? Number.NaN : Number(atRaw);
+    return Number.isFinite(t) && t >= 0 ? t : null;
+  });
   const key = editorLessonKey(api.kind, videoId);
   const lesson = useQuery({
     queryKey: key,
@@ -236,6 +244,8 @@ export function LessonEditor({ api, videoId, backTo }: LessonEditorProps) {
   }
 
   const data = lesson.data;
+  const firstSentence =
+    initialSentence ?? (initialAt === null ? null : sentenceAt(data.timeline.sentences, initialAt));
   const tab = (id: EditorSection, label: string) => (
     <button
       type="button"
@@ -297,7 +307,7 @@ export function LessonEditor({ api, videoId, backTo }: LessonEditorProps) {
               videoId={videoId}
               lesson={data}
               active={section === 'timeline'}
-              initialSentence={initialSentence}
+              initialSentence={firstSentence}
               onDirtyChange={onTimelineDirty}
               onSaved={onTimelineSaved}
             />

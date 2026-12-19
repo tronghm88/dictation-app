@@ -24,6 +24,8 @@ const admin = () => import('../admin');
 
 /** Lesson editor (spec 005 R10): its own lazy chunk; the api allows only moderators. */
 const lessonEditor = () => import('../features/lesson-editor/EditorPage');
+/** Reports view of moderators (spec 005 T077): lazy, next to the editor chunk. */
+const moderationReports = () => import('../features/lesson-editor/ReportsPage');
 
 /**
  * Admin area (spec 003 US3–US7): its own lazy chunk, its own session (cookie) and layout.
@@ -85,6 +87,10 @@ export const routes: RouteObject[] = [
           {
             path: 'videos/:videoId/edit',
             lazy: async () => ({ Component: (await lessonEditor()).EditorPage }),
+          },
+          {
+            path: 'moderation/reports',
+            lazy: async () => ({ Component: (await moderationReports()).ReportsPage }),
           },
           { path: 'notebook', element: <NotebookPage /> },
           { path: 'flashcards', element: <FlashcardsPage /> },
