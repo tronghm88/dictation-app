@@ -6,7 +6,6 @@ import { codedProblem, json, mockBackend, problem, renderApp } from '../test/ren
 const SESSION = { email: 'admin@example.com', idleTimeoutMin: 30, maxSessionH: 8 };
 const ID = 'aaaaaaaa-0000-4000-8000-000000000001';
 const CAT_BIZ = 'bbbbbbbb-0000-4000-8000-000000000001';
-const CAT_TRAVEL = 'bbbbbbbb-0000-4000-8000-000000000002';
 
 const ESTIMATE = {
   level: 'B2',
@@ -38,21 +37,12 @@ const detail = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
-const CATEGORIES = {
-  items: [
-    { id: CAT_BIZ, name: 'Business', position: 0, lessonCount: 2 },
-    { id: CAT_TRAVEL, name: 'Travel', position: 1, lessonCount: 0 },
-  ],
-};
-
 function renderLesson(routes: Parameters<typeof mockBackend>[0] = {}, item = detail()) {
   const fetch = mockBackend({
     'POST /auth/refresh': [problem(401, 'Unauthorized')],
     'GET /admin/session': [json(200, SESSION)],
     [`GET /admin/library/${ID}`]: [json(200, item)],
     'GET /admin/library': [json(200, { items: [], page: 1, pageSize: 50, total: 0 })],
-    'GET /admin/categories': [json(200, CATEGORIES)],
-    'GET /admin/tags': [json(200, { items: ['job interview', 'jobs'] })],
     ...routes,
   });
   vi.stubGlobal('fetch', fetch);
@@ -69,76 +59,38 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe('LibraryLessonPage meta editor (spec 004 US6, T059)', () => {
-  it('saves category, level and normalised tags', async () => {
-    const { fetch } = renderLesson({
-      [`PUT /admin/library/${ID}/meta`]: [
-        json(200, { ...detail(), category: { id: CAT_BIZ, name: 'Business' }, cefrLevel: 'B1' }),
-      ],
-    });
-    const u = userEvent.setup();
-    const category = await screen.findByRole('combobox', { name: 'Chủ đề' });
-    await screen.findByRole('option', { name: 'Business' });
-    expect(
-      within(category)
-        .getAllByRole('option')
-        .map((o) => o.textContent),
-    ).toEqual(['Chưa phân loại', 'Business', 'Travel']);
-    await u.selectOptions(category, CAT_BIZ);
-    const level = screen.getByRole('combobox', { name: 'Trình độ' });
-    expect(level).toHaveValue('');
-    expect(within(level).getAllByRole('option')[0]).toHaveTextContent('Chưa có trình độ');
-    await u.selectOptions(level, 'B1');
-    await u.type(screen.getByLabelText('Thẻ (tối đa 10)'), '  Job   Interview {Enter}');
-    expect(within(screen.getByRole('list', { name: 'Thẻ của bài' })).getAllByRole('listitem')).toHaveLength(
-      2,
-    );
-    await u.click(screen.getByRole('button', { name: 'Bỏ thẻ interview' }));
-    await u.click(screen.getByRole('button', { name: 'Lưu' }));
-    expect(await screen.findByRole('status')).toHaveTextContent('Đã lưu chủ đề, trình độ và thẻ.');
-    expect(bodyOf(calls(fetch, 'PUT', `/api/admin/library/${ID}/meta`)[0])).toEqual({
-      categoryId: CAT_BIZ,
-      cefrLevel: 'B1',
-      tags: ['job interview'],
-    });
-  });
-
-  it('offers existing tags that start with the typed text', async () => {
-    const { fetch } = renderLesson();
-    const u = userEvent.setup();
-    await u.type(await screen.findByLabelText('Thẻ (tối đa 10)'), 'Jo');
-    const offered = await screen.findByRole('group', { name: 'Thẻ đã có' });
-    await waitFor(() =>
-      expect(fetch.mock.calls.some(([url]) => url === '/api/admin/tags?prefix=jo')).toBe(true),
-    );
-    await u.click(within(offered).getByRole('button', { name: '+ jobs' }));
-    expect(within(screen.getByRole('list', { name: 'Thẻ của bài' })).getByText(/jobs/)).toBeInTheDocument();
-  });
-
-  it('refuses an eleventh tag before calling the api, and shows invalid_tags from the api', async () => {
-    const tags = Array.from({ length: 10 }, (_, i) => `tag ${i}`);
+describe('LibraryLessonPage editor entry (spec 005 T083a, T083)', () => {
+  it('shows category, level and tags, and links to the Info tab of the editor with the open reports', async () => {
     const { fetch } = renderLesson(
-      { [`PUT /admin/library/${ID}/meta`]: [codedProblem(422, 'invalid_tags')] },
-      detail({ tags }),
+      { 'GET /admin/reports/count': [json(200, { open: 3, byVideo: { [ID]: 2 } })] },
+      detail({ category: { id: CAT_BIZ, name: 'Business' }, cefrLevel: 'B1', tags: ['interview', 'jobs'] }),
     );
-    const u = userEvent.setup();
-    await u.type(await screen.findByLabelText('Thẻ (tối đa 10)'), 'one more{Enter}');
-    expect(screen.getByRole('alert')).toHaveTextContent('Mỗi bài có tối đa 10 thẻ.');
-    await u.click(screen.getByRole('button', { name: 'Lưu' }));
-    expect(await screen.findByText(/Thẻ không hợp lệ/)).toBeInTheDocument();
-    expect(calls(fetch, 'PUT', `/api/admin/library/${ID}/meta`)).toHaveLength(1);
+    expect(await screen.findByText('Business')).toBeInTheDocument();
+    expect(screen.getByText('B1')).toBeInTheDocument();
+    expect(screen.getByText('interview, jobs')).toBeInTheDocument();
+    const link = screen.getByRole('link', { name: /^Sửa bài học/ });
+    expect(link).toHaveAttribute('href', `/admin/library/${ID}/edit?section=info`);
+    await waitFor(() => expect(within(link).getByTestId('open-reports')).toHaveTextContent('2'));
+    // The meta form is gone: no field, no save and no PUT …/meta.
+    expect(screen.queryByRole('combobox', { name: 'Chủ đề' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Lưu' })).not.toBeInTheDocument();
+    expect(fetch.mock.calls.some(([u]) => String(u).endsWith('/meta'))).toBe(false);
+  });
+
+  it('shows no badge without open reports, and no link for a lesson that is not ready', async () => {
+    renderLesson({}, detail({ status: 'processing' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Job interview basics' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /^Sửa bài học/ })).not.toBeInTheDocument();
   });
 });
 
 describe('LibraryLessonPage suggested level (spec 004 US7, T080)', () => {
-  it('shows the suggestion with reasons and hard words; "Dùng trình độ này" fills the level', async () => {
+  it('shows the suggestion with reasons and hard words (the level is set in the editor)', async () => {
     renderLesson();
-    const u = userEvent.setup();
     expect(await screen.findByRole('heading', { name: 'Trình độ gợi ý: B2' })).toBeInTheDocument();
     expect(screen.getByRole('list', { name: 'Lý do' })).toHaveTextContent('Nói nhanh');
     expect(screen.getByText(/negotiate, leverage/)).toBeInTheDocument();
-    await u.click(screen.getByRole('button', { name: 'Dùng trình độ này' }));
-    expect(screen.getByRole('combobox', { name: 'Trình độ' })).toHaveValue('B2');
+    expect(screen.queryByRole('button', { name: 'Dùng trình độ này' })).not.toBeInTheDocument();
   });
 
   it('says when there is no suggestion and asks for an estimate', async () => {
@@ -220,6 +172,6 @@ describe('LibraryLessonPage remove dialog (spec 004 US5, T066)', () => {
     renderLesson({}, detail({ removedAt: '2026-12-13T08:00:00Z' }));
     expect(await screen.findByText('Đã gỡ')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Gỡ khỏi thư viện' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Lưu' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /^Sửa bài học/ })).not.toBeInTheDocument();
   });
 });

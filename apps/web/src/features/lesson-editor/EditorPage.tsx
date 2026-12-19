@@ -4,12 +4,15 @@ import { Link, useBlocker, useParams, useSearchParams } from 'react-router';
 import { useApi } from '../../app/auth/AuthContext';
 import { Modal } from '../../app/Modal';
 import { roleQueryKey } from '../../app/role';
+import { AudioUrlSourceContext } from '../../player/audioUrlSource';
+import type { AudioUrlSource } from '../../player/audioUrlSource';
 import { DesktopOnly, useIsDictationCapable } from '../lesson/DesktopOnly';
 import { EditorGuardContext } from './editorGuard';
 import type { SaveHandler } from './editorGuard';
 import { createModeratorEditorApi, editorFailure } from './editorApi';
 import type { EditorApi, EditorLesson, SegmentReportCore, TimelineSaveResponse } from './editorApi';
 import { TEXT } from './editorText';
+import { HistoryPanel } from './HistoryPanel';
 import { InfoTab } from './InfoTab';
 import { TimelineTab } from './TimelineTab';
 import styles from './editor.module.css';
@@ -199,6 +202,21 @@ export function LessonEditor({ api, videoId, backTo }: LessonEditorProps) {
     [queryClient, api.kind, videoId],
   );
 
+  /** A restore is a new version: show it and start the Timeline draft again from it. */
+  const onRestored = useCallback(
+    (result: TimelineSaveResponse) => {
+      onTimelineSaved(result);
+      setEpochs((e) => ({ ...e, timeline: e.timeline + 1 }));
+    },
+    [onTimelineSaved],
+  );
+
+  /** Audio links of the editor's player: the api's own source when it has one (the admin's). */
+  const audioSource = useMemo<AudioUrlSource | null>(
+    () => (api.getAudioUrl ? (id) => api.getAudioUrl!(id) : null),
+    [api],
+  );
+
   const roleGone = lesson.isError && editorFailure(lesson.error).kind === 'not_moderator';
   useEffect(() => {
     if (roleGone) void queryClient.invalidateQueries({ queryKey: roleQueryKey });
@@ -291,16 +309,27 @@ export function LessonEditor({ api, videoId, backTo }: LessonEditorProps) {
           hidden={section !== 'timeline'}
         >
           <EditorGuardContext.Provider value={registerTimeline}>
-            <TimelineTab
-              key={epochs.timeline}
-              api={api}
-              videoId={videoId}
-              lesson={data}
-              active={section === 'timeline'}
-              initialSentence={initialSentence}
-              onDirtyChange={onTimelineDirty}
-              onSaved={onTimelineSaved}
-            />
+            <AudioUrlSourceContext.Provider value={audioSource}>
+              <TimelineTab
+                key={epochs.timeline}
+                api={api}
+                videoId={videoId}
+                lesson={data}
+                active={section === 'timeline'}
+                initialSentence={initialSentence}
+                onDirtyChange={onTimelineDirty}
+                onSaved={onTimelineSaved}
+              />
+            </AudioUrlSourceContext.Provider>
+            {api.restore && (
+              <HistoryPanel
+                api={api}
+                videoId={videoId}
+                currentVersion={data.timeline.version}
+                blocked={dirty.timeline}
+                onRestored={onRestored}
+              />
+            )}
           </EditorGuardContext.Provider>
         </div>
       )}

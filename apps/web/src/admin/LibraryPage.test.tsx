@@ -237,3 +237,30 @@ describe('LibraryLessonPage (spec 004 US1, T023)', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Không tìm thấy bài học này.');
   });
 });
+
+describe('LibraryPage editor entry (spec 005 T083)', () => {
+  it('has "Báo lỗi bài học" in the nav with the open count, and "Sửa bài học" on ready rows', async () => {
+    renderAdmin('/admin/library', {
+      'GET /admin/reports/count': [json(200, { open: 4, byVideo: { [ID_1]: 3 } })],
+    });
+    const nav = await screen.findByRole('navigation', { name: 'Quản trị' });
+    const reports = within(nav).getByRole('link', { name: /^Báo lỗi bài học/ });
+    expect(reports).toHaveAttribute('href', '/admin/reports');
+    await waitFor(() => expect(within(reports).getByTestId('open-reports')).toHaveTextContent('4'));
+
+    const ready = await row('Job interview basics');
+    const edit = within(ready).getByRole('link', { name: /^Sửa bài học/ });
+    expect(edit).toHaveAttribute('href', `/admin/library/${ID_1}/edit`);
+    expect(within(edit).getByTestId('open-reports')).toHaveTextContent('3');
+    // A queued lesson cannot be edited yet.
+    expect(within(await row('Unit 3')).queryByRole('link', { name: /^Sửa bài học/ })).not.toBeInTheDocument();
+  });
+
+  it('shows no badge when the count cannot be read', async () => {
+    renderAdmin('/admin/library');
+    const nav = await screen.findByRole('navigation', { name: 'Quản trị' });
+    await row('Job interview basics');
+    expect(within(nav).getByRole('link', { name: 'Báo lỗi bài học' })).toBeInTheDocument();
+    expect(screen.queryByTestId('open-reports')).not.toBeInTheDocument();
+  });
+});

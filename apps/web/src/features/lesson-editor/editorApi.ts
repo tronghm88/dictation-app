@@ -72,6 +72,11 @@ export interface EditorApi<R extends SegmentReportCore = SegmentReport> {
   reportCount(signal?: AbortSignal): Promise<SegmentReportCount>;
   /** `PUT {reports}/{reportId}/status`. */
   setReportStatus(reportId: string, body: ReportStatusRequest): Promise<R>;
+  /**
+   * Link to the stored audio of an audio lesson, for the editor's player. Optional: without it the
+   * player uses the learner api (`GET /videos/{id}/audio`, learner token).
+   */
+  getAudioUrl?(videoId: string): Promise<{ url: string }>;
 }
 
 /** The editor over the moderator routes (learner token; `403 not_moderator` once the role is gone). */

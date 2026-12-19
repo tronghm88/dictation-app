@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { useApi } from '../app/auth/AuthContext';
 import { createAudioPlayer } from './audio';
+import { AudioUrlSourceContext } from './audioUrlSource';
+import type { AudioUrlSource } from './audioUrlSource';
 import type { AudioPlayer } from './audio';
 import { createPlayerController, speedOptions } from './player-controller';
 import type { PlayerConfig, PlayerController, PlayerLike } from './player-controller';
@@ -33,6 +35,12 @@ type MountedPlayer = PlayerLike & { destroy(): void };
  */
 export function usePlayer(source: PlayerSource | null, config: PlayerConfig): UsePlayerResult {
   const api = useApi();
+  const injected = useContext(AudioUrlSourceContext);
+  /** Audio links: from `AudioUrlSourceContext` when provided, else the learner api. */
+  const getAudioUrl = useMemo<AudioUrlSource>(
+    () => injected ?? ((id) => api.getAudioUrl(id)),
+    [injected, api],
+  );
   const [host, setHost] = useState<HTMLDivElement | null>(null);
   const [state, setState] = useState<{
     status: PlayerStatus;
@@ -58,7 +66,7 @@ export function usePlayer(source: PlayerSource | null, config: PlayerConfig): Us
 
     const create = async (): Promise<MountedPlayer> => {
       if (kind === 'youtube') return createYouTubePlayer(mount, id, { onError: fail });
-      const { url } = await api.getAudioUrl(id);
+      const { url } = await getAudioUrl(id);
       if (cancelled) throw new Error('cancelled');
       /** A new link may be fetched once per load; a successful load allows the next one. */
       let refreshAllowed = true;
@@ -76,8 +84,7 @@ export function usePlayer(source: PlayerSource | null, config: PlayerConfig): Us
           refreshAllowed = false;
           refreshing = true;
           controller?.stop();
-          api
-            .getAudioUrl(id)
+          getAudioUrl(id)
             .then((fresh) => {
               if (!cancelled) audio.setSource(fresh.url);
             })
@@ -112,7 +119,7 @@ export function usePlayer(source: PlayerSource | null, config: PlayerConfig): Us
       setState({ status: 'loading', controller: null, speeds: [1] });
       setPlaying(false);
     };
-  }, [api, host, kind, id, padMs, minRangeS]);
+  }, [getAudioUrl, host, kind, id, padMs, minRangeS]);
 
   const attachHost = useCallback((el: HTMLDivElement | null) => setHost(el), []);
   return { attachHost, ...state, playing };
