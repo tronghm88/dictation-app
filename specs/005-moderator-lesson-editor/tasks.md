@@ -86,13 +86,13 @@ library access.
 **Independent test**: spec US1 — make one of two learners a moderator, check only they get the
 moderator tools, remove the role, check they are gone.
 
-- [ ] T028 [P] [US1] Integration tests: `PUT /admin/users/{id}/moderator` on/off, `409 not_active` for pending/disabled, kept when disabled, audit rows, `?moderator=true` filter, `isModerator` in rows, in `apps/api/test/integration/admin-users.spec.ts`
-- [ ] T029 [P] [US1] Integration tests: `GET /me/role`; `ModeratorGuard` → 403 on the next request after removal and for disabled accounts; moderator with `library_access=false` reads library lessons; `/moderation/*` 404 when `LIBRARY_ENABLED=false`; learner token on `/admin/*` refused, in `apps/api/test/integration/moderator-role.spec.ts`
-- [ ] T030 [P] [US1] Unit test for `loadViewer` / `readableVideoWhere` with the role in `apps/api/test/integration/lesson-access.spec.ts`
-- [ ] T031 [US1] Extend `Viewer` with `isModerator`, read `status` and `is_moderator`, and include the role in `libraryAccess` in `apps/api/src/common/db/lesson-access.ts`
-- [ ] T032 [US1] Create `ModeratorGuard` (after `JwtAuthGuard`; 403 `not_moderator`; 404 when the library is off) in `apps/api/src/auth/moderator.guard.ts`
-- [ ] T033 [P] [US1] Create `GET /me/role` in `apps/api/src/me/role.controller.ts` and a `MeModule` registered in `apps/api/src/app.module.ts`
-- [ ] T034 [US1] Add `setModerator`, the list filter and `isModerator` field to `apps/api/src/admin/admin-users.service.ts` and `PUT :id/moderator` + `moderator` query to `apps/api/src/admin/admin-users.controller.ts`
+- [X] T028 [P] [US1] Integration tests: `PUT /admin/users/{id}/moderator` on/off, `409 not_active` for pending/disabled, kept when disabled, audit rows, `?moderator=true` filter, `isModerator` in rows, in `apps/api/test/integration/admin-users.spec.ts`
+- [X] T029 [P] [US1] Integration tests: `GET /me/role`; `ModeratorGuard` → 403 on the next request after removal and for disabled accounts; moderator with `library_access=false` reads library lessons; `/moderation/*` 404 when `LIBRARY_ENABLED=false`; learner token on `/admin/*` refused, in `apps/api/test/integration/moderator-role.spec.ts`
+- [X] T030 [P] [US1] Unit test for `loadViewer` / `readableVideoWhere` with the role in `apps/api/test/integration/lesson-access.spec.ts`
+- [X] T031 [US1] Extend `Viewer` with `isModerator`, read `status` and `is_moderator`, and include the role in `libraryAccess` in `apps/api/src/common/db/lesson-access.ts`
+- [X] T032 [US1] Create `ModeratorGuard` (after `JwtAuthGuard`; 403 `not_moderator`; 404 when the library is off) in `apps/api/src/auth/moderator.guard.ts`
+- [X] T033 [P] [US1] Create `GET /me/role` in `apps/api/src/me/role.controller.ts` and a `MeModule` registered in `apps/api/src/app.module.ts`
+- [X] T034 [US1] Add `setModerator`, the list filter and `isModerator` field to `apps/api/src/admin/admin-users.service.ts` and `PUT :id/moderator` + `moderator` query to `apps/api/src/admin/admin-users.controller.ts`
 - [ ] T035 [P] [US1] Admin UI: "Moderator" column, "Chỉ moderator" filter, "Đặt làm moderator"/"Bỏ quyền moderator" with confirm text (ui-text.md) in `apps/web/src/admin/UsersPage.tsx` and `apps/web/src/admin/adminClient.ts`, tests in `apps/web/src/admin/UsersPage.test.tsx`
 - [ ] T036 [P] [US1] Learner role hook `useRole()` (TanStack Query on `GET /me/role`, refetch on window focus) in `apps/web/src/app/role.ts`, next to `apps/web/src/app/meta.ts` and outside the lazy editor chunk (the lesson page and nav import it), with a test in `apps/web/src/app/role.test.ts`
 
