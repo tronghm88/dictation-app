@@ -1,0 +1,434 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Dictation · Quản trị — Preview giao diện</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@500;600;700&family=Inter:wght@400;500;600&family=Fira+Code:wght@400;500&display=swap" rel="stylesheet" />
+<style>
+  /* Design system: Swiss / Minimal, light default, dense dashboard.
+     Brand palette = WGSN x Coloro S/S 27 key colours. Hex values are APPROXIMATIONS
+     converted from Coloro codes (hue-lightness-chroma), not official values.
+       Luminous Blue 125-28-38 · Energy Orange 018-57-34 · Pop Pink 151-73-22
+       Meadowland Green 050-61-19 · Clay 014-60-13
+     Brand colours decorate; red / green / amber keep the status meaning. */
+  :root {
+    /* Brand (Coloro approximations) */
+    --luminous-blue: #023e8f; --energy-orange: #df6430; --pop-pink: #f695c6;
+    --meadow: #869b58; --clay: #bc8375;
+    /* Brand tints: soft background + text colour that passes 4.5:1 on it */
+    --orange-soft: #fdeee6; --orange-ink: #a8441a;
+    --pink-soft: #fdecf5;   --pink-ink: #9e2a66;
+    --meadow-soft: #eef3e4; --meadow-ink: #4f6127;
+    --clay-soft: #f6ece8;   --clay-ink: #8a5246;
+    /* Semantic roles */
+    --primary: var(--luminous-blue); --primary-fg: #ffffff; --primary-soft: #e6eefa;
+    --accent: var(--energy-orange);
+    --bg: #faf8f6; --panel: #ffffff; --text: #141a26; --muted: #5b6475;
+    --line: #e4dfdb; --hover: #f3efec;
+    --green: #166534; --green-soft: #e7f6ec; --red: #b91c1c; --red-soft: #fdecec;
+    --amber: #b45309; --amber-soft: #fdf3e4; --focus: #2563eb;
+    --radius: 8px; --sidebar: 248px;
+    --font-head: 'Be Vietnam Pro', Inter, system-ui, sans-serif;
+    --font-body: Inter, system-ui, sans-serif;
+    --font-mono: 'Fira Code', ui-monospace, monospace;
+    color-scheme: light;
+  }
+  [data-theme="dark"] {
+    /* Dark: lighter tonal variants of the same hues, not inverted colours */
+    --luminous-blue: #8db4f5; --energy-orange: #f49a6e; --pop-pink: #f7a8d0;
+    --meadow: #afc283; --clay: #d8a99e;
+    --orange-soft: #3a2418; --orange-ink: #f49a6e;
+    --pink-soft: #3a1c2e;   --pink-ink: #f7a8d0;
+    --meadow-soft: #262f1a; --meadow-ink: #afc283;
+    --clay-soft: #33231f;   --clay-ink: #d8a99e;
+    --primary: var(--luminous-blue); --primary-fg: #0e1628; --primary-soft: #1c2d4f;
+    --bg: #0e1628; --panel: #172238; --text: #f8fafc; --muted: #94a3b8;
+    --line: #2c3a55; --hover: #1f2c46;
+    --green: #4ade80; --green-soft: #14321f; --red: #f87171; --red-soft: #3b1a1a;
+    --amber: #fbbf24; --amber-soft: #3a2c10; --focus: #93c5fd;
+    color-scheme: dark;
+  }
+  *, *::before, *::after { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.5 var(--font-body); color: var(--text); background: var(--bg); }
+  h1, h2, h3 { font-family: var(--font-head); margin: 0; }
+  button, input, select { font: inherit; color: inherit; }
+  :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+  .icon { width: 18px; height: 18px; flex: none; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+  /* App shell */
+  .shell { display: grid; grid-template-columns: var(--sidebar) 1fr; min-height: 100vh; transition: grid-template-columns .2s ease; }
+  .shell.collapsed { --sidebar: 64px; }
+  aside { background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; padding: 12px; gap: 4px; position: sticky; top: 0; height: 100vh; overflow: hidden; }
+  .brand { display: flex; align-items: center; gap: 10px; padding: 6px 8px 14px; font-family: var(--font-head); font-weight: 700; white-space: nowrap; }
+  .logo { width: 32px; height: 32px; border-radius: 8px; background: var(--primary); color: var(--primary-fg); display: grid; place-items: center; font-size: 15px; flex: none; }
+  .brand small { display: block; font: 500 12px var(--font-body); color: var(--muted); }
+  .nav-label { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); padding: 10px 10px 4px; white-space: nowrap; }
+  .nav a { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 10px; border-radius: var(--radius); color: var(--text); text-decoration: none; white-space: nowrap; cursor: pointer; transition: background .15s; }
+  .nav a:hover { background: var(--hover); }
+  .nav a[aria-current="page"] { background: var(--primary-soft); color: var(--primary); font-weight: 600; }
+  .nav .count { margin-left: auto; background: var(--red); color: #fff; font-size: 11px; font-weight: 600; border-radius: 999px; padding: 1px 7px; }
+  [data-theme="dark"] .nav .count { color: #0f172a; }
+  .shell.collapsed .label, .shell.collapsed .nav-label, .shell.collapsed .brand-text { display: none; }
+  .shell.collapsed .nav a { justify-content: center; padding: 0; position: relative; }
+  .shell.collapsed .nav .count { position: absolute; top: 2px; right: 2px; padding: 0 5px; }
+  .aside-foot { margin-top: auto; border-top: 1px solid var(--line); padding-top: 8px; }
+
+  .topbar { height: 56px; display: flex; align-items: center; gap: 12px; padding: 0 20px; background: var(--panel); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 5; }
+  .crumbs { color: var(--muted); font-size: 13px; }
+  .crumbs b { color: var(--text); font-weight: 600; }
+  .topbar .spacer { flex: 1; }
+  .user { display: flex; align-items: center; gap: 8px; padding: 4px 8px; border-radius: var(--radius); }
+  .avatar { width: 30px; height: 30px; border-radius: 50%; background: var(--primary-soft); color: var(--primary); display: grid; place-items: center; font-weight: 600; font-size: 12px; }
+
+  main { padding: 24px; max-width: 1280px; width: 100%; }
+  .page-head { display: flex; align-items: flex-end; gap: 16px; margin-bottom: 20px; flex-wrap: wrap; }
+  .page-head h1 { font-size: 22px; }
+  .page-head p { margin: 4px 0 0; color: var(--muted); }
+  .page-head .actions { margin-left: auto; display: flex; gap: 8px; }
+
+  /* Buttons */
+  .btn { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 14px; border-radius: var(--radius); border: 1px solid transparent; cursor: pointer; font-weight: 500; transition: background .15s, border-color .15s; }
+  .btn-primary { background: var(--primary); color: var(--primary-fg); }
+  .btn-primary:hover { filter: brightness(1.1); }
+  .btn-outline { background: var(--panel); border-color: var(--line); }
+  .btn-outline:hover { background: var(--hover); }
+  .btn-ghost { background: transparent; }
+  .btn-ghost:hover { background: var(--hover); }
+  .btn-danger { background: var(--red); color: #fff; }
+  .icon-btn { width: 36px; padding: 0; justify-content: center; }
+
+  /* KPI strip */
+  .kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 20px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
+  .kpi { padding: 14px 16px; }
+  .kpi .k-label { color: var(--muted); font-size: 13px; display: flex; align-items: center; gap: 6px; }
+  .kpi .k-value { font: 600 24px var(--font-head); margin-top: 4px; }
+  .kpi .k-delta { font-size: 12px; color: var(--green); }
+  .kpi .k-delta.down { color: var(--red); }
+
+  /* Toolbar + table */
+  .toolbar { display: flex; gap: 8px; padding: 12px; border-bottom: 1px solid var(--line); flex-wrap: wrap; align-items: center; }
+  .search { position: relative; flex: 1; min-width: 220px; max-width: 340px; }
+  .search .icon { position: absolute; left: 10px; top: 9px; color: var(--muted); }
+  .input, select.input { width: 100%; min-height: 36px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
+  .search .input { padding-left: 34px; }
+  select.input { width: auto; padding-right: 28px; }
+  .bulk { display: none; align-items: center; gap: 8px; margin-left: auto; background: var(--primary-soft); color: var(--primary); padding: 4px 6px 4px 12px; border-radius: var(--radius); font-weight: 500; }
+  .bulk.show { display: flex; }
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; min-width: 760px; }
+  th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th { font-size: 12px; font-weight: 600; color: var(--muted); background: var(--bg); position: sticky; top: 0; }
+  th button { all: unset; cursor: pointer; display: inline-flex; gap: 4px; align-items: center; }
+  tbody tr { transition: background .12s; }
+  tbody tr:hover { background: var(--hover); }
+  tbody tr.selected { background: var(--primary-soft); }
+  td.num, .mono { font-family: var(--font-mono); font-size: 13px; }
+  .person { display: flex; align-items: center; gap: 10px; }
+  .person small { display: block; color: var(--muted); }
+  .badge { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; }
+  .badge::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  .b-green { background: var(--green-soft); color: var(--green); }
+  .b-red { background: var(--red-soft); color: var(--red); }
+  .b-amber { background: var(--amber-soft); color: var(--amber); }
+  .b-blue { background: var(--primary-soft); color: var(--primary); }
+  .b-orange { background: var(--orange-soft); color: var(--orange-ink); }
+  .b-pink { background: var(--pink-soft); color: var(--pink-ink); }
+  .b-meadow { background: var(--meadow-soft); color: var(--meadow-ink); }
+  .b-clay { background: var(--clay-soft); color: var(--clay-ink); }
+  .b-blue::before, .b-plain::before, .b-orange::before, .b-pink::before, .b-meadow::before, .b-clay::before { display: none; }
+  .badge .icon { width: 12px; height: 12px; stroke-width: 3; }
+  .badge.has-icon::before { display: none; }
+  /* Brand accents */
+  .kpi { border-top: 3px solid var(--kpi, var(--primary)); }
+  .logo { background: var(--primary); position: relative; }
+  .logo::after { content: ''; position: absolute; right: -3px; top: -3px; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); border: 2px solid var(--panel); }
+  .nav a[aria-current="page"] { box-shadow: inset 3px 0 0 var(--accent); }
+  .av-0 { background: var(--primary-soft); color: var(--primary); }
+  .av-1 { background: var(--orange-soft); color: var(--orange-ink); }
+  .av-2 { background: var(--pink-soft); color: var(--pink-ink); }
+  .av-3 { background: var(--meadow-soft); color: var(--meadow-ink); }
+  .av-4 { background: var(--clay-soft); color: var(--clay-ink); }
+  .hero-band { height: 6px; border-radius: 999px; margin-bottom: 20px; background: linear-gradient(90deg, var(--luminous-blue) 0 40%, var(--energy-orange) 40% 55%, var(--pop-pink) 55% 70%, var(--meadow) 70% 85%, var(--clay) 85%); }
+  .swatch .chip.text { display: grid; place-items: center; font-weight: 600; font-size: 13px; }
+  .b-plain { border: 1px solid var(--line); color: var(--muted); }
+  input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--primary); cursor: pointer; }
+  .pager { display: flex; align-items: center; gap: 8px; padding: 10px 12px; color: var(--muted); font-size: 13px; }
+  .pager .spacer { flex: 1; }
+
+  /* Dialog */
+  dialog { border: 1px solid var(--line); border-radius: 12px; padding: 0; width: min(440px, 92vw); background: var(--panel); color: var(--text); box-shadow: 0 20px 40px rgb(0 0 0 / .18); }
+  dialog::backdrop { background: rgb(15 23 42 / .45); }
+  .dlg-head { display: flex; align-items: center; padding: 16px 20px 0; }
+  .dlg-head h2 { font-size: 17px; flex: 1; }
+  .dlg-body { padding: 12px 20px; color: var(--muted); }
+  .field { display: grid; gap: 6px; margin-top: 12px; color: var(--text); }
+  .field label { font-weight: 500; font-size: 13px; }
+  .field .help { font-size: 12px; color: var(--muted); }
+  .dlg-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 20px 16px; }
+
+  /* Toast */
+  .toast { position: fixed; right: 20px; bottom: 20px; background: var(--text); color: var(--bg); padding: 10px 16px; border-radius: var(--radius); transform: translateY(120%); opacity: 0; transition: .2s; }
+  .toast.show { transform: none; opacity: 1; }
+
+  /* Design-system page */
+  .ds-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+  .swatch { overflow: hidden; }
+  .swatch .chip { height: 56px; border-bottom: 1px solid var(--line); }
+  .swatch div:last-child { padding: 8px 10px; font-size: 12px; }
+  .ds-section { margin-bottom: 28px; }
+  .ds-section h2 { font-size: 16px; margin-bottom: 12px; }
+  .type-row { padding: 14px 16px; display: grid; grid-template-columns: 160px 1fr; gap: 12px; align-items: baseline; border-bottom: 1px solid var(--line); }
+  .type-row:last-child { border-bottom: 0; }
+  .type-row span:first-child { color: var(--muted); font-size: 12px; }
+  .placeholder { padding: 48px; text-align: center; color: var(--muted); }
+
+  @media (max-width: 1024px) { .kpis { grid-template-columns: repeat(2, 1fr); } }
+  @media (max-width: 768px) {
+    .shell, .shell.collapsed { grid-template-columns: 64px 1fr; }
+    .shell .label, .shell .nav-label, .shell .brand-text { display: none; }
+    .shell .nav a { justify-content: center; padding: 0; }
+    main { padding: 16px; }
+    .crumbs, .user .who { display: none; }
+  }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></symbol>
+  <symbol id="i-bulb" viewBox="0 0 24 24"><path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/></symbol>
+  <symbol id="i-tag" viewBox="0 0 24 24"><path d="M12 2H2v10l9.29 9.29c.94.94 2.48.94 3.42 0l6.58-6.58c.94-.94.94-2.48 0-3.42L12 2Z"/><path d="M7 7h.01"/></symbol>
+  <symbol id="i-flag" viewBox="0 0 24 24"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><path d="M4 22v-7"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></symbol>
+  <symbol id="i-logout" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></symbol>
+  <symbol id="i-panel" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+  <symbol id="i-sort" viewBox="0 0 24 24"><path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
+  <symbol id="i-palette" viewBox="0 0 24 24"><circle cx="13.5" cy="6.5" r=".5"/><circle cx="17.5" cy="10.5" r=".5"/><circle cx="8.5" cy="7.5" r=".5"/><circle cx="6.5" cy="12.5" r=".5"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.9 0 1.7-.8 1.7-1.7 0-.4-.2-.8-.4-1.1-.3-.3-.4-.7-.4-1.1 0-.9.8-1.7 1.7-1.7h2c3.1 0 5.6-2.5 5.6-5.6C22 6 17.5 2 12 2z"/></symbol>
+</svg>
+
+<div class="shell" id="shell">
+  <aside aria-label="Thanh bên quản trị">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">D</span>
+      <span class="brand-text">Dictation<small>Quản trị</small></span>
+    </div>
+    <nav class="nav" aria-label="Quản trị">
+      <div class="nav-label">Quản lý</div>
+      <a data-page="users" aria-current="page" title="Người dùng"><svg class="icon"><use href="#i-users"/></svg><span class="label">Người dùng</span></a>
+      <a data-page="library" title="Thư viện"><svg class="icon"><use href="#i-book"/></svg><span class="label">Thư viện</span></a>
+      <a data-page="suggestions" title="Đề xuất"><svg class="icon"><use href="#i-bulb"/></svg><span class="label">Đề xuất</span></a>
+      <a data-page="categories" title="Chủ đề"><svg class="icon"><use href="#i-tag"/></svg><span class="label">Chủ đề</span></a>
+      <a data-page="reports" title="Báo lỗi bài học"><svg class="icon"><use href="#i-flag"/></svg><span class="label">Báo lỗi bài học</span><span class="count"><span aria-hidden="true">3</span><span class="sr-only">(3 báo cáo đang mở)</span></span></a>
+      <div class="nav-label">Xem trước</div>
+      <a data-page="design" title="Design system"><svg class="icon"><use href="#i-palette"/></svg><span class="label">Design system</span></a>
+    </nav>
+    <div class="aside-foot nav">
+      <a id="logout" title="Đăng xuất"><svg class="icon"><use href="#i-logout"/></svg><span class="label">Đăng xuất</span></a>
+    </div>
+  </aside>
+
+  <div>
+    <header class="topbar">
+      <button class="btn btn-ghost icon-btn" id="collapse" aria-label="Thu gọn thanh bên"><svg class="icon"><use href="#i-panel"/></svg></button>
+      <div class="crumbs">Quản trị / <b id="crumb">Người dùng</b></div>
+      <div class="spacer"></div>
+      <button class="btn btn-ghost icon-btn" id="theme" aria-label="Đổi giao diện sáng / tối"><svg class="icon"><use href="#i-moon"/></svg></button>
+      <div class="user"><span class="avatar" aria-hidden="true">QT</span><span class="who">admin@example.com</span></div>
+    </header>
+
+    <main id="main"></main>
+  </div>
+</div>
+
+<dialog id="dlg" aria-labelledby="dlg-title">
+  <form method="dialog">
+    <div class="dlg-head"><h2 id="dlg-title">Mời người dùng</h2><button class="btn btn-ghost icon-btn" value="cancel" aria-label="Đóng"><svg class="icon"><use href="#i-x"/></svg></button></div>
+    <div class="dlg-body">
+      Người dùng sẽ nhận email để đặt mật khẩu.
+      <div class="field"><label for="f-email">Email</label><input class="input" id="f-email" type="email" placeholder="ten@vidu.com" /><span class="help">Dùng email mà người dùng sẽ đăng nhập.</span></div>
+      <div class="field"><label for="f-role">Vai trò</label><select class="input" id="f-role" style="width:100%"><option>Học viên</option><option>Kiểm duyệt viên</option><option>Quản trị viên</option></select></div>
+    </div>
+    <div class="dlg-foot"><button class="btn btn-outline" value="cancel">Hủy</button><button class="btn btn-primary" value="ok" id="dlg-ok">Gửi lời mời</button></div>
+  </form>
+</dialog>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+  // All data below is made-up sample data for the preview.
+  const users = [
+    ['Nguyễn Minh An', 'an.nguyen@example.com', 'Quản trị viên', 'active', 128, '2026-12-19'],
+    ['Trần Thu Hà', 'ha.tran@example.com', 'Kiểm duyệt viên', 'active', 342, '2026-12-20'],
+    ['Lê Quốc Bảo', 'bao.le@example.com', 'Học viên', 'active', 57, '2026-12-18'],
+    ['Phạm Gia Linh', 'linh.pham@example.com', 'Học viên', 'pending', 0, '—'],
+    ['Võ Thanh Tùng', 'tung.vo@example.com', 'Học viên', 'locked', 12, '2026-11-02'],
+    ['Đặng Mai Chi', 'chi.dang@example.com', 'Học viên', 'active', 201, '2026-12-20'],
+    ['Bùi Đức Huy', 'huy.bui@example.com', 'Kiểm duyệt viên', 'active', 95, '2026-12-17'],
+    ['Hoàng Ngọc Ánh', 'anh.hoang@example.com', 'Học viên', 'active', 23, '2026-12-15'],
+  ];
+  // Status keeps semantic colours AND an icon + text (never colour alone).
+  const status = {
+    active: ['b-green', 'Đang hoạt động', 'i-check'],
+    pending: ['b-amber', 'Chờ xác nhận', 'i-clock'],
+    locked: ['b-red', 'Đã khóa', 'i-lock'],
+  };
+  // Roles use brand colours (decorative, not status).
+  const roleBadge = (r) => ({ 'Quản trị viên': 'b-blue', 'Kiểm duyệt viên': 'b-pink', 'Học viên': 'b-clay' })[r];
+  const initials = (n) => n.split(' ').slice(-2).map((w) => w[0]).join('');
+  const titles = { users: 'Người dùng', library: 'Thư viện', suggestions: 'Đề xuất', categories: 'Chủ đề', reports: 'Báo lỗi bài học', design: 'Design system' };
+  let sortAsc = true;
+
+  function usersPage() {
+    const rows = [...users].sort((a, b) => sortAsc ? a[0].localeCompare(b[0], 'vi') : b[0].localeCompare(a[0], 'vi'));
+    return `
+      <div class="page-head">
+        <div><h1>Người dùng</h1><p>Quản lý tài khoản, vai trò và trạng thái.</p></div>
+        <div class="actions">
+          <button class="btn btn-outline">Xuất CSV</button>
+          <button class="btn btn-primary" id="invite"><svg class="icon"><use href="#i-plus"/></svg>Mời người dùng</button>
+        </div>
+      </div>
+      <div class="hero-band" aria-hidden="true"></div>
+      <section class="kpis" aria-label="Chỉ số nhanh">
+        <div class="card kpi" style="--kpi:var(--luminous-blue)"><div class="k-label">Tổng người dùng</div><div class="k-value">1.284</div><div class="k-delta">+36 tuần này</div></div>
+        <div class="card kpi" style="--kpi:var(--energy-orange)"><div class="k-label">Hoạt động 7 ngày</div><div class="k-value">642</div><div class="k-delta">+4,2%</div></div>
+        <div class="card kpi" style="--kpi:var(--pop-pink)"><div class="k-label">Chờ xác nhận</div><div class="k-value">18</div><div class="k-delta down">+5 so với tuần trước</div></div>
+        <div class="card kpi" style="--kpi:var(--meadow)"><div class="k-label">Kiểm duyệt viên</div><div class="k-value">7</div><div class="k-delta" style="color:var(--muted)">Không đổi</div></div>
+      </section>
+      <section class="card">
+        <div class="toolbar">
+          <div class="search"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><label class="sr-only" for="q">Tìm người dùng</label><input id="q" class="input" placeholder="Tìm theo tên hoặc email…" /></div>
+          <label class="sr-only" for="f1">Vai trò</label><select id="f1" class="input"><option>Mọi vai trò</option><option>Học viên</option><option>Kiểm duyệt viên</option><option>Quản trị viên</option></select>
+          <label class="sr-only" for="f2">Trạng thái</label><select id="f2" class="input"><option>Mọi trạng thái</option><option>Đang hoạt động</option><option>Chờ xác nhận</option><option>Đã khóa</option></select>
+          <div class="bulk" id="bulk"><span id="bulk-n"></span><button class="btn btn-ghost">Đổi vai trò</button><button class="btn btn-danger">Khóa</button></div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr>
+              <th style="width:40px"><input type="checkbox" id="all" aria-label="Chọn tất cả" /></th>
+              <th><button id="sort">Người dùng <svg class="icon" style="width:14px;height:14px"><use href="#i-sort"/></svg></button></th>
+              <th>Vai trò</th><th>Trạng thái</th><th style="text-align:right">Câu đã luyện</th><th>Hoạt động gần nhất</th><th style="width:48px"><span class="sr-only">Thao tác</span></th>
+            </tr></thead>
+            <tbody>
+              ${rows.map((u, i) => `
+                <tr>
+                  <td><input type="checkbox" class="row" aria-label="Chọn ${u[0]}" /></td>
+                  <td><div class="person"><span class="avatar av-${i % 5}" aria-hidden="true">${initials(u[0])}</span><div>${u[0]}<small>${u[1]}</small></div></div></td>
+                  <td><span class="badge ${roleBadge(u[2])}">${u[2]}</span></td>
+                  <td><span class="badge has-icon ${status[u[3]][0]}"><svg class="icon" aria-hidden="true"><use href="#${status[u[3]][2]}"/></svg>${status[u[3]][1]}</span></td>
+                  <td class="num" style="text-align:right">${u[4]}</td>
+                  <td class="mono">${u[5]}</td>
+                  <td><button class="btn btn-ghost icon-btn" aria-label="Thao tác cho ${u[0]}"><svg class="icon"><use href="#i-more"/></svg></button></td>
+                </tr>`).join('')}
+            </tbody>
+          </table>
+        </div>
+        <div class="pager"><span>Hiển thị 1–8 trong 1.284</span><span class="spacer"></span><button class="btn btn-outline" disabled>Trước</button><button class="btn btn-outline">Sau</button></div>
+      </section>`;
+  }
+
+  function designPage() {
+    const cs = getComputedStyle(document.documentElement);
+    const val = (v) => cs.getPropertyValue(v).trim();
+    const brand = [
+      ['Luminous Blue', '--luminous-blue', 'Coloro 125-28-38', 'Primary: nút chính, link, menu đang chọn'],
+      ['Energy Orange', '--energy-orange', 'Coloro 018-57-34', 'Accent: chấm logo, vạch menu, KPI, biểu đồ'],
+      ['Pop Pink', '--pop-pink', 'Coloro 151-73-22', 'Nhãn Kiểm duyệt viên, biểu đồ'],
+      ['Meadowland Green', '--meadow', 'Coloro 050-61-19', 'Nhãn chủ đề, biểu đồ (không dùng cho “thành công”)'],
+      ['Clay', '--clay', 'Coloro 014-60-13', 'Nhãn Học viên, nền ấm trung tính'],
+    ];
+    const tints = [['Blue', '--primary-soft', '--primary'], ['Orange', '--orange-soft', '--orange-ink'], ['Pink', '--pink-soft', '--pink-ink'], ['Meadow', '--meadow-soft', '--meadow-ink'], ['Clay', '--clay-soft', '--clay-ink']];
+    const semantic = [['Thành công', '--green-soft', '--green'], ['Lỗi', '--red-soft', '--red'], ['Cảnh báo', '--amber-soft', '--amber'], ['Thông tin', '--primary-soft', '--primary']];
+    const base = [['Nền', '--bg'], ['Panel', '--panel'], ['Chữ', '--text'], ['Chữ phụ', '--muted'], ['Viền', '--line']];
+    return `
+      <div class="page-head"><div><h1>Design system</h1><p>Swiss / Minimal · mật độ cao kiểu dashboard · hiệu ứng nhẹ (150–250ms) · bảng màu WGSN × Coloro S/S 27.</p></div></div>
+      <div class="hero-band" aria-hidden="true"></div>
+      <div class="ds-section"><h2>Màu thương hiệu (trang trí, không mang nghĩa trạng thái)</h2><div class="ds-grid">
+        ${brand.map(([n, v, code, use]) => `<div class="card swatch"><div class="chip" style="background:var(${v})"></div><div><b>${n}</b><br><span class="mono">${val(v)}</span> · <span style="color:var(--muted)">${code}</span><br><span style="color:var(--muted)">${use}</span></div></div>`).join('')}
+      </div><p style="color:var(--muted);font-size:12px;margin-top:8px">Hex là giá trị ước lượng đổi từ mã Coloro, cần đối chiếu với thư viện Coloro chính thức.</p></div>
+      <div class="ds-section"><h2>Nền nhạt + chữ (đạt ≥ 4.5:1)</h2><div class="ds-grid">
+        ${tints.map(([n, bg, ink]) => `<div class="card swatch"><div class="chip text" style="background:var(${bg});color:var(${ink})">Aa ${n}</div><div><span class="mono">${val(bg)} / ${val(ink)}</span></div></div>`).join('')}
+      </div></div>
+      <div class="ds-section"><h2>Màu trạng thái (giữ nguyên ý nghĩa)</h2><div class="ds-grid">
+        ${semantic.map(([n, bg, ink]) => `<div class="card swatch"><div class="chip text" style="background:var(${bg});color:var(${ink})">${n}</div><div><span class="mono">${val(ink)}</span></div></div>`).join('')}
+      </div></div>
+      <div class="ds-section"><h2>Màu nền và chữ</h2><div class="ds-grid">
+        ${base.map(([n, v]) => `<div class="card swatch"><div class="chip" style="background:var(${v})"></div><div><b>${n}</b><br><span class="mono">${val(v)}</span></div></div>`).join('')}
+      </div></div>
+      <div class="ds-section"><h2>Chữ</h2><div class="card">
+        <div class="type-row"><span>Tiêu đề · Be Vietnam Pro 700</span><span style="font:700 22px var(--font-head)">Quản lý thư viện bài học</span></div>
+        <div class="type-row"><span>Nội dung · Inter 400</span><span>Người dùng sẽ nhận email để đặt mật khẩu. Tiếng Việt có dấu hiển thị rõ ràng.</span></div>
+        <div class="type-row"><span>Số liệu · Fira Code</span><span class="mono">00:01:23.450 → 00:01:27.910 · 1.284</span></div>
+      </div></div>
+      <div class="ds-section"><h2>Nút và nhãn</h2><div class="card" style="padding:16px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <button class="btn btn-primary">Lưu</button><button class="btn btn-outline">Hủy</button><button class="btn btn-ghost">Bỏ qua</button><button class="btn btn-danger">Xóa</button>
+        <span class="badge has-icon b-green"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>Đã duyệt</span><span class="badge has-icon b-amber"><svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg>Chờ duyệt</span><span class="badge has-icon b-red"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg>Từ chối</span>
+        <span class="badge b-blue">B2</span><span class="badge b-orange">Mới</span><span class="badge b-pink">TED-Ed</span><span class="badge b-meadow">Khoa học</span><span class="badge b-clay">Đời sống</span>
+      </div></div>`;
+  }
+
+  function placeholder(page) {
+    return `<div class="page-head"><div><h1>${titles[page]}</h1></div></div><div class="card placeholder">Bản xem trước này chỉ làm mẫu trang <b>Người dùng</b> và <b>Design system</b>.<br>Các trang khác sẽ dùng cùng khung: thanh lọc + bảng dữ liệu + dialog.</div>`;
+  }
+
+  const main = document.getElementById('main');
+  function render(page) {
+    document.querySelectorAll('.nav a[data-page]').forEach((a) => {
+      if (a.dataset.page === page) a.setAttribute('aria-current', 'page');
+      else a.removeAttribute('aria-current');
+    });
+    document.getElementById('crumb').textContent = titles[page];
+    main.innerHTML = page === 'users' ? usersPage() : page === 'design' ? designPage() : placeholder(page);
+    if (page === 'users') wireUsers();
+  }
+
+  function wireUsers() {
+    const all = document.getElementById('all');
+    const boxes = [...document.querySelectorAll('.row')];
+    const update = () => {
+      const n = boxes.filter((b) => b.checked).length;
+      boxes.forEach((b) => b.closest('tr').classList.toggle('selected', b.checked));
+      document.getElementById('bulk').classList.toggle('show', n > 0);
+      document.getElementById('bulk-n').textContent = `Đã chọn ${n}`;
+      all.checked = n === boxes.length; all.indeterminate = n > 0 && n < boxes.length;
+    };
+    boxes.forEach((b) => b.addEventListener('change', update));
+    all.addEventListener('change', () => { boxes.forEach((b) => (b.checked = all.checked)); update(); });
+    document.getElementById('sort').addEventListener('click', () => { sortAsc = !sortAsc; render('users'); });
+    document.getElementById('invite').addEventListener('click', () => document.getElementById('dlg').showModal());
+  }
+
+  document.querySelectorAll('.nav a[data-page]').forEach((a) => {
+    a.tabIndex = 0;
+    const go = () => render(a.dataset.page);
+    a.addEventListener('click', go);
+    a.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } });
+  });
+  document.getElementById('logout').tabIndex = 0;
+  document.getElementById('collapse').addEventListener('click', () => document.getElementById('shell').classList.toggle('collapsed'));
+  document.getElementById('theme').addEventListener('click', () => {
+    const r = document.documentElement;
+    r.dataset.theme = r.dataset.theme === 'dark' ? '' : 'dark';
+    const current = document.querySelector('.nav a[aria-current]');
+    if (current && current.dataset.page === 'design') render('design');
+  });
+  const toast = document.getElementById('toast');
+  document.getElementById('dlg').addEventListener('close', (e) => {
+    if (e.target.returnValue === 'ok') { toast.textContent = 'Đã gửi lời mời.'; toast.classList.add('show'); setTimeout(() => toast.classList.remove('show'), 2200); }
+  });
+  render('users');
+</script>
+</body>
+</html>

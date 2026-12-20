@@ -1,6 +1,28 @@
 <!--
 Sync Impact Report
 ==================
+Version change: 6.0.0 → 6.1.0
+Bump rationale: MINOR — new section "Administration UI" added. Requested and approved by the
+project owner on 2026-12-20 (fast change 20261220-192028-admin-design-system). No principle is
+removed or redefined.
+
+Modified principles: none
+Added sections: Administration UI — the admin area MUST follow
+  design-system/dictation-admin/MASTER.md (WGSN × Coloro S/S 27 palette, status with icon + text,
+  WCAG AA in light and dark, self-hosted fonts, tokens, no UI kit without justification).
+Removed sections: none
+
+Templates:
+  ✅ .specify/templates/plan-template.md   — gates read from this file; no change needed
+  ✅ .specify/templates/spec-template.md   — no change needed
+  ✅ .specify/templates/tasks-template.md  — no change needed
+  ✅ design-system/dictation-admin/MASTER.md, preview.html — added with this version
+  ⚠ specs/003, 004, 005 admin pages        — restyled by fast change 20261220-192028
+
+Deferred TODOs: none
+
+Previous report (6.0.0)
+-----------------------
 Version change: 5.0.0 → 6.0.0
 Bump rationale: MAJOR — Principles I and III are redefined to add a Moderator role (feature
 005-moderator-lesson-editor): a learner chosen by the admin may read and edit the content of
@@ -229,6 +251,28 @@ Rationale: many values in the PRD are marked "tạm, để test" (temporary, for
 - **Scope**: English only. No payments or ads. No content sharing between learners, except
   lessons the admin puts in the master library.
 
+## Administration UI
+
+- The administration area (`apps/web/src/admin`, routes under `/admin`) MUST follow the admin
+  design system in `design-system/dictation-admin/MASTER.md`. A page file in
+  `design-system/dictation-admin/pages/` overrides the master for that page. The learner app is
+  not bound by it.
+- Brand colours (WGSN × Coloro S/S 27: Luminous Blue as primary, Energy Orange as accent, Pop
+  Pink, Meadowland Green, Clay) are decorative. Status MUST use the semantic colours (red error,
+  green success, amber warning) together with an icon and text, never colour alone.
+- Text MUST meet WCAG AA contrast (4.5:1; 3:1 for large text and UI graphics) in both light and
+  dark themes. Focus MUST stay visible, every action MUST work with the keyboard, and
+  `prefers-reduced-motion` MUST be respected.
+- Components MUST use the design tokens, not raw colour values. Fonts MUST be self-hosted; the
+  app MUST NOT load fonts or styles from a third-party CDN.
+- Adding a CSS framework or UI component kit MUST be justified in the plan's Complexity Tracking
+  section.
+- Code review of an admin UI change MUST check it against the design system. Changing the design
+  system itself is done by editing `MASTER.md` with the owner's approval.
+
+Rationale: one consistent, accessible admin experience; brand colours must not be mistaken for
+status; no third-party calls that expose administrators (Principle I); simplicity (Principle V).
+
 ## Development Workflow and Quality Gates
 
 - New or large work follows the SpecKit feature cycle (specify → clarify → plan → tasks →
@@ -260,4 +304,4 @@ Rationale: many values in the PRD are marked "tạm, để test" (temporary, for
 - Code review MUST check compliance with these principles. `CLAUDE.md` and the current
   `plan.md` provide runtime development guidance.
 
-**Version**: 6.0.0 | **Ratified**: 2026-12-05 | **Last Amended**: 2026-12-19
+**Version**: 6.1.0 | **Ratified**: 2026-12-05 | **Last Amended**: 2026-12-20
