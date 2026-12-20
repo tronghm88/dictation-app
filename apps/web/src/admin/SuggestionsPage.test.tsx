@@ -24,7 +24,13 @@ const suggestion = (over: Record<string, unknown> = {}) => ({
   status: 'pending',
   createdAt: '2026-12-12T08:00:00Z',
   learner: 'ne***@example.com',
-  lesson: { id: 'v-1', title: 'My commute', source: 'audio', durationS: 95, ...((over.lesson as object) ?? {}) },
+  lesson: {
+    id: 'v-1',
+    title: 'My commute',
+    source: 'audio',
+    durationS: 95,
+    ...((over.lesson as object) ?? {}),
+  },
   levelEstimate: ESTIMATE,
   ...over,
 });
@@ -43,7 +49,9 @@ function renderAt(path: string, routes: Parameters<typeof mockBackend>[0] = {}) 
         ],
       }),
     ],
-    'GET /admin/categories': [json(200, { items: [{ id: CAT, name: 'Daily life', position: 0, lessonCount: 0 }] })],
+    'GET /admin/categories': [
+      json(200, { items: [{ id: CAT, name: 'Daily life', position: 0, lessonCount: 0 }] }),
+    ],
     'GET /admin/tags': [json(200, { items: [] })],
     ...routes,
   });
@@ -52,7 +60,9 @@ function renderAt(path: string, routes: Parameters<typeof mockBackend>[0] = {}) 
 }
 
 const calls = (fetch: ReturnType<typeof mockBackend>, method: string, path: string) =>
-  fetch.mock.calls.filter(([u, i]) => (i as RequestInit).method === method && String(u).split('?')[0] === path);
+  fetch.mock.calls.filter(
+    ([u, i]) => (i as RequestInit).method === method && String(u).split('?')[0] === path,
+  );
 const bodyOf = (call: unknown[] | undefined) => JSON.parse(String((call?.[1] as RequestInit).body));
 
 afterEach(() => {
@@ -62,7 +72,9 @@ afterEach(() => {
 describe('SuggestionsPage (spec 004 US4, T053)', () => {
   it('lists pending suggestions with title, type, length, masked learner, suggested level and date', async () => {
     const { fetch } = renderAt('/admin/suggestions');
-    expect(await screen.findByRole('heading', { level: 1, name: 'Đề xuất của người học' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Đề xuất của người học' }),
+    ).toBeInTheDocument();
     const link = await screen.findByRole('link', { name: 'My commute' });
     const tr = link.closest('tr')!;
     expect(within(tr).getByText('Audio')).toBeInTheDocument();
@@ -72,6 +84,14 @@ describe('SuggestionsPage (spec 004 US4, T053)', () => {
     expect(within(tr).getByText('Chờ duyệt')).toBeInTheDocument();
     expect(screen.getByText('Đang chờ duyệt: 1')).toBeInTheDocument();
     expect(fetch.mock.calls.some(([u]) => u === '/api/admin/suggestions?status=pending')).toBe(true);
+  });
+
+  it('shows each status as a badge with a semantic tone, an icon and its text (admin design system)', async () => {
+    renderAt('/admin/suggestions');
+    const link = await screen.findByRole('link', { name: 'My commute' });
+    const badge = within(link.closest('tr')!).getByText('Chờ duyệt');
+    expect(badge).toHaveAttribute('data-tone', 'warning');
+    expect(badge.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
   });
 
   it('asks the api for another status', async () => {
@@ -150,9 +170,23 @@ describe('SuggestionPage (spec 004 US4, US6, US7; T053)', () => {
     );
   });
 
+  it('shows the decided status as a success badge with an icon (admin design system)', async () => {
+    renderAt(`/admin/suggestions/${SID}`, {
+      [`GET /admin/suggestions/${SID}`]: [
+        json(200, { ...suggestion({ status: 'approved' }), sentences: [] }),
+      ],
+    });
+    const badge = await screen.findByText('Đã duyệt');
+    expect(badge).toHaveAttribute('data-tone', 'success');
+    expect(badge.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+  });
+
   it('has no decision actions on a decided suggestion', async () => {
     renderAt(`/admin/suggestions/${SID}`, {
-      [`GET /admin/suggestions/${SID}`]: [json(200, { ...suggestion({ status: 'approved' }), sentences: [] })],
+      [`GET /admin/suggestions/${SID}`]: [
+        json(200, { ...suggestion({ status: 'approved' }), sentences: [] }),
+      ],
     });
     expect(await screen.findByText('Đã duyệt')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Duyệt vào thư viện' })).not.toBeInTheDocument();

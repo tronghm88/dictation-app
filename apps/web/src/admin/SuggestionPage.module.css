@@ -1,0 +1,81 @@
+/* One suggestion (admin design system, MASTER.md §4–5). Tokens only.
+ * Wide screens: facts and sentences on the left, level and decision on the right.
+ * DOM order stays facts → level/decision → sentences, so small screens read the same way. */
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.layout > * {
+  margin-bottom: 0;
+}
+
+@media (min-width: 1024px) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr) minmax(320px, 400px);
+    /* The tall right column must not stretch the facts row. */
+    grid-template-rows: auto 1fr;
+    grid-template-areas:
+      'facts side'
+      'sentences side';
+  }
+
+  .facts {
+    grid-area: facts;
+  }
+
+  .side {
+    grid-area: side;
+  }
+
+  .sentencesCard {
+    grid-area: sentences;
+  }
+}
+
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.side > * {
+  margin-bottom: 0;
+}
+
+.confirm {
+  padding: 16px;
+  border-color: var(--color-red);
+  border-top-width: 3px;
+}
+
+.confirmText {
+  margin: 0 0 4px;
+}
+
+.sentences {
+  margin: 0;
+  padding: 4px 16px 4px 44px;
+}
+
+.sentences li {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--color-line);
+}
+
+.sentences li:last-child {
+  border-bottom: 0;
+}
+
+.sentences li::marker {
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  color: var(--color-muted);
+}
+
+.sentenceText {
+  display: block;
+}

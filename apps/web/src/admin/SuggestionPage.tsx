@@ -10,8 +10,10 @@ import { libraryQueryKey } from './LibraryPage';
 import { SOURCE_LABEL, formatLength, libraryTitle } from './libraryFormat';
 import { MetaFields, categoriesQueryKey } from './MetaFields';
 import type { MetaValue } from './MetaFields';
-import { SUGGESTION_STATUS_LABEL, suggestionsQueryKey } from './SuggestionsPage';
-import styles from './admin.module.css';
+import { SuggestionStatusBadge, suggestionsQueryKey } from './SuggestionsPage';
+import { PageHeader } from './ui/PageHeader';
+import ui from './ui/ui.module.css';
+import styles from './SuggestionPage.module.css';
 
 const dateFmt = new Intl.DateTimeFormat('vi-VN', { dateStyle: 'short', timeStyle: 'short' });
 
@@ -63,7 +65,11 @@ export function SuggestionPage() {
     onSuccess: (res) => {
       const others =
         res && res.autoRejected > 0 ? ` ${res.autoRejected} đề xuất khác của cùng video đã bị từ chối.` : '';
-      setMessage({ kind: 'success', text: `Đã thêm vào thư viện.${others}`, libraryVideoId: res?.libraryVideoId });
+      setMessage({
+        kind: 'success',
+        text: `Đã thêm vào thư viện.${others}`,
+        libraryVideoId: res?.libraryVideoId,
+      });
     },
     onError: (err) => setMessage({ kind: 'error', text: decisionError(err) }),
     onSettled: settle,
@@ -79,11 +85,8 @@ export function SuggestionPage() {
     },
   });
 
-  const back = (
-    <p>
-      <Link to="/admin/suggestions">← Đề xuất</Link>
-    </p>
-  );
+  const backLink = <Link to="/admin/suggestions">← Đề xuất</Link>;
+  const back = <div className={ui.pageBack}>{backLink}</div>;
 
   if (suggestion.isPending) {
     return (
@@ -120,84 +123,115 @@ export function SuggestionPage() {
 
   return (
     <>
-      {back}
-      <h1>{libraryTitle(item.lesson)}</h1>
+      <PageHeader back={backLink} title={libraryTitle(item.lesson)} />
       {message && (
         <p
           role={message.kind === 'error' ? 'alert' : 'status'}
           className={message.kind === 'error' ? 'alert-error' : 'alert-success'}
         >
-          {message.text}
-          {message.libraryVideoId && (
-            <>
-              {' '}
-              <Link to={`/admin/library/${encodeURIComponent(message.libraryVideoId)}`}>Mở bài trong thư viện</Link>
-            </>
-          )}
+          <span>
+            {message.text}
+            {message.libraryVideoId && (
+              <>
+                {' '}
+                <Link to={`/admin/library/${encodeURIComponent(message.libraryVideoId)}`}>
+                  Mở bài trong thư viện
+                </Link>
+              </>
+            )}
+          </span>
         </p>
       )}
-      <dl className={styles.facts}>
-        <dt>Loại</dt>
-        <dd>{SOURCE_LABEL[item.lesson.source]}</dd>
-        <dt>Độ dài</dt>
-        <dd>{formatLength(item.lesson.durationS)}</dd>
-        <dt>Người đề xuất</dt>
-        <dd>{item.learner}</dd>
-        <dt>Ngày đề xuất</dt>
-        <dd>{dateFmt.format(new Date(item.createdAt))}</dd>
-        <dt>Trạng thái</dt>
-        <dd>{SUGGESTION_STATUS_LABEL[item.status]}</dd>
-      </dl>
-      <LevelSuggestion
-        estimate={item.levelEstimate}
-        disabled={busy || !pending}
-        onUse={pending ? (level) => setMeta((m) => ({ ...m, cefrLevel: level })) : undefined}
-      />
-      {pending && (
-        <form onSubmit={onApprove} noValidate aria-labelledby="approve-title">
-          <h2 id="approve-title">Duyệt vào thư viện</h2>
-          <MetaFields value={meta} onChange={setMeta} disabled={busy} />
-          <div className={styles.actions}>
-            <button type="submit" className="btn" disabled={busy}>
-              Duyệt vào thư viện
-            </button>
-            <button
-              type="button"
-              className="btn btn-secondary"
-              disabled={busy}
-              onClick={() => setConfirmReject(true)}
+      <div className={styles.layout}>
+        <section className={`${ui.card} ${styles.facts}`}>
+          <dl className={`${ui.facts} ${ui.cardBody}`}>
+            <dt>Loại</dt>
+            <dd>{SOURCE_LABEL[item.lesson.source]}</dd>
+            <dt>Độ dài</dt>
+            <dd className={ui.mono}>{formatLength(item.lesson.durationS)}</dd>
+            <dt>Người đề xuất</dt>
+            <dd>{item.learner}</dd>
+            <dt>Ngày đề xuất</dt>
+            <dd className={ui.mono}>{dateFmt.format(new Date(item.createdAt))}</dd>
+            <dt>Trạng thái</dt>
+            <dd>
+              <SuggestionStatusBadge status={item.status} />
+            </dd>
+          </dl>
+        </section>
+        <div className={styles.side}>
+          <LevelSuggestion
+            estimate={item.levelEstimate}
+            disabled={busy || !pending}
+            onUse={pending ? (level) => setMeta((m) => ({ ...m, cefrLevel: level })) : undefined}
+          />
+          {pending && (
+            <form onSubmit={onApprove} noValidate aria-labelledby="approve-title" className={ui.card}>
+              <div className={ui.cardHeader}>
+                <h2 id="approve-title">Duyệt vào thư viện</h2>
+              </div>
+              <div className={ui.cardBody}>
+                <MetaFields value={meta} onChange={setMeta} disabled={busy} />
+                <div className={ui.formActions}>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    disabled={busy}
+                    onClick={() => setConfirmReject(true)}
+                  >
+                    Từ chối
+                  </button>
+                  <button type="submit" className="btn" disabled={busy}>
+                    Duyệt vào thư viện
+                  </button>
+                </div>
+              </div>
+            </form>
+          )}
+          {confirmReject && (
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="reject-title"
+              className={`${ui.card} ${styles.confirm}`}
             >
-              Từ chối
-            </button>
-          </div>
-        </form>
-      )}
-      {confirmReject && (
-        <div role="dialog" aria-modal="true" aria-labelledby="reject-title" className={styles.dialog}>
-          <p id="reject-title">Từ chối đề xuất này? Người học sẽ thấy bài không được thêm vào thư viện.</p>
-          <div className={styles.actions}>
-            <button type="button" className="btn btn-danger" disabled={busy} onClick={() => reject.mutate()}>
-              Từ chối
-            </button>
-            <button type="button" className="btn btn-secondary" onClick={() => setConfirmReject(false)}>
-              Hủy
-            </button>
-          </div>
+              <p id="reject-title" className={styles.confirmText}>
+                Từ chối đề xuất này? Người học sẽ thấy bài không được thêm vào thư viện.
+              </p>
+              <div className={ui.formActions}>
+                <button type="button" className="btn btn-secondary" onClick={() => setConfirmReject(false)}>
+                  Hủy
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-danger"
+                  disabled={busy}
+                  onClick={() => reject.mutate()}
+                >
+                  Từ chối
+                </button>
+              </div>
+            </div>
+          )}
         </div>
-      )}
-      <h2>Các câu ({sentences.length})</h2>
-      {sentences.length === 0 ? (
-        <p>Bài học này chưa có câu nào.</p>
-      ) : (
-        <ol className={styles.sentences} aria-label="Các câu trong bài">
-          {sentences.map((s) => (
-            <li key={s.idx}>
-              <span className={styles.sentenceText}>{s.text}</span>
-              {s.translationVi && <span className="hint">{s.translationVi}</span>}
-            </li>
-          ))}
-        </ol>
-      )}
+        <section className={`${ui.card} ${styles.sentencesCard}`} aria-labelledby="sentences-title">
+          <div className={ui.cardHeader}>
+            <h2 id="sentences-title">Các câu ({sentences.length})</h2>
+          </div>
+          {sentences.length === 0 ? (
+            <p className={ui.empty}>Bài học này chưa có câu nào.</p>
+          ) : (
+            <ol className={styles.sentences} aria-label="Các câu trong bài">
+              {sentences.map((s) => (
+                <li key={s.idx}>
+                  <span className={styles.sentenceText}>{s.text}</span>
+                  {s.translationVi && <span className="hint">{s.translationVi}</span>}
+                </li>
+              ))}
+            </ol>
+          )}
+        </section>
+      </div>
     </>
   );
 }

@@ -1,0 +1,23 @@
+/* Suggestions list (admin design system, MASTER.md §5). Tokens only. */
+/* Beats the left alignment of `ui.table th`. */
+th.numHead.numHead {
+  text-align: right;
+}
+
+.title {
+  min-width: 200px;
+  font-weight: 500;
+}
+
+.title a {
+  text-decoration: none;
+}
+
+.title a:hover {
+  text-decoration: underline;
+}
+
+/* `ui.num` loses to `ui.table td { text-align: left }`; right-align numbers here. */
+td.numCell.numCell {
+  text-align: right;
+}

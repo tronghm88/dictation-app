@@ -1,0 +1,78 @@
+/* Categories (admin design system, MASTER.md §5). Tokens only. */
+.addForm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px 12px;
+}
+
+.addField {
+  flex: 1 1 240px;
+  max-width: 420px;
+  margin: 0;
+}
+
+.withIcon {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Icon-only button (name comes from aria-label); 36px square target.
+ * `button.x.x` outranks `[data-admin-theme] .btn` padding. */
+button.iconButton.iconButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  padding: 0;
+}
+
+/* Lucide chevron-left/right turned 90° to point up/down. */
+.turn {
+  transform: rotate(90deg);
+}
+
+.danger:not(:disabled) {
+  color: var(--color-red);
+}
+
+/* Beats the left alignment of `ui.table th`. */
+th.numHead.numHead {
+  text-align: right;
+}
+
+th.actionsHead.actionsHead {
+  text-align: right;
+}
+
+/* `ui.num` loses to `ui.table td { text-align: left }`; right-align numbers here. */
+td.numCell.numCell {
+  text-align: right;
+}
+
+/* Keep the row's buttons on one line; the table scrolls inside its wrapper on small screens. */
+.actions.actions {
+  flex-wrap: nowrap;
+}
+
+.order {
+  width: 1%;
+  color: var(--color-muted);
+}
+
+.name {
+  min-width: 200px;
+}
+
+.renameForm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.renameForm :global(.input) {
+  flex: 1 1 180px;
+  width: auto;
+}
