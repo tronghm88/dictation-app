@@ -5,7 +5,11 @@ import { problemCode, problemMember } from '../api';
 import { useAdminAuth } from './AdminAuthContext';
 import type { AdminCategory } from './adminClient';
 import { categoriesQueryKey, useCategories } from './MetaFields';
-import styles from './admin.module.css';
+import { Icon } from './ui/Icon';
+import { PageHeader } from './ui/PageHeader';
+import { Badge } from './ui/StatusBadge';
+import ui from './ui/ui.module.css';
+import styles from './CategoriesPage.module.css';
 
 const NAME_MAX = 60;
 
@@ -115,7 +119,7 @@ export function CategoriesPage() {
 
   return (
     <>
-      <h1>Chủ đề bài học</h1>
+      <PageHeader title="Chủ đề bài học" />
       {message && (
         <p
           role={message.kind === 'error' ? 'alert' : 'status'}
@@ -124,124 +128,150 @@ export function CategoriesPage() {
           {message.text}
         </p>
       )}
-      <form onSubmit={onAdd} noValidate className={styles.toolbar} aria-label="Thêm chủ đề">
-        <div className="field">
-          <label className="field-label" htmlFor="category-name">
-            Tên chủ đề mới
-          </label>
-          <input
-            id="category-name"
-            className="input"
-            type="text"
-            maxLength={NAME_MAX}
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-          />
-        </div>
-        <button type="submit" className="btn" disabled={busy}>
-          Thêm chủ đề
-        </button>
-      </form>
-      {categories.isPending && (
-        <p role="status" className="page-status">
-          Đang tải…
-        </p>
-      )}
+      <section className={ui.card}>
+        <form
+          onSubmit={onAdd}
+          noValidate
+          className={`${ui.cardBody} ${styles.addForm}`}
+          aria-label="Thêm chủ đề"
+        >
+          <div className={`field ${styles.addField}`}>
+            <label className="field-label" htmlFor="category-name">
+              Tên chủ đề mới
+            </label>
+            <input
+              id="category-name"
+              className="input"
+              type="text"
+              maxLength={NAME_MAX}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
+          </div>
+          <button type="submit" className={`btn ${styles.withIcon}`} disabled={busy}>
+            <Icon name="plus" size={16} />
+            Thêm chủ đề
+          </button>
+        </form>
+      </section>
       {categories.isError && !categories.data && (
         <p role="alert" className="alert-error">
           Không tải được danh sách chủ đề. Hãy thử lại.
         </p>
       )}
-      {categories.data && items.length === 0 && <p>Chưa có chủ đề nào.</p>}
-      {items.length > 0 && (
-        <table className={styles.table}>
-          <thead>
-            <tr>
-              <th scope="col">Thứ tự</th>
-              <th scope="col">Tên</th>
-              <th scope="col">Số bài</th>
-              <th scope="col">Thao tác</th>
-            </tr>
-          </thead>
-          <tbody>
-            {items.map((c, i) => (
-              <tr key={c.id}>
-                <td>{i + 1}</td>
-                <td>
-                  {editing?.id === c.id ? (
-                    <form onSubmit={onRename} noValidate className={styles.actions}>
-                      <input
-                        id={`rename-${c.id}`}
-                        aria-label={`Tên mới của ${c.name}`}
-                        className="input"
-                        type="text"
-                        maxLength={NAME_MAX}
-                        value={editing.name}
-                        onChange={(e) => setEditing({ id: c.id, name: e.target.value })}
-                      />
-                      <button type="submit" className="btn" disabled={busy}>
-                        Lưu
-                      </button>
-                      <button type="button" className="btn btn-secondary" onClick={() => setEditing(null)}>
-                        Hủy
-                      </button>
-                    </form>
-                  ) : (
-                    c.name
-                  )}
-                </td>
-                <td>{c.lessonCount}</td>
-                <td>
-                  <div className={styles.actions}>
-                    <button
-                      type="button"
-                      className="btn btn-secondary"
-                      aria-label={`Đổi tên ${c.name}`}
-                      disabled={busy}
-                      onClick={() => {
-                        setMessage(null);
-                        setEditing({ id: c.id, name: c.name });
-                      }}
-                    >
-                      Đổi tên
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-secondary"
-                      aria-label={`Lên trên ${c.name}`}
-                      disabled={busy || i === 0}
-                      onClick={() => move(i, -1)}
-                    >
-                      ↑
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-secondary"
-                      aria-label={`Xuống dưới ${c.name}`}
-                      disabled={busy || i === items.length - 1}
-                      onClick={() => move(i, 1)}
-                    >
-                      ↓
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-secondary"
-                      aria-label={`Xóa ${c.name}`}
-                      disabled={busy}
-                      onClick={() => {
-                        setMessage(null);
-                        remove.mutate(c.id);
-                      }}
-                    >
-                      Xóa
-                    </button>
-                  </div>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
+      <section className={ui.card}>
+        {categories.isPending && (
+          <p role="status" className={`page-status ${ui.empty}`} aria-busy="true">
+            Đang tải…
+          </p>
+        )}
+        {categories.data && items.length === 0 && <p className={ui.empty}>Chưa có chủ đề nào.</p>}
+        {items.length > 0 && (
+          <div className={ui.tableWrap}>
+            <table className={ui.table}>
+              <thead>
+                <tr>
+                  <th scope="col" className={styles.numHead}>
+                    Thứ tự
+                  </th>
+                  <th scope="col">Tên</th>
+                  <th scope="col" className={styles.numHead}>
+                    Số bài
+                  </th>
+                  <th scope="col" className={styles.actionsHead}>
+                    Thao tác
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {items.map((c, i) => (
+                  <tr key={c.id}>
+                    <td className={`${ui.num} ${styles.numCell} ${styles.order}`}>{i + 1}</td>
+                    <td className={styles.name}>
+                      {editing?.id === c.id ? (
+                        <form onSubmit={onRename} noValidate className={styles.renameForm}>
+                          <input
+                            id={`rename-${c.id}`}
+                            aria-label={`Tên mới của ${c.name}`}
+                            className="input"
+                            type="text"
+                            maxLength={NAME_MAX}
+                            value={editing.name}
+                            onChange={(e) => setEditing({ id: c.id, name: e.target.value })}
+                          />
+                          <button type="submit" className="btn" disabled={busy}>
+                            Lưu
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-secondary"
+                            onClick={() => setEditing(null)}
+                          >
+                            Hủy
+                          </button>
+                        </form>
+                      ) : (
+                        <Badge tone="meadow">{c.name}</Badge>
+                      )}
+                    </td>
+                    <td className={`${ui.num} ${styles.numCell}`}>{c.lessonCount}</td>
+                    <td>
+                      <div className={`${ui.rowActions} ${styles.actions}`}>
+                        <button
+                          type="button"
+                          className={`btn btn-secondary ${styles.withIcon}`}
+                          aria-label={`Đổi tên ${c.name}`}
+                          disabled={busy}
+                          onClick={() => {
+                            setMessage(null);
+                            setEditing({ id: c.id, name: c.name });
+                          }}
+                        >
+                          <Icon name="edit" size={16} />
+                          Đổi tên
+                        </button>
+                        <button
+                          type="button"
+                          className={`btn btn-secondary ${styles.iconButton}`}
+                          aria-label={`Lên trên ${c.name}`}
+                          title="Lên trên"
+                          disabled={busy || i === 0}
+                          onClick={() => move(i, -1)}
+                        >
+                          <Icon name="chevronLeft" size={16} className={styles.turn} />
+                        </button>
+                        <button
+                          type="button"
+                          className={`btn btn-secondary ${styles.iconButton}`}
+                          aria-label={`Xuống dưới ${c.name}`}
+                          title="Xuống dưới"
+                          disabled={busy || i === items.length - 1}
+                          onClick={() => move(i, 1)}
+                        >
+                          <Icon name="chevronRight" size={16} className={styles.turn} />
+                        </button>
+                        <button
+                          type="button"
+                          className={`btn btn-secondary ${styles.withIcon} ${styles.danger}`}
+                          aria-label={`Xóa ${c.name}`}
+                          disabled={busy}
+                          onClick={() => {
+                            setMessage(null);
+                            remove.mutate(c.id);
+                          }}
+                        >
+                          <Icon name="trash" size={16} />
+                          Xóa
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
     </>
   );
 }

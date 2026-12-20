@@ -1,0 +1,29 @@
+{
+  "GET /admin/suggestions": {
+    "items": [
+      { "id": "s1", "status": "pending", "createdAt": "2026-12-18T08:00:00Z", "learner": "ne***@example.com", "lesson": { "id": "v-1", "title": "My commute", "source": "audio", "durationS": 95 }, "levelEstimate": { "level": "B1", "confidence": "high", "reasons": ["Tốc độ nói vừa phải"], "hardWords": ["commute"], "metrics": { "wpm": 130, "meanWords": 9, "unclearShare": 0.01, "words": 900 }, "promptVersion": "level-v1", "model": "local-model", "createdAt": "2026-12-18T08:00:00Z" } },
+      { "id": "s2", "status": "approved", "createdAt": "2026-12-17T10:30:00Z", "learner": "li***@example.com", "lesson": { "id": "v-2", "title": "How to order coffee in London like a local", "source": "youtube", "durationS": 412 }, "levelEstimate": null },
+      { "id": "s3", "status": "rejected", "createdAt": "2026-12-15T14:05:00Z", "learner": "t***@example.com", "lesson": { "id": "v-3", "title": "Job interview tips", "source": "audio", "durationS": 1830 }, "levelEstimate": { "level": "C1", "confidence": "medium", "reasons": [], "hardWords": [], "metrics": { "wpm": 160, "meanWords": 14, "unclearShare": 0.03, "words": 4200 }, "promptVersion": "level-v1", "model": "local-model", "createdAt": "2026-12-15T14:05:00Z" } }
+    ],
+    "pendingCount": 1
+  },
+  "GET /admin/suggestions/s1": {
+    "id": "s1", "status": "pending", "createdAt": "2026-12-18T08:00:00Z", "learner": "ne***@example.com",
+    "lesson": { "id": "v-1", "title": "My commute", "source": "audio", "durationS": 95 },
+    "levelEstimate": { "level": "B1", "confidence": "high", "reasons": ["Tốc độ nói vừa phải", "Câu ngắn, từ vựng hằng ngày"], "hardWords": ["commute", "timetable"], "metrics": { "wpm": 130, "meanWords": 9, "unclearShare": 0.01, "words": 900 }, "promptVersion": "level-v1", "model": "local-model", "createdAt": "2026-12-18T08:00:00Z" },
+    "sentences": [
+      { "idx": 0, "text": "Every morning.", "translationVi": null },
+      { "idx": 1, "text": "I take the bus to work.", "translationVi": "Tôi đi xe buýt đi làm." },
+      { "idx": 2, "text": "It usually takes about forty minutes.", "translationVi": "Thường mất khoảng bốn mươi phút." },
+      { "idx": 3, "text": "Sometimes I read a book on the way.", "translationVi": "Đôi khi tôi đọc sách trên đường." }
+    ]
+  },
+  "GET /admin/categories": {
+    "items": [
+      { "id": "c1", "name": "Business", "position": 0, "lessonCount": 3 },
+      { "id": "c2", "name": "Daily life", "position": 1, "lessonCount": 12 },
+      { "id": "c3", "name": "Travel", "position": 2, "lessonCount": 0 }
+    ]
+  },
+  "GET /admin/tags": { "items": ["commute"] }
+}

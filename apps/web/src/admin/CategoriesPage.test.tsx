@@ -45,6 +45,16 @@ describe('CategoriesPage (spec 004 US6, T059)', () => {
     expect(within(biz).getByRole('cell', { name: '3' })).toBeInTheDocument();
   });
 
+  it('uses icons, not arrow characters, on the move buttons (admin design system)', async () => {
+    renderCategories();
+    const biz = await row('Business');
+    for (const name of ['Lên trên Business', 'Xuống dưới Business']) {
+      const button = within(biz).getByRole('button', { name });
+      expect(button.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+      expect(button).not.toHaveTextContent(/[↑↓]/);
+    }
+  });
+
   it('adds a category and reloads the list', async () => {
     const { fetch } = renderCategories({
       'POST /admin/categories': [json(201, { id: 'new', name: 'Daily life', position: 2, lessonCount: 0 })],
@@ -69,7 +79,9 @@ describe('CategoriesPage (spec 004 US6, T059)', () => {
 
   it('renames a category', async () => {
     const { fetch } = renderCategories({
-      [`PATCH /admin/categories/${BIZ}`]: [json(200, { id: BIZ, name: 'Business English', position: 0, lessonCount: 3 })],
+      [`PATCH /admin/categories/${BIZ}`]: [
+        json(200, { id: BIZ, name: 'Business English', position: 0, lessonCount: 3 }),
+      ],
     });
     const u = userEvent.setup();
     await u.click(within(await row('Business')).getByRole('button', { name: 'Đổi tên Business' }));
