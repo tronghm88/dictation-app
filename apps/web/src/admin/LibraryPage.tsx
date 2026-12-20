@@ -5,17 +5,40 @@ import { Link, useLocation } from 'react-router';
 import { isApiError, problemCode, problemMember } from '../api';
 import { AdminEditLink } from './AdminEditLink';
 import { useAdminAuth } from './AdminAuthContext';
-import type { AdminLibraryItem, AdminLibraryPage } from './adminClient';
+import type { AdminLibraryItem, AdminLibraryPage, VideoStatus } from './adminClient';
 import { LIBRARY_STATUS_LABEL, SOURCE_LABEL, formatLength, libraryTitle } from './libraryFormat';
 import { CATEGORY_NONE, LEVEL_NOT_SET, categoriesQueryKey, useCategories } from './MetaFields';
 import { useAdminReportCount } from './useAdminReportCount';
-import styles from './admin.module.css';
+import { Badge, StatusBadge } from './ui/StatusBadge';
+import type { StatusTone } from './ui/StatusBadge';
+import type { IconName } from './ui/Icon';
+import { Icon } from './ui/Icon';
+import { PageHeader } from './ui/PageHeader';
+import ui from './ui/ui.module.css';
+import styles from './LibraryPage.module.css';
 
 export const libraryQueryKey = ['admin', 'library'] as const;
 
 const URL_MAX_LENGTH = 2048;
 /** ui-text `suggest.duplicate` ("This video is already in the library."). */
 const ALREADY_IN_LIBRARY = 'Video này đã có trong thư viện.';
+
+const STATUS_LOOK: Record<VideoStatus, { tone: StatusTone; icon: IconName }> = {
+  queued: { tone: 'warning', icon: 'clock' },
+  processing: { tone: 'warning', icon: 'refresh' },
+  ready: { tone: 'success', icon: 'check' },
+  failed: { tone: 'error', icon: 'alert' },
+};
+
+/** Lesson status with a semantic colour, an icon and its text (MASTER.md §2.3). */
+export function LibraryStatusBadge({ status }: { status: VideoStatus }) {
+  const look = STATUS_LOOK[status];
+  return (
+    <StatusBadge tone={look.tone} icon={look.icon}>
+      {LIBRARY_STATUS_LABEL[status]}
+    </StatusBadge>
+  );
+}
 
 const dateFmt = new Intl.DateTimeFormat('vi-VN', { dateStyle: 'short', timeStyle: 'short' });
 
@@ -64,48 +87,53 @@ function AddLibraryLinkForm() {
   }
 
   return (
-    <form onSubmit={onSubmit} noValidate aria-labelledby="library-add-title">
-      <h2 id="library-add-title">Thêm link YouTube</h2>
-      {message && (
-        <p
-          id="library-add-message"
-          role={message.kind === 'error' ? 'alert' : 'status'}
-          className={message.kind === 'error' ? 'alert-error' : 'alert-success'}
-        >
-          {message.text}
-          {message.existingId && (
-            <>
-              {' '}
-              <Link to={`/admin/library/${encodeURIComponent(message.existingId)}`}>Mở bài đã có</Link>
-            </>
-          )}
-        </p>
-      )}
-      <div className={styles.toolbar}>
-        <div className="field">
-          <label className="field-label" htmlFor="library-url">
-            Link YouTube
-          </label>
-          <input
-            id="library-url"
-            className="input"
-            type="url"
-            value={url}
-            maxLength={URL_MAX_LENGTH}
-            autoComplete="off"
-            spellCheck={false}
-            placeholder="https://www.youtube.com/watch?v=…"
-            aria-invalid={message?.kind === 'error' ? true : undefined}
-            aria-describedby={message ? 'library-add-message' : undefined}
-            onChange={(e) => {
-              setUrl(e.target.value);
-              setMessage(null);
-            }}
-          />
+    <form className={ui.card} onSubmit={onSubmit} noValidate aria-labelledby="library-add-title">
+      <div className={ui.cardHeader}>
+        <h2 id="library-add-title">Thêm link YouTube</h2>
+      </div>
+      <div className={ui.cardBody}>
+        {message && (
+          <p
+            id="library-add-message"
+            role={message.kind === 'error' ? 'alert' : 'status'}
+            className={message.kind === 'error' ? 'alert-error' : 'alert-success'}
+          >
+            {message.text}
+            {message.existingId && (
+              <>
+                {' '}
+                <Link to={`/admin/library/${encodeURIComponent(message.existingId)}`}>Mở bài đã có</Link>
+              </>
+            )}
+          </p>
+        )}
+        <div className={styles.addRow}>
+          <div className={`field ${styles.grow}`}>
+            <label className="field-label" htmlFor="library-url">
+              Link YouTube
+            </label>
+            <input
+              id="library-url"
+              className="input"
+              type="url"
+              value={url}
+              maxLength={URL_MAX_LENGTH}
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="https://www.youtube.com/watch?v=…"
+              aria-invalid={message?.kind === 'error' ? true : undefined}
+              aria-describedby={message ? 'library-add-message' : undefined}
+              onChange={(e) => {
+                setUrl(e.target.value);
+                setMessage(null);
+              }}
+            />
+          </div>
+          <button type="submit" className="btn" disabled={add.isPending}>
+            <Icon name="plus" />
+            {add.isPending ? 'Đang thêm…' : 'Thêm vào thư viện'}
+          </button>
         </div>
-        <button type="submit" className="btn" disabled={add.isPending}>
-          {add.isPending ? 'Đang thêm…' : 'Thêm vào thư viện'}
-        </button>
       </div>
     </form>
   );
@@ -169,20 +197,24 @@ function BulkCategoryForm({ videoIds, onDone }: BulkCategoryProps) {
 
   return (
     <form onSubmit={onSubmit} noValidate aria-label="Đặt chủ đề cho nhiều bài">
-      {message && (
-        <p
-          role={message.kind === 'error' ? 'alert' : 'status'}
-          className={message.kind === 'error' ? 'alert-error' : 'alert-success'}
-        >
-          {message.text}
-        </p>
+      {(message || categories.isError) && (
+        <div className={styles.messages}>
+          {message && (
+            <p
+              role={message.kind === 'error' ? 'alert' : 'status'}
+              className={message.kind === 'error' ? 'alert-error' : 'alert-success'}
+            >
+              {message.text}
+            </p>
+          )}
+          {categories.isError && (
+            <p role="alert" className="alert-error">
+              Không tải được danh sách chủ đề. Hãy thử lại.
+            </p>
+          )}
+        </div>
       )}
-      {categories.isError && (
-        <p role="alert" className="alert-error">
-          Không tải được danh sách chủ đề. Hãy thử lại.
-        </p>
-      )}
-      <div className={styles.toolbar}>
+      <div className={videoIds.length > 0 ? `${ui.toolbar} ${ui.bulkBar}` : ui.toolbar}>
         <div className="field">
           <label className="field-label" htmlFor="library-bulk-category">
             Chủ đề cho các bài đã chọn
@@ -206,6 +238,7 @@ function BulkCategoryForm({ videoIds, onDone }: BulkCategoryProps) {
           </select>
         </div>
         <button type="submit" className="btn" disabled={videoIds.length === 0 || save.isPending}>
+          <Icon name="tag" />
           Đặt chủ đề cho {videoIds.length} bài
         </button>
       </div>
@@ -240,109 +273,147 @@ export function LibraryPage() {
 
   return (
     <>
-      <h1>Thư viện bài học</h1>
+      <PageHeader title="Thư viện bài học" />
       {notice && (
         <p role="status" className="alert-success">
           {notice}
         </p>
       )}
       <AddLibraryLinkForm />
-      <h2>Bài trong thư viện</h2>
-      {library.isError && !data && (
-        <p role="alert" className="alert-error">
-          Không tải được thư viện. Hãy thử lại.
-        </p>
-      )}
-      {library.isPending && (
-        <p role="status" className="page-status">
-          Đang tải…
-        </p>
-      )}
-      {data && data.items.length === 0 && <p>Thư viện chưa có bài nào.</p>}
-      {data && data.items.length > 0 && <BulkCategoryForm videoIds={chosen} onDone={() => setSelected([])} />}
-      {data && data.items.length > 0 && (
-        <table className={styles.table}>
-          <thead>
-            <tr>
-              <th scope="col">
-                <input
-                  type="checkbox"
-                  aria-label="Chọn tất cả bài trong trang này"
-                  checked={allChosen}
-                  onChange={() => setSelected(allChosen ? [] : data.items.map((i) => i.id))}
-                />
-              </th>
-              <th scope="col">Tiêu đề</th>
-              <th scope="col">Loại</th>
-              <th scope="col">Độ dài</th>
-              <th scope="col">Trạng thái</th>
-              <th scope="col">Chủ đề</th>
-              <th scope="col">Trình độ</th>
-              <th scope="col">Người học đã bắt đầu</th>
-              <th scope="col">Ngày thêm</th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.items.map((item) => (
-              <tr key={item.id}>
-                <td>
-                  <input
-                    type="checkbox"
-                    aria-label={`Chọn ${libraryTitle(item)}`}
-                    checked={chosen.includes(item.id)}
-                    onChange={() => toggle(item.id)}
-                  />
-                </td>
-                <td>
-                  <Link to={`/admin/library/${encodeURIComponent(item.id)}`}>{libraryTitle(item)}</Link>
-                  {item.status === 'ready' && item.removedAt === null && (
-                    <div>
-                      <AdminEditLink videoId={item.id} openReports={reports.byVideo(item.id)} />
-                    </div>
-                  )}
-                </td>
-                <td>{SOURCE_LABEL[item.source]}</td>
-                <td>{formatLength(item.durationS)}</td>
-                <td>
-                  <span className={styles.badge}>{LIBRARY_STATUS_LABEL[item.status]}</span>
-                </td>
-                <td>{item.category?.name ?? CATEGORY_NONE}</td>
-                <td>
-                  {item.cefrLevel ?? LEVEL_NOT_SET}
-                  {!item.cefrLevel && item.levelEstimate && (
-                    <span className="hint"> (gợi ý {item.levelEstimate.level})</span>
-                  )}
-                </td>
-                <td>{item.learnersStarted}</td>
-                <td>{dateFmt.format(new Date(item.createdAt))}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-      {data && pages > 1 && (
-        <nav className={styles.pager} aria-label="Phân trang">
-          <button
-            type="button"
-            className="btn btn-secondary"
-            disabled={page <= 1}
-            onClick={() => openPage(page - 1)}
-          >
-            Trang trước
-          </button>
-          <span>
-            Trang {page} / {pages}
-          </span>
-          <button
-            type="button"
-            className="btn btn-secondary"
-            disabled={page >= pages}
-            onClick={() => openPage(page + 1)}
-          >
-            Trang sau
-          </button>
-        </nav>
-      )}
+      <section className={ui.card} aria-labelledby="library-list-title">
+        <div className={ui.cardHeader}>
+          <h2 id="library-list-title">Bài trong thư viện</h2>
+        </div>
+        {library.isError && !data && (
+          <div className={ui.cardBody}>
+            <p role="alert" className="alert-error">
+              Không tải được thư viện. Hãy thử lại.
+            </p>
+          </div>
+        )}
+        {library.isPending && (
+          <p role="status" className={`page-status ${ui.empty}`} aria-busy="true">
+            Đang tải…
+          </p>
+        )}
+        {data && data.items.length === 0 && <p className={ui.empty}>Thư viện chưa có bài nào.</p>}
+        {data && data.items.length > 0 && (
+          <BulkCategoryForm videoIds={chosen} onDone={() => setSelected([])} />
+        )}
+        {data && data.items.length > 0 && (
+          <div className={ui.tableWrap}>
+            <table className={ui.table}>
+              <thead>
+                <tr>
+                  <th scope="col" className={styles.checkCol}>
+                    <input
+                      type="checkbox"
+                      aria-label="Chọn tất cả bài trong trang này"
+                      checked={allChosen}
+                      onChange={() => setSelected(allChosen ? [] : data.items.map((i) => i.id))}
+                    />
+                  </th>
+                  <th scope="col">Tiêu đề</th>
+                  <th scope="col">Loại</th>
+                  <th scope="col" className={styles.numCell}>
+                    Độ dài
+                  </th>
+                  <th scope="col">Trạng thái</th>
+                  <th scope="col">Chủ đề</th>
+                  <th scope="col">Trình độ</th>
+                  <th scope="col" className={styles.numCell}>
+                    Người học đã bắt đầu
+                  </th>
+                  <th scope="col">Ngày thêm</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.items.map((item) => {
+                  const isChosen = chosen.includes(item.id);
+                  return (
+                    <tr key={item.id} className={isChosen ? ui.rowSelected : undefined}>
+                      <td className={styles.checkCol}>
+                        <input
+                          type="checkbox"
+                          aria-label={`Chọn ${libraryTitle(item)}`}
+                          checked={isChosen}
+                          onChange={() => toggle(item.id)}
+                        />
+                      </td>
+                      <td className={styles.titleCell}>
+                        <Link
+                          className={styles.titleLink}
+                          to={`/admin/library/${encodeURIComponent(item.id)}`}
+                        >
+                          {libraryTitle(item)}
+                        </Link>
+                        {item.status === 'ready' && item.removedAt === null && (
+                          <div className={styles.rowLink}>
+                            <AdminEditLink videoId={item.id} openReports={reports.byVideo(item.id)} />
+                          </div>
+                        )}
+                      </td>
+                      <td>
+                        <Badge>{SOURCE_LABEL[item.source]}</Badge>
+                      </td>
+                      <td className={`${ui.num} ${styles.numCell}`}>{formatLength(item.durationS)}</td>
+                      <td>
+                        <LibraryStatusBadge status={item.status} />
+                      </td>
+                      <td className={styles.nowrapCell}>
+                        {item.category ? (
+                          <Badge tone="meadow">{item.category.name}</Badge>
+                        ) : (
+                          <span className={ui.muted}>{CATEGORY_NONE}</span>
+                        )}
+                      </td>
+                      <td className={styles.levelCell}>
+                        {item.cefrLevel ? (
+                          <Badge tone="blue">{item.cefrLevel}</Badge>
+                        ) : (
+                          <span className={ui.muted}>{LEVEL_NOT_SET}</span>
+                        )}
+                        {!item.cefrLevel && item.levelEstimate && (
+                          <span className="hint"> (gợi ý {item.levelEstimate.level})</span>
+                        )}
+                      </td>
+                      <td className={`${ui.num} ${styles.numCell}`}>{item.learnersStarted}</td>
+                      <td className={`${ui.mono} ${styles.dateCell}`}>
+                        {dateFmt.format(new Date(item.createdAt))}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {data && pages > 1 && (
+          <nav className={`${ui.pager} ${styles.pager}`} aria-label="Phân trang">
+            <span>
+              Trang {page} / {pages}
+            </span>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              disabled={page <= 1}
+              onClick={() => openPage(page - 1)}
+            >
+              <Icon name="chevronLeft" />
+              Trang trước
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              disabled={page >= pages}
+              onClick={() => openPage(page + 1)}
+            >
+              Trang sau
+              <Icon name="chevronRight" />
+            </button>
+          </nav>
+        )}
+      </section>
     </>
   );
 }

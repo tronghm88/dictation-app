@@ -264,3 +264,33 @@ describe('LibraryPage editor entry (spec 005 T083)', () => {
     expect(screen.queryByTestId('open-reports')).not.toBeInTheDocument();
   });
 });
+
+describe('LibraryPage design system (fast 20261220-192028, admin-ui)', () => {
+  it('shows status with icon and text, level and category as badges, and the table in a scroll card', async () => {
+    renderAdmin('/admin/library', {
+      'GET /admin/library': [
+        page([
+          item({ category: { id: BUSINESS.id, name: 'Business' }, cefrLevel: 'B1' }),
+          ITEMS[1],
+          item({ id: 'aaaaaaaa-0000-4000-8000-000000000003', title: 'Broken', status: 'failed' }),
+        ]),
+      ],
+    });
+    const first = await row('Job interview basics');
+    expect(screen.getByRole('heading', { level: 1, name: 'Thư viện bài học' })).toBeInTheDocument();
+    for (const [title, text, tone] of [
+      ['Job interview basics', 'Sẵn sàng', 'success'],
+      ['Unit 3', 'Đang chờ', 'warning'],
+      ['Broken', 'Lỗi', 'error'],
+    ] as const) {
+      const status = within(await row(title)).getByText(text);
+      expect(status).toHaveAttribute('data-tone', tone);
+      expect(status.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+    }
+    expect(within(first).getByText('B1').className).toMatch(/brand-blue/);
+    expect(within(first).getByText('Business').className).toMatch(/brand-meadow/);
+    const table = screen.getByRole('table');
+    expect(table.parentElement?.className).toMatch(/tableWrap/);
+    expect(table.closest('section')?.className).toMatch(/card/);
+  });
+});

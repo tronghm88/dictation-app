@@ -175,3 +175,19 @@ describe('LibraryLessonPage remove dialog (spec 004 US5, T066)', () => {
     expect(screen.queryByRole('link', { name: /^Sửa bài học/ })).not.toBeInTheDocument();
   });
 });
+
+describe('LibraryLessonPage design system (fast 20261220-192028, admin-ui)', () => {
+  it('puts the back link above the only h1 and shows the status with icon and text', async () => {
+    renderLesson({}, detail({ cefrLevel: 'B1' }));
+    const h1 = await screen.findByRole('heading', { level: 1, name: 'Job interview basics' });
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    const back = screen.getByRole('link', { name: '← Thư viện' });
+    expect(h1.parentElement?.className).toMatch(/pageHeadText/);
+    expect(h1.parentElement?.contains(back)).toBe(true);
+    expect(back.compareDocumentPosition(h1) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const status = screen.getByText('Sẵn sàng');
+    expect(status).toHaveAttribute('data-tone', 'success');
+    expect(status.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+    expect(screen.getByText('B1').className).toMatch(/brand-blue/);
+  });
+});

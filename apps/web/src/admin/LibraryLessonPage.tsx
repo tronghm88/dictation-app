@@ -6,11 +6,16 @@ import { useAdminAuth } from './AdminAuthContext';
 import { AdminEditLink } from './AdminEditLink';
 import type { AdminLibraryDetail } from './adminClient';
 import { LevelSuggestion } from './LevelSuggestion';
-import { libraryQueryKey } from './LibraryPage';
-import { LIBRARY_STATUS_LABEL, SOURCE_LABEL, formatLength, libraryTitle } from './libraryFormat';
+import { LibraryStatusBadge, libraryQueryKey } from './LibraryPage';
+import { SOURCE_LABEL, formatLength, libraryTitle } from './libraryFormat';
 import { CATEGORY_NONE, LEVEL_NOT_SET } from './MetaFields';
 import { useAdminReportCount } from './useAdminReportCount';
-import styles from './admin.module.css';
+import { Icon } from './ui/Icon';
+import { PageHeader } from './ui/PageHeader';
+import { Badge, StatusBadge } from './ui/StatusBadge';
+import ui from './ui/ui.module.css';
+import admin from './admin.module.css';
+import styles from './LibraryLessonPage.module.css';
 
 const detailKey = (id: string) => [...libraryQueryKey, 'detail', id] as const;
 
@@ -26,7 +31,8 @@ function LessonActions({ item }: { item: AdminLibraryDetail }) {
   const [message, setMessage] = useState<Message | null>(null);
 
   const estimate = useMutation({
-    mutationFn: () => client.post<{ jobId: string }>(`/library/${encodeURIComponent(item.id)}/estimate-level`),
+    mutationFn: () =>
+      client.post<{ jobId: string }>(`/library/${encodeURIComponent(item.id)}/estimate-level`),
     onSuccess: () =>
       setMessage({
         kind: 'success',
@@ -45,7 +51,7 @@ function LessonActions({ item }: { item: AdminLibraryDetail }) {
   return (
     <>
       {item.status === 'ready' && (
-        <p>
+        <p className={styles.editLink}>
           <AdminEditLink videoId={item.id} section="info" openReports={reports.byVideo(item.id)} />
         </p>
       )}
@@ -59,7 +65,7 @@ function LessonActions({ item }: { item: AdminLibraryDetail }) {
         </p>
       )}
       {item.status === 'ready' && (
-        <p>
+        <p className={styles.estimate}>
           <button
             type="button"
             className="btn btn-secondary"
@@ -69,6 +75,7 @@ function LessonActions({ item }: { item: AdminLibraryDetail }) {
               estimate.mutate();
             }}
           >
+            <Icon name="refresh" size={16} />
             Ước lượng trình độ
           </button>
         </p>
@@ -113,7 +120,12 @@ function RemoveDialog({ item, onClose }: { item: AdminLibraryDetail; onClose(): 
   });
 
   return (
-    <div role="dialog" aria-modal="true" aria-labelledby="remove-title" className={styles.dialog}>
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="remove-title"
+      className={`${admin.dialog} ${styles.dialog}`}
+    >
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -130,7 +142,7 @@ function RemoveDialog({ item, onClose }: { item: AdminLibraryDetail; onClose(): 
         {canReturn ? (
           <fieldset>
             <legend className="field-label">Cách gỡ</legend>
-            <label className={styles.radio}>
+            <label className={admin.radio}>
               <input
                 type="radio"
                 name="remove-mode"
@@ -139,7 +151,7 @@ function RemoveDialog({ item, onClose }: { item: AdminLibraryDetail; onClose(): 
               />{' '}
               Trả lại cho người học ({item.movedFrom})
             </label>
-            <label className={styles.radio}>
+            <label className={admin.radio}>
               <input
                 type="radio"
                 name="remove-mode"
@@ -152,12 +164,12 @@ function RemoveDialog({ item, onClose }: { item: AdminLibraryDetail; onClose(): 
         ) : (
           <p>Bài và audio của bài sẽ bị xóa hẳn. Sổ từ vựng và thống kê của người học vẫn được giữ.</p>
         )}
-        <div className={styles.actions}>
-          <button type="submit" className="btn btn-danger" disabled={remove.isPending}>
-            {mode === 'return' ? 'Trả lại cho người học' : 'Xóa hẳn'}
-          </button>
+        <div className={styles.dialogActions}>
           <button type="button" className="btn btn-secondary" onClick={onClose}>
             Hủy
+          </button>
+          <button type="submit" className="btn btn-danger" disabled={remove.isPending}>
+            {mode === 'return' ? 'Trả lại cho người học' : 'Xóa hẳn'}
           </button>
         </div>
       </form>
@@ -175,11 +187,8 @@ export function LibraryLessonPage() {
     queryFn: () => client.get<AdminLibraryDetail>(`/library/${encodeURIComponent(id)}`),
   });
 
-  const back = (
-    <p>
-      <Link to="/admin/library">← Thư viện</Link>
-    </p>
-  );
+  const backLink = <Link to="/admin/library">← Thư viện</Link>;
+  const back = <div className={ui.pageBack}>{backLink}</div>;
 
   if (lesson.isPending) {
     return (
@@ -208,54 +217,95 @@ export function LibraryLessonPage() {
   const sentences = [...item.sentences].sort((a, b) => a.idx - b.idx);
   return (
     <>
-      {back}
-      <h1>{libraryTitle(item)}</h1>
-      <dl className={styles.facts}>
-        <dt>Loại</dt>
-        <dd>{SOURCE_LABEL[item.source]}</dd>
-        <dt>Độ dài</dt>
-        <dd>{formatLength(item.durationS)}</dd>
-        <dt>Trạng thái</dt>
-        <dd>{removed ? 'Đã gỡ' : LIBRARY_STATUS_LABEL[item.status]}</dd>
-        <dt>Chủ đề</dt>
-        <dd>{item.category?.name ?? CATEGORY_NONE}</dd>
-        <dt>Trình độ</dt>
-        <dd>{item.cefrLevel ?? LEVEL_NOT_SET}</dd>
-        <dt>Thẻ</dt>
-        <dd>{item.tags.length > 0 ? item.tags.join(', ') : 'Chưa có thẻ'}</dd>
-        <dt>Người học đã bắt đầu</dt>
-        <dd>{item.learnersStarted}</dd>
-        {item.movedFrom && (
-          <>
-            <dt>Chuyển từ</dt>
-            <dd>{item.movedFrom}</dd>
-          </>
-        )}
-      </dl>
-      {!removed && (
-        <>
-          <LessonActions key={item.id} item={item} />
-          <p>
+      <PageHeader
+        back={backLink}
+        title={libraryTitle(item)}
+        actions={
+          !removed && (
             <button type="button" className="btn btn-danger" onClick={() => setRemoving(true)}>
+              <Icon name="trash" size={16} />
               Gỡ khỏi thư viện
             </button>
-          </p>
-          {removing && <RemoveDialog item={item} onClose={() => setRemoving(false)} />}
-        </>
-      )}
-      <h2>Các câu ({sentences.length})</h2>
-      {sentences.length === 0 ? (
-        <p>Bài học này chưa có câu nào.</p>
-      ) : (
-        <ol className={styles.sentences} aria-label="Các câu trong bài">
-          {sentences.map((s) => (
-            <li key={s.idx}>
-              <span className={styles.sentenceText}>{s.text}</span>
-              {s.translationVi && <span className="hint">{s.translationVi}</span>}
-            </li>
-          ))}
-        </ol>
-      )}
+          )
+        }
+      />
+      {!removed && removing && <RemoveDialog item={item} onClose={() => setRemoving(false)} />}
+      <div className={styles.layout}>
+        <div className={styles.mainCol}>
+          <section className={ui.card}>
+            <div className={ui.cardBody}>
+              <dl className={ui.facts}>
+                <dt>Loại</dt>
+                <dd>
+                  <Badge>{SOURCE_LABEL[item.source]}</Badge>
+                </dd>
+                <dt>Độ dài</dt>
+                <dd className={ui.mono}>{formatLength(item.durationS)}</dd>
+                <dt>Trạng thái</dt>
+                <dd>
+                  {removed ? (
+                    <StatusBadge tone="neutral" icon="ban">
+                      Đã gỡ
+                    </StatusBadge>
+                  ) : (
+                    <LibraryStatusBadge status={item.status} />
+                  )}
+                </dd>
+                <dt>Chủ đề</dt>
+                <dd>
+                  {item.category ? (
+                    <Badge tone="meadow">{item.category.name}</Badge>
+                  ) : (
+                    <span className={ui.muted}>{CATEGORY_NONE}</span>
+                  )}
+                </dd>
+                <dt>Trình độ</dt>
+                <dd>
+                  {item.cefrLevel ? (
+                    <Badge tone="blue">{item.cefrLevel}</Badge>
+                  ) : (
+                    <span className={ui.muted}>{LEVEL_NOT_SET}</span>
+                  )}
+                </dd>
+                <dt>Thẻ</dt>
+                <dd className={item.tags.length > 0 ? undefined : ui.muted}>
+                  {item.tags.length > 0 ? item.tags.join(', ') : 'Chưa có thẻ'}
+                </dd>
+                <dt>Người học đã bắt đầu</dt>
+                <dd className={ui.mono}>{item.learnersStarted}</dd>
+                {item.movedFrom && (
+                  <>
+                    <dt>Chuyển từ</dt>
+                    <dd>{item.movedFrom}</dd>
+                  </>
+                )}
+              </dl>
+            </div>
+          </section>
+          <section className={ui.card} aria-labelledby="lesson-sentences-title">
+            <div className={ui.cardHeader}>
+              <h2 id="lesson-sentences-title">Các câu ({sentences.length})</h2>
+            </div>
+            {sentences.length === 0 ? (
+              <p className={ui.empty}>Bài học này chưa có câu nào.</p>
+            ) : (
+              <ol className={styles.sentences} aria-label="Các câu trong bài">
+                {sentences.map((s) => (
+                  <li key={s.idx}>
+                    <span className={styles.sentenceText}>{s.text}</span>
+                    {s.translationVi && <span className="hint">{s.translationVi}</span>}
+                  </li>
+                ))}
+              </ol>
+            )}
+          </section>
+        </div>
+        {!removed && (
+          <div className={styles.sideCol}>
+            <LessonActions key={item.id} item={item} />
+          </div>
+        )}
+      </div>
     </>
   );
 }

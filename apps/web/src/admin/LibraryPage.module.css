@@ -1,0 +1,94 @@
+/*
+ * Library list page (design-system/dictation-admin/MASTER.md; fast 20261220-192028).
+ * Shared primitives come from ui/ui.module.css; only page-specific rules live here. Tokens only.
+ */
+
+.addRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px 12px;
+}
+
+.addRow :global(.field) {
+  margin: 0;
+}
+
+.grow {
+  flex: 1 1 320px;
+  max-width: 640px;
+}
+
+.messages {
+  padding: 12px 16px 0;
+}
+
+.messages > :global(.alert-error),
+.messages > :global(.alert-success) {
+  margin: 0 0 4px;
+}
+
+.checkCol {
+  width: 40px;
+  padding-right: 0;
+}
+
+.checkCol input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--color-primary);
+  cursor: pointer;
+}
+
+.titleCell {
+  min-width: 200px;
+}
+
+.titleLink {
+  font-weight: 600;
+  color: var(--color-text);
+  text-decoration: none;
+}
+
+.titleLink:hover {
+  color: var(--color-primary);
+  text-decoration: underline;
+}
+
+.rowLink {
+  margin-top: 2px;
+  font-size: 0.8125rem;
+}
+
+/* ui.num right-aligns numbers, but `.table td` (two selectors) wins over it: repeat the class. */
+.numCell.numCell {
+  text-align: right;
+}
+
+.nowrapCell {
+  white-space: nowrap;
+}
+
+.dateCell {
+  white-space: nowrap;
+  color: var(--color-muted);
+}
+
+.levelCell {
+  min-width: 140px;
+}
+
+.pager {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+@media (max-width: 480px) {
+  .pager > :first-child {
+    flex-basis: 100%;
+  }
+}
+
+.pager > * {
+  white-space: nowrap;
+}

@@ -5,7 +5,10 @@ import type { KeyboardEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useAdminAuth } from './AdminAuthContext';
 import type { AdminCategory, Cefr, LibraryMetaRequest } from './adminClient';
+import { Icon } from './ui/Icon';
+import ui from './ui/ui.module.css';
 import styles from './admin.module.css';
+import local from './MetaFields.module.css';
 
 export const CEFR_LEVELS: readonly Cefr[] = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'];
 export const MAX_TAGS = 10;
@@ -92,7 +95,7 @@ export function MetaFields({ value, onChange, disabled }: Props) {
 
   return (
     <div className={styles.metaFields}>
-      <div className={styles.toolbar}>
+      <div className={ui.formGrid}>
         <div className="field">
           <label className="field-label" htmlFor={`${ids}-category`}>
             Chủ đề
@@ -137,7 +140,7 @@ export function MetaFields({ value, onChange, disabled }: Props) {
         <label className="field-label" htmlFor={`${ids}-tag`}>
           Thẻ (tối đa {MAX_TAGS})
         </label>
-        <div className={styles.toolbar}>
+        <div className={local.tagRow}>
           <input
             id={`${ids}-tag`}
             className="input"
@@ -160,7 +163,13 @@ export function MetaFields({ value, onChange, disabled }: Props) {
               <option key={t} value={t} />
             ))}
           </datalist>
-          <button type="button" className="btn btn-secondary" disabled={disabled} onClick={() => addTag(draft)}>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            disabled={disabled}
+            onClick={() => addTag(draft)}
+          >
+            <Icon name="plus" size={16} />
             Thêm thẻ
           </button>
         </div>
@@ -191,12 +200,12 @@ export function MetaFields({ value, onChange, disabled }: Props) {
                 {t}{' '}
                 <button
                   type="button"
-                  className={styles.tagRemove}
+                  className={`${styles.tagRemove} ${local.tagRemove}`}
                   aria-label={`Bỏ thẻ ${t}`}
                   disabled={disabled}
                   onClick={() => onChange({ ...value, tags: value.tags.filter((x) => x !== t) })}
                 >
-                  ×
+                  <Icon name="x" size={12} />
                 </button>
               </li>
             ))}

@@ -1,0 +1,19 @@
+/* Tag input row of the meta fields (MASTER.md §5 Input; fast 20261220-192028). Tokens only. */
+
+.tagRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.tagRow > input {
+  flex: 1 1 220px;
+  max-width: 420px;
+}
+
+.tagRemove {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+}

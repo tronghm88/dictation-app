@@ -1,0 +1,224 @@
+{
+  "GET /admin/reports/count": {
+    "open": 3,
+    "byVideo": {
+      "aaaaaaaa-0000-4000-8000-000000000001": 2
+    }
+  },
+  "GET /admin/library": {
+    "items": [
+      {
+        "id": "aaaaaaaa-0000-4000-8000-000000000001",
+        "title": "Job interview basics",
+        "source": "youtube",
+        "durationS": 612.4,
+        "status": "ready",
+        "origin": "admin_link",
+        "movedFrom": null,
+        "category": {
+          "id": "cccccccc-0000-4000-8000-000000000001",
+          "name": "Business"
+        },
+        "cefrLevel": "B1",
+        "tags": [
+          "interview",
+          "jobs"
+        ],
+        "levelEstimate": null,
+        "learnersStarted": 42,
+        "createdAt": "2026-12-12T08:00:00Z",
+        "removedAt": null
+      },
+      {
+        "id": "aaaaaaaa-0000-4000-8000-000000000002",
+        "title": "Unit 3 — Listening practice",
+        "source": "audio",
+        "durationS": 95,
+        "status": "queued",
+        "origin": "admin_link",
+        "movedFrom": null,
+        "category": null,
+        "cefrLevel": null,
+        "tags": [],
+        "levelEstimate": null,
+        "learnersStarted": 0,
+        "createdAt": "2026-12-18T10:30:00Z",
+        "removedAt": null
+      },
+      {
+        "id": "aaaaaaaa-0000-4000-8000-000000000003",
+        "title": "Ordering food at a café",
+        "source": "youtube",
+        "durationS": null,
+        "status": "processing",
+        "origin": "admin_link",
+        "movedFrom": null,
+        "category": {
+          "id": "cccccccc-0000-4000-8000-000000000002",
+          "name": "Du lịch"
+        },
+        "cefrLevel": null,
+        "tags": [],
+        "levelEstimate": null,
+        "learnersStarted": 0,
+        "createdAt": "2026-12-19T07:15:00Z",
+        "removedAt": null
+      },
+      {
+        "id": "aaaaaaaa-0000-4000-8000-000000000004",
+        "title": "TED: The power of habits",
+        "source": "youtube",
+        "durationS": 3725,
+        "status": "ready",
+        "origin": "admin_link",
+        "movedFrom": null,
+        "category": null,
+        "cefrLevel": null,
+        "tags": [],
+        "levelEstimate": {
+          "level": "B2",
+          "confidence": "medium",
+          "reasons": [
+            "Nói nhanh",
+            "Nhiều từ chuyên ngành"
+          ],
+          "hardWords": [
+            "negotiate",
+            "leverage"
+          ],
+          "metrics": {
+            "wpm": 152.1,
+            "meanWords": 11.8,
+            "unclearShare": 0.04,
+            "words": 4210
+          },
+          "promptVersion": "level-v1",
+          "model": "local-model",
+          "createdAt": "2026-12-12T08:00:00Z"
+        },
+        "learnersStarted": 128,
+        "createdAt": "2026-11-02T09:00:00Z",
+        "removedAt": null
+      },
+      {
+        "id": "aaaaaaaa-0000-4000-8000-000000000005",
+        "title": "Broken upload",
+        "source": "audio",
+        "durationS": null,
+        "status": "failed",
+        "origin": "admin_link",
+        "movedFrom": null,
+        "category": null,
+        "cefrLevel": null,
+        "tags": [],
+        "levelEstimate": null,
+        "learnersStarted": 0,
+        "createdAt": "2026-12-20T06:00:00Z",
+        "removedAt": null
+      }
+    ],
+    "page": 1,
+    "pageSize": 50,
+    "total": 120
+  },
+  "GET /admin/categories": {
+    "items": [
+      {
+        "id": "cccccccc-0000-4000-8000-000000000001",
+        "name": "Business",
+        "position": 1,
+        "lessonCount": 4
+      },
+      {
+        "id": "cccccccc-0000-4000-8000-000000000002",
+        "name": "Du lịch",
+        "position": 2,
+        "lessonCount": 2
+      }
+    ]
+  },
+  "GET /admin/library/aaaaaaaa-0000-4000-8000-000000000001": {
+    "id": "aaaaaaaa-0000-4000-8000-000000000001",
+    "title": "Job interview basics",
+    "source": "youtube",
+    "durationS": 612.4,
+    "status": "ready",
+    "origin": "admin_link",
+    "movedFrom": null,
+    "category": {
+      "id": "cccccccc-0000-4000-8000-000000000001",
+      "name": "Business"
+    },
+    "cefrLevel": "B1",
+    "tags": [
+      "interview",
+      "jobs"
+    ],
+    "levelEstimate": {
+      "level": "B2",
+      "confidence": "medium",
+      "reasons": [
+        "Nói nhanh",
+        "Nhiều từ chuyên ngành"
+      ],
+      "hardWords": [
+        "negotiate",
+        "leverage"
+      ],
+      "metrics": {
+        "wpm": 152.1,
+        "meanWords": 11.8,
+        "unclearShare": 0.04,
+        "words": 4210
+      },
+      "promptVersion": "level-v1",
+      "model": "local-model",
+      "createdAt": "2026-12-12T08:00:00Z"
+    },
+    "learnersStarted": 42,
+    "createdAt": "2026-12-12T08:00:00Z",
+    "removedAt": null,
+    "sentences": [
+      {
+        "idx": 0,
+        "text": "Good morning, thanks for coming in today.",
+        "translationVi": "Chào buổi sáng, cảm ơn bạn đã đến hôm nay."
+      },
+      {
+        "idx": 1,
+        "text": "Tell me about yourself.",
+        "translationVi": "Hãy kể về bản thân bạn."
+      },
+      {
+        "idx": 2,
+        "text": "Why do you want to work here?",
+        "translationVi": null
+      },
+      {
+        "idx": 3,
+        "text": "Where do you see yourself in five years?",
+        "translationVi": "Bạn thấy mình ở đâu sau năm năm nữa?"
+      }
+    ]
+  },
+  "GET /admin/library/aaaaaaaa-0000-4000-8000-000000000003": {
+    "id": "aaaaaaaa-0000-4000-8000-000000000003",
+    "title": "Ordering food at a café",
+    "source": "youtube",
+    "durationS": null,
+    "status": "processing",
+    "origin": "moved",
+    "movedFrom": "ne***@example.com",
+    "category": {
+      "id": "cccccccc-0000-4000-8000-000000000002",
+      "name": "Du lịch"
+    },
+    "cefrLevel": null,
+    "tags": [],
+    "levelEstimate": null,
+    "learnersStarted": 0,
+    "createdAt": "2026-12-19T07:15:00Z",
+    "removedAt": null,
+    "sentences": []
+  }
+}
