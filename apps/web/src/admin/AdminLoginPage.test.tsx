@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { codedProblem, json, mockBackend, noContent, problem, renderApp } from '../test/renderApp';
@@ -76,5 +76,36 @@ describe('admin sign-in page (spec 003 US3)', () => {
     expect(await screen.findByRole('heading', { name: 'Đăng nhập quản trị' })).toBeInTheDocument();
     expect(router.state.location.pathname).toBe('/admin/login');
     expect(fetch.mock.calls.some(([u]) => u === '/api/admin/logout')).toBe(true);
+  });
+});
+
+describe('admin sign-in page layout (fast 20261220-192028)', () => {
+  it('shows the brand above the title, inside the admin theme', async () => {
+    renderAdmin('/admin/login', {
+      'GET /admin/session': [codedProblem(401, 'admin_session_required')],
+    });
+    const heading = await screen.findByRole('heading', { level: 1, name: 'Đăng nhập quản trị' });
+    const main = screen.getByRole('main');
+    expect(main.closest('[data-admin-theme]')).not.toBeNull();
+    const brand = within(main).queryByText('Dictation');
+    expect(brand).toBeInTheDocument();
+    expect(within(main).queryByText('Quản trị')).toBeInTheDocument();
+    expect(brand && brand.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('shows the sign-in error under the fields, above the button', async () => {
+    renderAdmin('/admin/login', {
+      'GET /admin/session': [codedProblem(401, 'admin_session_required')],
+      'POST /admin/login': [codedProblem(401, 'invalid_credentials')],
+    });
+    const user = userEvent.setup();
+    await user.type(await screen.findByLabelText('Email'), 'admin@example.com');
+    await user.type(screen.getByLabelText('Mật khẩu'), 'wrong password');
+    await user.click(screen.getByRole('button', { name: 'Đăng nhập' }));
+    const alert = await screen.findByRole('alert');
+    const password = screen.getByLabelText('Mật khẩu');
+    const submit = screen.getByRole('button', { name: 'Đăng nhập' });
+    expect(password.compareDocumentPosition(alert) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(alert.compareDocumentPosition(submit) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });
