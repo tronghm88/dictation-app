@@ -14,12 +14,25 @@ import type {
 } from './adminClient';
 import { libraryQueryKey } from './LibraryPage';
 import { SOURCE_LABEL, formatLength, libraryTitle } from './libraryFormat';
-import styles from './admin.module.css';
+import { Icon } from './ui/Icon';
+import type { IconName } from './ui/Icon';
+import { PageHeader } from './ui/PageHeader';
+import { Badge, StatusBadge } from './ui/StatusBadge';
+import type { StatusTone } from './ui/StatusBadge';
+import ui from './ui/ui.module.css';
+import css from './UsersPage.module.css';
 
 const STATUS_LABEL: Record<UserStatus, string> = {
   pending: 'Chờ duyệt',
   active: 'Đang hoạt động',
   disabled: 'Đã khóa',
+};
+
+/** Account status = semantic colour + icon + text (MASTER.md §2.3). */
+const STATUS_TONE: Record<UserStatus, { tone: StatusTone; icon: IconName }> = {
+  pending: { tone: 'warning', icon: 'clock' },
+  active: { tone: 'success', icon: 'check' },
+  disabled: { tone: 'error', icon: 'lock' },
 };
 
 const CHANGED = 'Tài khoản vừa được thay đổi. Danh sách đã được tải lại.';
@@ -37,6 +50,14 @@ const ACTION_LABEL: Record<Action, string> = {
   reject: 'Từ chối',
   disable: 'Khóa',
   enable: 'Mở khóa',
+};
+
+/** Row button look: the main action is solid, destructive ones are outlined in red. */
+const ACTION_STYLE: Record<Action, { className: string; icon: IconName }> = {
+  approve: { className: 'btn', icon: 'check' },
+  enable: { className: 'btn', icon: 'check' },
+  reject: { className: `btn btn-secondary ${css.danger}`, icon: 'x' },
+  disable: { className: `btn btn-secondary ${css.danger}`, icon: 'lock' },
 };
 
 const ACTIONS_FOR: Record<UserStatus, Action[]> = {
@@ -182,8 +203,16 @@ export function UsersPage() {
 
   return (
     <>
-      <h1>Quản lý người dùng</h1>
-      {data && <p className="hint">Đang chờ duyệt: {data.pendingCount}</p>}
+      <PageHeader
+        title="Quản lý người dùng"
+        actions={
+          data && (
+            <StatusBadge tone="warning" icon="clock">
+              Đang chờ duyệt: {data.pendingCount}
+            </StatusBadge>
+          )
+        }
+      />
       {message && (
         <p
           role={message.kind === 'error' ? 'alert' : 'status'}
@@ -192,219 +221,256 @@ export function UsersPage() {
           {message.text}
         </p>
       )}
-      <div className={styles.toolbar}>
-        <div className="field">
-          <label className="field-label" htmlFor="users-search">
-            Tìm email hoặc tên
-          </label>
-          <input
-            id="users-search"
-            className="input"
-            type="search"
-            maxLength={320}
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-        </div>
-        <div className="field">
-          <label className="field-label" htmlFor="users-status">
-            Trạng thái
-          </label>
-          <select
-            id="users-status"
-            className="input"
-            value={status}
-            onChange={(e) => setStatus(e.target.value as UserStatus | '')}
-          >
-            <option value="">Tất cả</option>
-            <option value="pending">{STATUS_LABEL.pending}</option>
-            <option value="active">{STATUS_LABEL.active}</option>
-            <option value="disabled">{STATUS_LABEL.disabled}</option>
-          </select>
-        </div>
-        <label className={styles.toolbarCheck}>
-          <input
-            type="checkbox"
-            checked={onlyModerators}
-            onChange={(e) => setOnlyModerators(e.target.checked)}
-          />{' '}
-          Chỉ moderator
-        </label>
-      </div>
-
       {users.isError && !data && (
         <p role="alert" className="alert-error">
           Không tải được danh sách. Hãy thử lại.
         </p>
       )}
-      {users.isPending && (
-        <p role="status" className="page-status">
-          Đang tải…
-        </p>
-      )}
-      {data && data.items.length === 0 && <p>Không có người dùng nào.</p>}
-      {data && data.items.length > 0 && (
-        <table className={styles.table}>
-          <thead>
-            <tr>
-              <th scope="col">Tên</th>
-              <th scope="col">Email</th>
-              <th scope="col">Trạng thái</th>
-              <th scope="col">Ngày đăng ký</th>
-              <th scope="col">Đăng nhập gần nhất</th>
-              <th scope="col">Thư viện</th>
-              <th scope="col">Moderator</th>
-              <th scope="col">Bài mới mỗi ngày</th>
-              <th scope="col">Thao tác</th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.items.map((u) => (
-              <tr key={u.id}>
-                <td>{u.name ?? '—'}</td>
-                <td>{u.email}</td>
-                <td>
-                  <span className={styles.badge}>{STATUS_LABEL[u.status]}</span>
-                </td>
-                <td>{formatDate(u.createdAt)}</td>
-                <td>{formatDate(u.lastSignInAt)}</td>
-                <td>{u.libraryAccess ? 'Có' : 'Không'}</td>
-                <td>{u.isModerator ? <span className={styles.badge}>Moderator</span> : '—'}</td>
-                <td>{quotaLabel(u.dailyLessonQuota)}</td>
-                <td>
-                  <div className={styles.actions}>
-                    {ACTIONS_FOR[u.status].map((a) => (
-                      <button
-                        key={a}
-                        type="button"
-                        className={a === 'approve' || a === 'enable' ? 'btn' : 'btn btn-secondary'}
-                        aria-label={`${ACTION_LABEL[a]} ${u.email}`}
-                        disabled={act.isPending}
-                        onClick={() => run(u, a)}
-                      >
-                        {ACTION_LABEL[a]}
-                      </button>
-                    ))}
-                    <button
-                      type="button"
-                      className="btn btn-secondary"
-                      aria-label={`Đặt mật khẩu mới ${u.email}`}
-                      onClick={() => setPasswordFor(u)}
-                    >
-                      Đặt mật khẩu mới
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-secondary"
-                      aria-label={`Đặt số bài mỗi ngày ${u.email}`}
-                      onClick={() => setQuotaFor(u)}
-                    >
-                      Đặt số bài mỗi ngày
-                    </button>
-                    {canChangeAccess(u) && (
-                      <button
-                        type="button"
-                        className="btn btn-secondary"
-                        aria-label={`${u.libraryAccess ? 'Tắt thư viện' : 'Bật thư viện'} ${u.email}`}
-                        disabled={access.isPending}
-                        onClick={() => {
-                          setMessage(null);
-                          setAccessFor(u);
-                        }}
-                      >
-                        {u.libraryAccess ? 'Tắt thư viện' : 'Bật thư viện'}
-                      </button>
-                    )}
-                    {canGiveModerator(u) && (
-                      <button
-                        type="button"
-                        className="btn btn-secondary"
-                        aria-label={`${MODERATOR_ON} ${u.email}`}
-                        disabled={moderator.isPending}
-                        onClick={() => {
-                          setMessage(null);
-                          setModeratorFor(u);
-                        }}
-                      >
-                        {MODERATOR_ON}
-                      </button>
-                    )}
-                    {u.isModerator && (
-                      <button
-                        type="button"
-                        className="btn btn-secondary"
-                        aria-label={`${MODERATOR_OFF} ${u.email}`}
-                        disabled={moderator.isPending}
-                        onClick={() => moderator.mutate({ user: u, enabled: false })}
-                      >
-                        {MODERATOR_OFF}
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      className="btn btn-secondary"
-                      aria-label={`Chuyển bài vào thư viện ${u.email}`}
-                      onClick={() => {
-                        setMessage(null);
-                        setMoveFor(u);
-                      }}
-                    >
-                      Chuyển bài vào thư viện
-                    </button>
-                  </div>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-      {data && pages > 1 && (
-        <nav className={styles.pager} aria-label="Phân trang">
-          <button
-            type="button"
-            className="btn btn-secondary"
-            disabled={page <= 1}
-            onClick={() => setPage(page - 1)}
-          >
-            Trang trước
-          </button>
-          <span>
-            Trang {page} / {pages}
-          </span>
-          <button
-            type="button"
-            className="btn btn-secondary"
-            disabled={page >= pages}
-            onClick={() => setPage(page + 1)}
-          >
-            Trang sau
-          </button>
-        </nav>
-      )}
+      <section className={ui.card}>
+        <div className={ui.toolbar}>
+          <div className={`field ${ui.search}`}>
+            <label className="field-label" htmlFor="users-search">
+              Tìm email hoặc tên
+            </label>
+            <Icon name="search" size={16} />
+            <input
+              id="users-search"
+              className="input"
+              type="search"
+              maxLength={320}
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </div>
+          <div className={`field ${css.statusField}`}>
+            <label className="field-label" htmlFor="users-status">
+              Trạng thái
+            </label>
+            <select
+              id="users-status"
+              className="input"
+              value={status}
+              onChange={(e) => setStatus(e.target.value as UserStatus | '')}
+            >
+              <option value="">Tất cả</option>
+              <option value="pending">{STATUS_LABEL.pending}</option>
+              <option value="active">{STATUS_LABEL.active}</option>
+              <option value="disabled">{STATUS_LABEL.disabled}</option>
+            </select>
+          </div>
+          <label className={css.toolbarCheck}>
+            <input
+              type="checkbox"
+              checked={onlyModerators}
+              onChange={(e) => setOnlyModerators(e.target.checked)}
+            />{' '}
+            Chỉ moderator
+          </label>
+        </div>
+
+        {users.isPending && (
+          <p role="status" aria-busy="true" className={`page-status ${ui.empty} ${css.state}`}>
+            Đang tải…
+          </p>
+        )}
+        {data && data.items.length === 0 && (
+          <p className={`${ui.empty} ${css.state}`}>Không có người dùng nào.</p>
+        )}
+        {data && data.items.length > 0 && (
+          <div className={ui.tableWrap}>
+            <table className={`${ui.table} ${css.table}`}>
+              <thead>
+                <tr>
+                  <th scope="col">Tên</th>
+                  <th scope="col">Email</th>
+                  <th scope="col">Trạng thái</th>
+                  <th scope="col">Ngày đăng ký</th>
+                  <th scope="col">Đăng nhập gần nhất</th>
+                  <th scope="col">Thư viện</th>
+                  <th scope="col">Moderator</th>
+                  <th scope="col">Bài mới mỗi ngày</th>
+                  <th scope="col">Thao tác</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.items.map((u) => (
+                  <tr key={u.id}>
+                    <td className={css.name}>{u.name ?? '—'}</td>
+                    <td className={css.email}>{u.email}</td>
+                    <td>
+                      <StatusBadge tone={STATUS_TONE[u.status].tone} icon={STATUS_TONE[u.status].icon}>
+                        {STATUS_LABEL[u.status]}
+                      </StatusBadge>
+                    </td>
+                    <td className={`${ui.mono} ${css.date}`}>{formatDate(u.createdAt)}</td>
+                    <td className={`${ui.mono} ${css.date}`}>{formatDate(u.lastSignInAt)}</td>
+                    <td>
+                      {u.libraryAccess ? <Badge tone="blue">Có</Badge> : <Badge tone="plain">Không</Badge>}
+                    </td>
+                    <td>{u.isModerator ? <Badge tone="pink">Moderator</Badge> : '—'}</td>
+                    <td className={`${ui.mono} ${css.nowrap}`}>{quotaLabel(u.dailyLessonQuota)}</td>
+                    <td>
+                      <div className={css.rowActions}>
+                        {ACTIONS_FOR[u.status].map((a) => (
+                          <button
+                            key={a}
+                            type="button"
+                            className={ACTION_STYLE[a].className}
+                            aria-label={`${ACTION_LABEL[a]} ${u.email}`}
+                            disabled={act.isPending}
+                            onClick={() => run(u, a)}
+                          >
+                            <Icon name={ACTION_STYLE[a].icon} size={14} />
+                            {ACTION_LABEL[a]}
+                          </button>
+                        ))}
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          aria-label={`Đặt mật khẩu mới ${u.email}`}
+                          onClick={() => setPasswordFor(u)}
+                        >
+                          Đặt mật khẩu mới
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          aria-label={`Đặt số bài mỗi ngày ${u.email}`}
+                          onClick={() => setQuotaFor(u)}
+                        >
+                          Đặt số bài mỗi ngày
+                        </button>
+                        {canChangeAccess(u) && (
+                          <button
+                            type="button"
+                            className="btn btn-secondary"
+                            aria-label={`${u.libraryAccess ? 'Tắt thư viện' : 'Bật thư viện'} ${u.email}`}
+                            disabled={access.isPending}
+                            onClick={() => {
+                              setMessage(null);
+                              setAccessFor(u);
+                            }}
+                          >
+                            {u.libraryAccess ? 'Tắt thư viện' : 'Bật thư viện'}
+                          </button>
+                        )}
+                        {canGiveModerator(u) && (
+                          <button
+                            type="button"
+                            className="btn btn-secondary"
+                            aria-label={`${MODERATOR_ON} ${u.email}`}
+                            disabled={moderator.isPending}
+                            onClick={() => {
+                              setMessage(null);
+                              setModeratorFor(u);
+                            }}
+                          >
+                            {MODERATOR_ON}
+                          </button>
+                        )}
+                        {u.isModerator && (
+                          <button
+                            type="button"
+                            className="btn btn-secondary"
+                            aria-label={`${MODERATOR_OFF} ${u.email}`}
+                            disabled={moderator.isPending}
+                            onClick={() => moderator.mutate({ user: u, enabled: false })}
+                          >
+                            {MODERATOR_OFF}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          aria-label={`Chuyển bài vào thư viện ${u.email}`}
+                          onClick={() => {
+                            setMessage(null);
+                            setMoveFor(u);
+                          }}
+                        >
+                          Chuyển bài vào thư viện
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {data && pages > 1 && (
+          <nav className={`${ui.pager} ${css.pager}`} aria-label="Phân trang">
+            <span className={ui.num}>
+              Trang {page} / {pages}
+            </span>
+            <div className={css.pagerButtons}>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                disabled={page <= 1}
+                onClick={() => setPage(page - 1)}
+              >
+                <Icon name="chevronLeft" size={16} />
+                Trang trước
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                disabled={page >= pages}
+                onClick={() => setPage(page + 1)}
+              >
+                Trang sau
+                <Icon name="chevronRight" size={16} />
+              </button>
+            </div>
+          </nav>
+        )}
+      </section>
 
       {confirm && (
-        <div role="dialog" aria-modal="true" aria-labelledby="confirm-title" className={styles.dialog}>
-          <p id="confirm-title">{CONFIRM[confirm.action]!(confirm.user.email)}</p>
-          <div className={styles.actions}>
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="confirm-title"
+          className={`${ui.dialog} ${css.modal}`}
+        >
+          <div className={ui.dialogBody}>
+            <p className={css.question} id="confirm-title">
+              {CONFIRM[confirm.action]!(confirm.user.email)}
+            </p>
+          </div>
+          <div className={ui.dialogFooter}>
+            <button type="button" className="btn btn-secondary" onClick={() => setConfirm(null)}>
+              Hủy
+            </button>
             <button
               type="button"
-              className="btn"
+              className="btn btn-danger"
               disabled={act.isPending}
               onClick={() => act.mutate({ user: confirm.user, action: confirm.action })}
             >
               {ACTION_LABEL[confirm.action]}
-            </button>
-            <button type="button" className="btn btn-secondary" onClick={() => setConfirm(null)}>
-              Hủy
             </button>
           </div>
         </div>
       )}
 
       {accessFor && (
-        <div role="dialog" aria-modal="true" aria-labelledby="access-title" className={styles.dialog}>
-          <p id="access-title">{accessConfirmText(accessFor, !accessFor.libraryAccess)}</p>
-          <div className={styles.actions}>
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="access-title"
+          className={`${ui.dialog} ${css.modal}`}
+        >
+          <div className={ui.dialogBody}>
+            <p className={css.question} id="access-title">
+              {accessConfirmText(accessFor, !accessFor.libraryAccess)}
+            </p>
+          </div>
+          <div className={ui.dialogFooter}>
+            <button type="button" className="btn btn-secondary" onClick={() => setAccessFor(null)}>
+              Hủy
+            </button>
             <button
               type="button"
               className="btn"
@@ -413,17 +479,26 @@ export function UsersPage() {
             >
               {accessFor.libraryAccess ? 'Tắt thư viện' : 'Bật thư viện'}
             </button>
-            <button type="button" className="btn btn-secondary" onClick={() => setAccessFor(null)}>
-              Hủy
-            </button>
           </div>
         </div>
       )}
 
       {moderatorFor && (
-        <div role="dialog" aria-modal="true" aria-labelledby="moderator-title" className={styles.dialog}>
-          <p id="moderator-title">{moderatorConfirmText(moderatorFor)}</p>
-          <div className={styles.actions}>
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="moderator-title"
+          className={`${ui.dialog} ${css.modal}`}
+        >
+          <div className={ui.dialogBody}>
+            <p className={css.question} id="moderator-title">
+              {moderatorConfirmText(moderatorFor)}
+            </p>
+          </div>
+          <div className={ui.dialogFooter}>
+            <button type="button" className="btn btn-secondary" onClick={() => setModeratorFor(null)}>
+              Hủy
+            </button>
             <button
               type="button"
               className="btn"
@@ -431,9 +506,6 @@ export function UsersPage() {
               onClick={() => moderator.mutate({ user: moderatorFor, enabled: true })}
             >
               {MODERATOR_ON}
-            </button>
-            <button type="button" className="btn btn-secondary" onClick={() => setModeratorFor(null)}>
-              Hủy
             </button>
           </div>
         </div>
@@ -445,7 +517,10 @@ export function UsersPage() {
           onClose={(moved) => {
             setMoveFor(null);
             if (moved !== null) {
-              setMessage({ kind: 'success', text: `Đã chuyển ${moved} bài của ${moveFor.email} vào thư viện.` });
+              setMessage({
+                kind: 'success',
+                text: `Đã chuyển ${moved} bài của ${moveFor.email} vào thư viện.`,
+              });
             }
           }}
         />
@@ -507,11 +582,15 @@ function MoveLessonsDialog({ user, onClose }: { user: AdminUser; onClose: (moved
   });
 
   const ready = (lessons.data?.items ?? []).filter((l) => l.status === 'ready');
-  const toggle = (id: string) =>
-    setChosen((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id]));
+  const toggle = (id: string) => setChosen((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id]));
 
   return (
-    <div role="dialog" aria-modal="true" aria-labelledby="move-title" className={styles.dialog}>
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="move-title"
+      className={`${ui.dialog} ${css.modal} ${css.modalWide}`}
+    >
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -524,40 +603,46 @@ function MoveLessonsDialog({ user, onClose }: { user: AdminUser; onClose: (moved
         }}
         noValidate
       >
-        <h2 id="move-title">Chuyển bài của {user.email} vào thư viện</h2>
-        {error && (
-          <p role="alert" className="alert-error">
-            {error}
-          </p>
-        )}
-        {lessons.isPending && (
-          <p role="status" className="page-status">
-            Đang tải…
-          </p>
-        )}
-        {lessons.isError && (
-          <p role="alert" className="alert-error">
-            Không tải được danh sách bài. Hãy thử lại.
-          </p>
-        )}
-        {lessons.data && ready.length === 0 && <p>Người này chưa có bài nào sẵn sàng.</p>}
-        {ready.length > 0 && (
-          <fieldset>
-            <legend className="field-label">Bài sẵn sàng</legend>
-            {ready.map((l) => (
-              <label key={l.id} className={styles.radio}>
-                <input type="checkbox" checked={chosen.includes(l.id)} onChange={() => toggle(l.id)} />{' '}
-                {libraryTitle(l)} · {SOURCE_LABEL[l.source]} · {formatLength(l.durationS)}
-              </label>
-            ))}
-          </fieldset>
-        )}
-        <div className={styles.actions}>
-          <button type="submit" className="btn" disabled={move.isPending || ready.length === 0}>
-            Chuyển {chosen.length} bài
-          </button>
+        <div className={ui.dialogBody}>
+          <h2 id="move-title" className={css.dialogTitle}>
+            Chuyển bài của {user.email} vào thư viện
+          </h2>
+          {error && (
+            <p role="alert" className="alert-error">
+              {error}
+            </p>
+          )}
+          {lessons.isPending && (
+            <p role="status" className="page-status">
+              Đang tải…
+            </p>
+          )}
+          {lessons.isError && (
+            <p role="alert" className="alert-error">
+              Không tải được danh sách bài. Hãy thử lại.
+            </p>
+          )}
+          {lessons.data && ready.length === 0 && <p>Người này chưa có bài nào sẵn sàng.</p>}
+          {ready.length > 0 && (
+            <fieldset className={css.choices}>
+              <legend className="field-label">Bài sẵn sàng</legend>
+              <div className={css.lessonList}>
+                {ready.map((l) => (
+                  <label key={l.id} className={css.choice}>
+                    <input type="checkbox" checked={chosen.includes(l.id)} onChange={() => toggle(l.id)} />{' '}
+                    {libraryTitle(l)} · {SOURCE_LABEL[l.source]} · {formatLength(l.durationS)}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          )}
+        </div>
+        <div className={ui.dialogFooter}>
           <button type="button" className="btn btn-secondary" onClick={() => onClose(null)}>
             Hủy
+          </button>
+          <button type="submit" className="btn" disabled={move.isPending || ready.length === 0}>
+            Chuyển {chosen.length} bài
           </button>
         </div>
       </form>
@@ -589,46 +674,50 @@ function SetPasswordDialog({ user, onClose }: { user: AdminUser; onClose: (done:
   }
 
   return (
-    <div role="dialog" aria-modal="true" aria-labelledby="pw-title" className={styles.dialog}>
+    <div role="dialog" aria-modal="true" aria-labelledby="pw-title" className={`${ui.dialog} ${css.modal}`}>
       <form onSubmit={onSubmit} noValidate>
-        <h2 id="pw-title">Đặt mật khẩu mới cho {user.email}</h2>
-        {error && (
-          <p role="alert" className="alert-error">
-            {error}
-          </p>
-        )}
-        <div className="field">
-          <label className="field-label" htmlFor="pw-new">
-            Mật khẩu mới
-          </label>
-          <input
-            id="pw-new"
-            className="input"
-            type="password"
-            autoComplete="new-password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-          />
+        <div className={ui.dialogBody}>
+          <h2 id="pw-title" className={css.dialogTitle}>
+            Đặt mật khẩu mới cho {user.email}
+          </h2>
+          {error && (
+            <p role="alert" className="alert-error">
+              {error}
+            </p>
+          )}
+          <div className="field">
+            <label className="field-label" htmlFor="pw-new">
+              Mật khẩu mới
+            </label>
+            <input
+              id="pw-new"
+              className="input"
+              type="password"
+              autoComplete="new-password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+          </div>
+          <div className="field">
+            <label className="field-label" htmlFor="pw-again">
+              Nhập lại mật khẩu mới
+            </label>
+            <input
+              id="pw-again"
+              className="input"
+              type="password"
+              autoComplete="new-password"
+              value={again}
+              onChange={(e) => setAgain(e.target.value)}
+            />
+          </div>
         </div>
-        <div className="field">
-          <label className="field-label" htmlFor="pw-again">
-            Nhập lại mật khẩu mới
-          </label>
-          <input
-            id="pw-again"
-            className="input"
-            type="password"
-            autoComplete="new-password"
-            value={again}
-            onChange={(e) => setAgain(e.target.value)}
-          />
-        </div>
-        <div className={styles.actions}>
-          <button type="submit" className="btn" disabled={save.isPending}>
-            Lưu
-          </button>
+        <div className={ui.dialogFooter}>
           <button type="button" className="btn btn-secondary" onClick={() => onClose(false)}>
             Hủy
+          </button>
+          <button type="submit" className="btn" disabled={save.isPending}>
+            Lưu
           </button>
         </div>
       </form>
@@ -671,68 +760,77 @@ function SetQuotaDialog({ user, onClose }: { user: AdminUser; onClose: (done: bo
   }
 
   return (
-    <div role="dialog" aria-modal="true" aria-labelledby="quota-title" className={styles.dialog}>
-      <form onSubmit={onSubmit} noValidate className={styles.quotaForm}>
-        <h2 id="quota-title">Số bài mới mỗi ngày của {user.email}</h2>
-        {error && (
-          <p role="alert" className="alert-error">
-            {error}
-          </p>
-        )}
-        <fieldset>
-          <legend className="field-label">Hạn mức</legend>
-          <label>
-            <input
-              type="radio"
-              name="quota-mode"
-              checked={mode === 'default'}
-              onChange={() => setMode('default')}
-            />{' '}
-            Mặc định{current?.mode === 'default' && current.value !== null ? ` (${current.value})` : ''}
-          </label>
-          <label>
-            <input
-              type="radio"
-              name="quota-mode"
-              checked={mode === 'custom'}
-              onChange={() => setMode('custom')}
-            />{' '}
-            Số bài
-          </label>
-          {mode === 'custom' && (
-            <div className="field">
-              <label className="field-label" htmlFor="quota-value">
-                Số bài mỗi ngày (0–{QUOTA_MAX})
-              </label>
-              <input
-                id="quota-value"
-                className="input"
-                type="number"
-                inputMode="numeric"
-                min={0}
-                max={QUOTA_MAX}
-                step={1}
-                value={value}
-                onChange={(e) => setValue(e.target.value)}
-              />
-            </div>
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="quota-title"
+      className={`${ui.dialog} ${css.modal}`}
+    >
+      <form onSubmit={onSubmit} noValidate>
+        <div className={ui.dialogBody}>
+          <h2 id="quota-title" className={css.dialogTitle}>
+            Số bài mới mỗi ngày của {user.email}
+          </h2>
+          {error && (
+            <p role="alert" className="alert-error">
+              {error}
+            </p>
           )}
-          <label>
-            <input
-              type="radio"
-              name="quota-mode"
-              checked={mode === 'unlimited'}
-              onChange={() => setMode('unlimited')}
-            />{' '}
-            Không giới hạn
-          </label>
-        </fieldset>
-        <div className={styles.actions}>
-          <button type="submit" className="btn" disabled={save.isPending}>
-            Lưu
-          </button>
+          <fieldset className={css.choices}>
+            <legend className="field-label">Hạn mức</legend>
+            <label className={css.choice}>
+              <input
+                type="radio"
+                name="quota-mode"
+                checked={mode === 'default'}
+                onChange={() => setMode('default')}
+              />{' '}
+              Mặc định{current?.mode === 'default' && current.value !== null ? ` (${current.value})` : ''}
+            </label>
+            <label className={css.choice}>
+              <input
+                type="radio"
+                name="quota-mode"
+                checked={mode === 'custom'}
+                onChange={() => setMode('custom')}
+              />{' '}
+              Số bài
+            </label>
+            {mode === 'custom' && (
+              <div className={`field ${css.choiceField}`}>
+                <label className="field-label" htmlFor="quota-value">
+                  Số bài mỗi ngày (0–{QUOTA_MAX})
+                </label>
+                <input
+                  id="quota-value"
+                  className="input"
+                  type="number"
+                  inputMode="numeric"
+                  min={0}
+                  max={QUOTA_MAX}
+                  step={1}
+                  value={value}
+                  onChange={(e) => setValue(e.target.value)}
+                />
+              </div>
+            )}
+            <label className={css.choice}>
+              <input
+                type="radio"
+                name="quota-mode"
+                checked={mode === 'unlimited'}
+                onChange={() => setMode('unlimited')}
+              />{' '}
+              Không giới hạn
+            </label>
+          </fieldset>
+        </div>
+        <div className={ui.dialogFooter}>
           <button type="button" className="btn btn-secondary" onClick={() => onClose(false)}>
             Hủy
+          </button>
+          <button type="submit" className="btn" disabled={save.isPending}>
+            Lưu
           </button>
         </div>
       </form>
