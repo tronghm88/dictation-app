@@ -465,6 +465,22 @@ learner page shows a link to the admin area.
   The old name `seed:owner` MUST NOT remain. All setup guides that name the command MUST be
   updated.
 
+**Admin area look and layout** (added 2026-12-20, #20261220-192028; design system
+`design-system/dictation-admin/MASTER.md`, constitution 6.1.0 "Administration UI")
+
+- **FR-051**: Every signed-in admin page MUST show a sidebar with the links "Người dùng",
+  "Thư viện", "Đề xuất", "Chủ đề" and "Báo lỗi bài học" (with the open-report count), and a
+  topbar with the current page name, a light/dark switch and the admin's email. The sidebar MUST
+  collapse to icons and expand again; collapsed links keep their accessible names.
+- **FR-052**: The admin area MUST use the light theme by default and MUST let the admin switch to
+  dark and back; the choice MUST be remembered on the device. The learner app MUST NOT change.
+- **FR-053**: On admin pages every status (account, suggestion, report) MUST be shown with a
+  semantic colour (green success, red error, amber waiting), an icon and its text — never by
+  colour alone. Brand colours MUST NOT be used for status.
+- **FR-054**: Each admin page MUST have one page title (h1) in a page header, its controls in a
+  toolbar or form card, and its lists in a table card that scrolls inside itself on small
+  screens. Texts, actions and results of every page MUST stay as before.
+
 ### Key Entities
 
 - **Learner account**: a person who uses the dictation app. Has a name (FR-002a; empty for
