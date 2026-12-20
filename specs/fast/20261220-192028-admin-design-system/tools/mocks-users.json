@@ -1,0 +1,65 @@
+{
+  "GET /admin/users": {
+    "items": [
+      {
+        "id": "u1",
+        "name": "Nguyễn Minh An",
+        "email": "an.nguyen@example.com",
+        "status": "active",
+        "createdAt": "2026-12-01T08:00:00Z",
+        "lastSignInAt": "2026-12-19T09:00:00Z",
+        "libraryAccess": true,
+        "isModerator": true,
+        "dailyLessonQuota": { "mode": "default", "value": 1 }
+      },
+      {
+        "id": "u2",
+        "name": null,
+        "email": "linh.pham@example.com",
+        "status": "pending",
+        "createdAt": "2026-12-18T08:00:00Z",
+        "lastSignInAt": null,
+        "libraryAccess": false,
+        "isModerator": false,
+        "dailyLessonQuota": { "mode": "default", "value": 1 }
+      },
+      {
+        "id": "u3",
+        "name": "Võ Thanh Tùng",
+        "email": "tung.vo@example.com",
+        "status": "disabled",
+        "createdAt": "2026-11-02T08:00:00Z",
+        "lastSignInAt": "2026-11-20T08:00:00Z",
+        "libraryAccess": false,
+        "isModerator": true,
+        "dailyLessonQuota": { "mode": "unlimited", "value": null }
+      },
+      {
+        "id": "u4",
+        "name": "Trần Thu Hà",
+        "email": "ha.tran@example.com",
+        "status": "active",
+        "createdAt": "2026-10-11T08:00:00Z",
+        "lastSignInAt": "2026-12-20T07:30:00Z",
+        "libraryAccess": false,
+        "isModerator": false,
+        "dailyLessonQuota": { "mode": "custom", "value": 3 }
+      },
+      {
+        "id": "u5",
+        "name": "Phạm Gia Bảo",
+        "email": "bao.pham@example.com",
+        "status": "pending",
+        "createdAt": "2026-12-20T06:00:00Z",
+        "lastSignInAt": null,
+        "libraryAccess": false,
+        "isModerator": false,
+        "dailyLessonQuota": { "mode": "default", "value": 1 }
+      }
+    ],
+    "page": 1,
+    "pageSize": 50,
+    "total": 120,
+    "pendingCount": 2
+  }
+}

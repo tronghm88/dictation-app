@@ -1,0 +1,190 @@
+/*
+ * User management page (fast 20261220-192028). Page-specific layout on top of ui/ui.module.css
+ * (design-system/dictation-admin/MASTER.md). Tokens only — no raw hex colours.
+ */
+
+/* Toolbar: "Chỉ moderator" sits on the same baseline as the inputs. */
+.toolbarCheck {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+
+.toolbarCheck input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--color-primary);
+}
+
+.statusField select {
+  min-width: 180px;
+}
+
+/* Table cells */
+.name {
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.email {
+  color: var(--color-muted);
+  white-space: nowrap;
+}
+
+.nowrap {
+  white-space: nowrap;
+}
+
+.date {
+  white-space: nowrap;
+  color: var(--color-muted);
+}
+
+/* Row actions: compact buttons, state action first, tidy wrap (every action stays a button). */
+/* A fixed width keeps every row's buttons in the same tidy 2–3 lines; the table scrolls inside
+   its card when the screen is narrower. */
+.rowActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  width: 300px;
+}
+
+.rowActions :global(.btn) {
+  min-height: 28px;
+  padding: 0 10px;
+  gap: 4px;
+  font-size: 0.8125rem;
+  white-space: nowrap;
+}
+
+/* Destructive row action (reject / disable): red outline, not a solid red block in every row. */
+.rowActions :global(.btn).danger {
+  color: var(--color-red);
+  border-color: color-mix(in srgb, var(--color-red) 40%, transparent);
+}
+
+.rowActions :global(.btn).danger:hover:not(:disabled) {
+  background: var(--color-red-soft);
+  border-color: var(--color-red);
+}
+
+/* Loading / empty state inside the table card */
+.state {
+  margin: 0;
+}
+
+/* The dialogs are role="dialog" elements (not native <dialog>), so position them as a modal. */
+.modal {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  margin: auto;
+  height: fit-content;
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  box-shadow:
+    var(--shadow-dialog),
+    0 0 0 100vmax rgb(15 23 42 / 0.45); /* same scrim as ui.dialog::backdrop */
+}
+
+.modalWide {
+  width: min(560px, calc(100vw - 32px));
+}
+
+.question {
+  margin: 0;
+  font-weight: 500;
+  line-height: 1.5;
+}
+
+.dialogTitle {
+  margin: 0 0 12px;
+}
+
+/* Radio / checkbox lists in dialogs */
+.choices {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.choices > legend {
+  padding: 0;
+  margin-bottom: 6px;
+}
+
+.choice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  cursor: pointer;
+}
+
+.choice input {
+  flex: none;
+  accent-color: var(--color-primary);
+}
+
+.choiceField {
+  margin: 4px 0 8px 24px;
+}
+
+.lessonList {
+  max-height: 280px;
+  overflow-y: auto;
+  padding: 4px 8px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius);
+}
+
+.lessonList .choice {
+  align-items: flex-start;
+  padding: 4px 0;
+}
+
+.lessonList .choice input {
+  margin-top: 4px;
+}
+
+/* Denser cells: nine columns must fit next to the sidebar. */
+.table th,
+.table td {
+  padding: 10px 12px;
+}
+
+/* The actions column stays in view on wide screens while the other columns scroll under it. */
+@media (min-width: 769px) {
+  .table th:last-child,
+  .table td:last-child {
+    position: sticky;
+    right: 0;
+    box-shadow: inset 1px 0 0 var(--color-line);
+  }
+
+  .table td:last-child {
+    background: var(--color-panel);
+  }
+
+  .table tbody tr:hover td:last-child {
+    background: var(--color-hover);
+  }
+}
+
+.pager {
+  flex-wrap: wrap;
+}
+
+.pagerButtons {
+  display: flex;
+  gap: 8px;
+}
+
+.pager :global(.btn) {
+  white-space: nowrap;
+}

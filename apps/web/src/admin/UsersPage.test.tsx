@@ -352,7 +352,14 @@ describe('UsersPage move lessons to library (spec 004 US5, T066)', () => {
         status: 'ready',
         createdAt: '2026-12-12T08:00:00Z',
       },
-      { id: 'l-2', title: null, source: 'audio', durationS: 60, status: 'ready', createdAt: '2026-12-11T08:00:00Z' },
+      {
+        id: 'l-2',
+        title: null,
+        source: 'audio',
+        durationS: 60,
+        status: 'ready',
+        createdAt: '2026-12-11T08:00:00Z',
+      },
       {
         id: 'l-3',
         title: 'Still waiting',
@@ -456,9 +463,7 @@ describe('UsersPage moderator role (spec 005 US1, T035)', () => {
     await row('anna@example.com');
     expect(gets(fetch).some(([x]) => String(x).includes('moderator='))).toBe(false);
     await u.click(screen.getByRole('checkbox', { name: 'Chỉ moderator' }));
-    await waitFor(() =>
-      expect(gets(fetch).some(([x]) => String(x).includes('moderator=true'))).toBe(true),
-    );
+    await waitFor(() => expect(gets(fetch).some(([x]) => String(x).includes('moderator=true'))).toBe(true));
     const before = gets(fetch).length;
     await u.click(screen.getByRole('checkbox', { name: 'Chỉ moderator' }));
     await waitFor(() => expect(gets(fetch).length).toBeGreaterThan(before));
@@ -468,14 +473,20 @@ describe('UsersPage moderator role (spec 005 US1, T035)', () => {
   it('offers "Đặt làm moderator" only on active non-moderators and "Bỏ quyền moderator" on moderators', async () => {
     renderUsers({ 'GET /admin/users': [page(ROLE_USERS)] });
     const anna = await row('anna@example.com');
-    expect(within(anna).getByRole('button', { name: 'Đặt làm moderator anna@example.com' })).toBeInTheDocument();
+    expect(
+      within(anna).getByRole('button', { name: 'Đặt làm moderator anna@example.com' }),
+    ).toBeInTheDocument();
     expect(within(anna).queryByRole('button', { name: /Bỏ quyền moderator/ })).not.toBeInTheDocument();
     const bob = await row('bob@example.com');
-    expect(within(bob).getByRole('button', { name: 'Bỏ quyền moderator bob@example.com' })).toBeInTheDocument();
+    expect(
+      within(bob).getByRole('button', { name: 'Bỏ quyền moderator bob@example.com' }),
+    ).toBeInTheDocument();
     expect(within(bob).queryByRole('button', { name: /Đặt làm moderator/ })).not.toBeInTheDocument();
     // a disabled moderator can still lose the role; a pending account cannot get it
     expect(
-      within(await row('carl@example.com')).getByRole('button', { name: 'Bỏ quyền moderator carl@example.com' }),
+      within(await row('carl@example.com')).getByRole('button', {
+        name: 'Bỏ quyền moderator carl@example.com',
+      }),
     ).toBeInTheDocument();
     expect(
       within(await row('dan@example.com')).queryByRole('button', { name: /moderator/ }),
@@ -491,9 +502,7 @@ describe('UsersPage moderator role (spec 005 US1, T035)', () => {
     const anna = await row('anna@example.com');
     await u.click(within(anna).getByRole('button', { name: 'Đặt làm moderator anna@example.com' }));
     const dialog = screen.getByRole('dialog');
-    expect(dialog).toHaveTextContent(
-      'Cho anna@example.com quyền sửa bài trong thư viện và xem báo cáo?',
-    );
+    expect(dialog).toHaveTextContent('Cho anna@example.com quyền sửa bài trong thư viện và xem báo cáo?');
     await u.click(within(dialog).getByRole('button', { name: 'Hủy' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(puts(fetch)).toHaveLength(0);
@@ -514,7 +523,9 @@ describe('UsersPage moderator role (spec 005 US1, T035)', () => {
     });
     const u = userEvent.setup();
     await u.click(
-      within(await row('bob@example.com')).getByRole('button', { name: 'Bỏ quyền moderator bob@example.com' }),
+      within(await row('bob@example.com')).getByRole('button', {
+        name: 'Bỏ quyền moderator bob@example.com',
+      }),
     );
     await waitFor(() => expect(puts(fetch)).toHaveLength(1));
     expect(JSON.parse(String((puts(fetch)[0]![1] as RequestInit).body))).toEqual({ enabled: false });
@@ -527,7 +538,9 @@ describe('UsersPage moderator role (spec 005 US1, T035)', () => {
     });
     const u = userEvent.setup();
     await u.click(
-      within(await row('anna@example.com')).getByRole('button', { name: 'Đặt làm moderator anna@example.com' }),
+      within(await row('anna@example.com')).getByRole('button', {
+        name: 'Đặt làm moderator anna@example.com',
+      }),
     );
     const before = gets(fetch).length;
     await u.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Đặt làm moderator' }));
@@ -535,5 +548,49 @@ describe('UsersPage moderator role (spec 005 US1, T035)', () => {
       'Tài khoản vừa được thay đổi. Danh sách đã được tải lại.',
     );
     await waitFor(() => expect(gets(fetch).length).toBeGreaterThan(before));
+  });
+});
+
+describe('UsersPage admin design system (fast 20261220-192028)', () => {
+  /** Class names of an element and its ancestors (CSS module names keep the class name). */
+  const ancestorClasses = (el: Element) => {
+    const out: string[] = [];
+    for (let e: Element | null = el.parentElement; e; e = e.parentElement) out.push(String(e.className));
+    return out.join(' ');
+  };
+
+  it('shows each account status with a semantic tone, an icon and its text', async () => {
+    renderUsers();
+    const expected = [
+      ['anna@example.com', 'Chờ duyệt', 'warning'],
+      ['bob@example.com', 'Đang hoạt động', 'success'],
+      ['carl@example.com', 'Đã khóa', 'error'],
+    ] as const;
+    for (const [email, text, tone] of expected) {
+      const badge = within(await row(email)).getByText(text);
+      expect(badge).toHaveAttribute('data-tone', tone);
+      expect(badge.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+    }
+  });
+
+  it('has one h1 in the page header and the list inside a table card', async () => {
+    renderUsers();
+    await row('anna@example.com');
+    const h1s = screen.getAllByRole('heading', { level: 1 });
+    expect(h1s).toHaveLength(1);
+    expect(h1s[0]).toHaveTextContent('Quản lý người dùng');
+    expect(ancestorClasses(h1s[0]!)).toMatch(/pageHead/);
+    const tableAncestors = ancestorClasses(screen.getByRole('table'));
+    expect(tableAncestors).toMatch(/_tableWrap_/);
+    expect(tableAncestors).toMatch(/_card_/);
+  });
+
+  it('shows the moderator role as a badge', async () => {
+    renderUsers({
+      'GET /admin/users': [page([{ ...user('bob@example.com', 'active'), isModerator: true } as never])],
+    });
+    const badge = within(await row('bob@example.com')).getByText('Moderator');
+    expect(badge.tagName).toBe('SPAN');
+    expect(badge.className).toMatch(/brand-pink/);
   });
 });
