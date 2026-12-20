@@ -8,6 +8,7 @@ import { useAdminTheme } from './ui/AdminTheme';
 import styles from './AdminLayout.module.css';
 
 const SIDEBAR_KEY = 'dictation.admin.sidebar';
+const EDITOR_PATH = /^\/admin\/library\/[^/]+\/edit\/?$/;
 
 const LINKS: { to: string; label: string; icon: IconName }[] = [
   { to: '/admin/users', label: 'Người dùng', icon: 'users' },
@@ -35,10 +36,19 @@ export function AdminLayout() {
   const reports = useAdminReportCount();
   const { theme, toggleTheme } = useAdminTheme();
   const { pathname } = useLocation();
-  const [collapsed, setCollapsed] = useState(readCollapsed);
+  const [collapsedPref, setCollapsed] = useState(readCollapsed);
+  // The lesson editor needs the full width (spec 005 R10: two columns of 480px and 720px), so the
+  // sidebar starts collapsed there; the admin may still open it. Not remembered.
+  const inEditor = EDITOR_PATH.test(pathname);
+  const [editorExpanded, setEditorExpanded] = useState(false);
+  const collapsed = inEditor ? !editorExpanded : collapsedPref;
   const current = LINKS.find((l) => pathname === l.to || pathname.startsWith(`${l.to}/`));
 
   const toggleSidebar = () => {
+    if (inEditor) {
+      setEditorExpanded((e) => !e);
+      return;
+    }
     setCollapsed((c) => {
       try {
         localStorage.setItem(SIDEBAR_KEY, c ? 'expanded' : 'collapsed');

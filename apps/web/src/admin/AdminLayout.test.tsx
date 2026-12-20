@@ -49,6 +49,14 @@ describe('Admin shell (fast 20261220-192028 admin-ui)', () => {
     expect(within(nav).getByRole('link', { name: 'Thư viện' })).toBeInTheDocument();
   });
 
+  it('starts with the sidebar collapsed in the lesson editor, which needs the full width', async () => {
+    renderAdmin('/admin/library/11111111-1111-4111-8111-111111111111/edit');
+    const toggle = await screen.findByRole('button', { name: 'Thu gọn thanh bên' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await userEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  });
+
   it('is light by default, switches to dark and remembers it', async () => {
     const first = renderAdmin('/admin/users');
     const root = (await screen.findByRole('complementary', { name: 'Thanh bên quản trị' })).closest(

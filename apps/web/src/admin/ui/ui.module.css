@@ -216,6 +216,37 @@
   white-space: nowrap;
 }
 
+/* Beat `.table td { text-align: left }` so numbers line up on the right in tables. */
+.table th.num,
+.table td.num {
+  text-align: right;
+}
+
+/* Icon-only button (36×36). Give it an aria-label. */
+.iconButton {
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  min-width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius);
+  background: var(--color-panel);
+  color: var(--color-text);
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.iconButton:hover:not(:disabled) {
+  background: var(--color-hover);
+}
+
+.iconButton:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
 .mono {
   font-family: var(--font-mono);
   font-size: 0.8125rem;

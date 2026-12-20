@@ -5,6 +5,13 @@
   grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
   min-height: 100vh;
   min-height: 100dvh;
+  /* Paint the sidebar column down the whole page, also below the sticky sidebar. */
+  background: linear-gradient(
+    to right,
+    var(--color-panel) calc(var(--sidebar-width) - 1px),
+    var(--color-line) calc(var(--sidebar-width) - 1px) var(--sidebar-width),
+    transparent var(--sidebar-width)
+  );
   transition: grid-template-columns 0.2s ease;
 }
 
