@@ -1,0 +1,20 @@
+{
+  "GET /admin/session": {
+    "$status": 401,
+    "$body": {
+      "type": "urn:dictation:problem:admin_session_required",
+      "title": "admin_session_required",
+      "status": 401,
+      "code": "admin_session_required"
+    }
+  },
+  "POST /admin/login": {
+    "$status": 401,
+    "$body": {
+      "type": "urn:dictation:problem:invalid_credentials",
+      "title": "invalid_credentials",
+      "status": 401,
+      "code": "invalid_credentials"
+    }
+  }
+}
