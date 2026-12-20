@@ -1,37 +1,8 @@
-.shell {
-  min-height: 100vh;
-  min-height: 100dvh;
-  display: grid;
-  grid-template-rows: auto 1fr;
-}
-
-.header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 12px 20px;
-  border-bottom: 1px solid var(--color-line);
-  background: var(--color-panel);
-}
-
-.brand {
-  font-weight: 700;
-  color: var(--color-primary);
-}
-
-.who {
-  color: var(--color-muted);
-  font-size: 0.875rem;
-  margin-right: 12px;
-}
-
-.main {
-  padding: 20px;
-  max-width: 1100px;
-  width: 100%;
-  margin: 0 auto;
-}
+/*
+ * Shared admin page classes (spec 003/004), restyled for the admin design system
+ * (design-system/dictation-admin/MASTER.md; fast 20261220-192028). Tokens only.
+ * New page work should prefer ui/ui.module.css; the shell lives in AdminLayout.module.css.
+ */
 
 .loginPage {
   min-height: 100vh;
@@ -39,12 +10,13 @@
   display: grid;
   place-items: center;
   padding: 16px;
+  background: var(--color-bg);
 }
 
 .loginCard {
   width: 100%;
-  max-width: 380px;
-  padding: 24px;
+  max-width: 400px;
+  padding: 28px;
   background: var(--color-panel);
   border: 1px solid var(--color-line);
   border-radius: 12px;
@@ -52,30 +24,62 @@
 
 .loginCard button[type='submit'] {
   width: 100%;
+  min-height: 40px;
   margin-top: 4px;
 }
 
 .toolbar {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 8px 12px;
   align-items: flex-end;
   margin-bottom: 12px;
+  padding: 12px 16px;
+  background: var(--color-panel);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius);
+}
+
+.toolbar :global(.field) {
+  margin-bottom: 0;
 }
 
 .table {
   width: 100%;
-  border-collapse: collapse;
+  border-collapse: separate;
+  border-spacing: 0;
   background: var(--color-panel);
   border: 1px solid var(--color-line);
+  border-radius: var(--radius);
+  overflow: hidden;
 }
 
 .table th,
 .table td {
   text-align: left;
-  padding: 8px 10px;
+  padding: 10px 14px;
   border-bottom: 1px solid var(--color-line);
   vertical-align: middle;
+}
+
+.table th {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--color-muted);
+  background: var(--color-bg);
+  white-space: nowrap;
+}
+
+.table tbody tr {
+  transition: background-color 0.12s ease;
+}
+
+.table tbody tr:hover {
+  background: var(--color-hover);
+}
+
+.table tbody tr:last-child td {
+  border-bottom: 0;
 }
 
 .actions {
@@ -89,48 +93,50 @@
   gap: 8px;
   align-items: center;
   margin-top: 12px;
+  color: var(--color-muted);
+  font-size: 0.875rem;
 }
 
 .badge {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   padding: 2px 8px;
   border-radius: 999px;
-  font-size: 0.8125rem;
-  background: var(--color-hover);
+  font-size: 0.75rem;
+  font-weight: 600;
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+  white-space: nowrap;
 }
 
 .dialog {
+  width: min(440px, calc(100vw - 32px));
   border: 1px solid var(--color-line);
   border-radius: 12px;
   padding: 20px;
-  max-width: 420px;
+  background: var(--color-panel);
+  color: var(--color-text);
+  box-shadow: var(--shadow-dialog);
 }
 
-.nav {
-  display: flex;
-  gap: 16px;
-  margin-right: auto;
-  margin-left: 24px;
+.dialog::backdrop {
+  background: rgb(15 23 42 / 0.45);
 }
 
-.nav a {
-  color: var(--color-muted);
-  text-decoration: none;
-  padding: 4px 0;
-  border-bottom: 2px solid transparent;
-}
-
-.nav a.navActive {
-  color: var(--color-primary);
-  border-bottom-color: var(--color-primary);
-  font-weight: 600;
+.dialog h2 {
+  margin-top: 0;
 }
 
 .facts {
   display: grid;
   grid-template-columns: max-content 1fr;
-  gap: 4px 16px;
+  gap: 8px 24px;
   margin: 0 0 16px;
+  padding: 16px;
+  background: var(--color-panel);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius);
 }
 
 .facts dt {
@@ -142,17 +148,21 @@
 }
 
 .sentences {
-  padding-left: 28px;
+  padding: 8px 8px 8px 36px;
   background: var(--color-panel);
   border: 1px solid var(--color-line);
-  border-radius: 12px;
-  padding-top: 8px;
-  padding-bottom: 8px;
+  border-radius: var(--radius);
 }
 
 .sentences li {
-  padding: 6px 8px;
+  padding: 8px;
   border-bottom: 1px solid var(--color-line);
+}
+
+.sentences li::marker {
+  font-family: var(--font-mono);
+  color: var(--color-muted);
+  font-size: 0.8125rem;
 }
 
 .sentences li:last-child {
@@ -187,22 +197,27 @@
   align-items: center;
   gap: 4px;
   padding: 2px 10px;
-  border: 1px solid var(--color-line);
+  border: 0;
   border-radius: 999px;
-  background: var(--color-panel);
-  color: var(--color-text);
+  background: var(--meadow-soft);
+  color: var(--meadow-ink);
   font: inherit;
-  font-size: 0.875rem;
+  font-size: 0.8125rem;
+  font-weight: 500;
 }
 
 button.tagChip {
   cursor: pointer;
 }
 
+button.tagChip:hover {
+  filter: brightness(0.97);
+}
+
 .tagRemove {
   border: 0;
   background: none;
-  color: var(--color-muted);
+  color: inherit;
   font: inherit;
   cursor: pointer;
   padding: 0 2px;
@@ -211,7 +226,8 @@ button.tagChip {
 /* Spec 004 US7: suggested level for the admin. */
 .levelBox {
   border: 1px solid var(--color-line);
-  border-radius: 12px;
+  border-top: 3px solid var(--color-accent);
+  border-radius: var(--radius);
   padding: 12px 16px;
   margin-bottom: 12px;
   background: var(--color-panel);
@@ -229,6 +245,22 @@ button.tagChip {
 .toolbarCheck {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  min-height: 40px;
+  gap: 6px;
+  min-height: 36px;
+}
+
+.link {
+  color: var(--color-primary);
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
 }

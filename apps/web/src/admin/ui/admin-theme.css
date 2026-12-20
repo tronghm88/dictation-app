@@ -1,0 +1,239 @@
+/*
+ * Admin theme (design-system/dictation-admin/MASTER.md §2–3; constitution 6.1.0 "Administration UI").
+ * Scoped to the admin root element ([data-admin-theme]) so the learner app is not affected.
+ * Brand hex values are approximations of the WGSN × Coloro S/S 27 Coloro codes (see MASTER.md).
+ * The global tokens (--color-*) are set again here, so the shared classes (.btn, .input,
+ * .alert-*) follow the admin theme inside the admin area.
+ */
+[data-admin-theme] {
+  /* Brand */
+  --luminous-blue: #023e8f;
+  --energy-orange: #df6430;
+  --pop-pink: #f695c6;
+  --meadow: #869b58;
+  --clay: #bc8375;
+  /* Brand tints: -soft background with -ink text (≥ 4.5:1) */
+  --blue-soft: #e6eefa;
+  --blue-ink: #023e8f;
+  --orange-soft: #fdeee6;
+  --orange-ink: #a8441a;
+  --pink-soft: #fdecf5;
+  --pink-ink: #9e2a66;
+  --meadow-soft: #eef3e4;
+  --meadow-ink: #4f6127;
+  --clay-soft: #f6ece8;
+  --clay-ink: #8a5246;
+
+  /* Semantic tokens (shared names used by global.css) */
+  --color-primary: var(--luminous-blue);
+  --color-primary-hover: #0a4fb0;
+  --color-on-primary: #ffffff;
+  --color-primary-soft: var(--blue-soft);
+  --color-accent: var(--energy-orange);
+  --color-text: #141a26;
+  --color-muted: #5b6475;
+  --color-bg: #faf8f6;
+  --color-panel: #ffffff;
+  --color-line: #e4dfdb;
+  --color-hover: #f3efec;
+  --color-green: #166534;
+  --color-green-soft: #e7f6ec;
+  --color-red: #b91c1c;
+  --color-red-soft: #fdecec;
+  --color-amber: #b45309;
+  --color-amber-soft: #fdf3e4;
+  --color-focus: #2563eb;
+  --color-on-danger: #ffffff;
+  --radius: 8px;
+  --shadow-dialog: 0 20px 40px rgb(15 23 42 / 0.18);
+
+  --font-head: 'Be Vietnam Pro', 'Inter Variable', Inter, system-ui, sans-serif;
+  --font-body: 'Inter Variable', Inter, system-ui, sans-serif;
+  --font-mono: 'Fira Code', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  color-scheme: light;
+  min-height: 100vh;
+  min-height: 100dvh;
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-body);
+  font-size: 0.9375rem;
+}
+
+[data-admin-theme='dark'] {
+  /* Lighter tonal variants of the same hues, not inverted colours */
+  --luminous-blue: #8db4f5;
+  --energy-orange: #f49a6e;
+  --pop-pink: #f7a8d0;
+  --meadow: #afc283;
+  --clay: #d8a99e;
+  --blue-soft: #1c2d4f;
+  --blue-ink: #8db4f5;
+  --orange-soft: #3a2418;
+  --orange-ink: #f49a6e;
+  --pink-soft: #3a1c2e;
+  --pink-ink: #f7a8d0;
+  --meadow-soft: #262f1a;
+  --meadow-ink: #afc283;
+  --clay-soft: #33231f;
+  --clay-ink: #d8a99e;
+
+  --color-primary-hover: #a9c7f8;
+  --color-on-primary: #0e1628;
+  --color-text: #f8fafc;
+  --color-muted: #94a3b8;
+  --color-bg: #0e1628;
+  --color-panel: #172238;
+  --color-line: #2c3a55;
+  --color-hover: #1f2c46;
+  --color-green: #4ade80;
+  --color-green-soft: #14321f;
+  --color-red: #f87171;
+  --color-red-soft: #3b1a1a;
+  --color-amber: #fbbf24;
+  --color-amber-soft: #3a2c10;
+  --color-focus: #93c5fd;
+  --color-on-danger: #1b0b0b;
+  --shadow-dialog: 0 20px 40px rgb(0 0 0 / 0.45);
+
+  color-scheme: dark;
+}
+
+[data-admin-theme] h1,
+[data-admin-theme] h2,
+[data-admin-theme] h3 {
+  font-family: var(--font-head);
+  letter-spacing: -0.01em;
+}
+
+[data-admin-theme] h1 {
+  font-size: 1.375rem;
+  font-weight: 700;
+}
+
+[data-admin-theme] h2 {
+  font-size: 1.0625rem;
+  font-weight: 600;
+}
+
+[data-admin-theme] select,
+[data-admin-theme] textarea {
+  font: inherit;
+}
+
+[data-admin-theme] a {
+  color: var(--color-primary);
+}
+
+/* Shared global classes, restyled inside the admin area only. */
+[data-admin-theme] .btn {
+  min-height: 36px;
+  padding: 0 14px;
+  border-color: var(--color-primary);
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+  font-weight: 500;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+
+[data-admin-theme] .btn:hover:not(:disabled) {
+  background: var(--color-primary-hover);
+  border-color: var(--color-primary-hover);
+}
+
+[data-admin-theme] .btn-secondary {
+  background: var(--color-panel);
+  border-color: var(--color-line);
+  color: var(--color-text);
+}
+
+[data-admin-theme] .btn-secondary:hover:not(:disabled) {
+  background: var(--color-hover);
+  border-color: var(--color-line);
+}
+
+[data-admin-theme] .btn-danger {
+  background: var(--color-red);
+  border-color: var(--color-red);
+  color: var(--color-on-danger);
+}
+
+[data-admin-theme] .btn-danger:hover:not(:disabled) {
+  background: var(--color-red);
+  border-color: var(--color-red);
+  filter: brightness(1.1);
+}
+
+[data-admin-theme] .input,
+[data-admin-theme] select.input,
+[data-admin-theme] textarea.input {
+  min-height: 36px;
+  background: var(--color-panel);
+  color: var(--color-text);
+  border-color: var(--color-line);
+}
+
+[data-admin-theme] .input:hover {
+  border-color: var(--color-muted);
+}
+
+[data-admin-theme] .field-label {
+  font-weight: 500;
+  font-size: 0.875rem;
+}
+
+/* Alerts: icon + text (never colour alone). Icons are Lucide paths drawn with a CSS mask. */
+[data-admin-theme] .alert-error,
+[data-admin-theme] .alert-success,
+[data-admin-theme] .alert-info {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  border: 1px solid currentColor;
+  border-color: color-mix(in srgb, currentColor 30%, transparent);
+}
+
+[data-admin-theme] .alert-success {
+  background: var(--color-green-soft);
+  color: var(--color-green);
+}
+
+[data-admin-theme] .alert-error::before,
+[data-admin-theme] .alert-success::before,
+[data-admin-theme] .alert-info::before {
+  content: '';
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+  background: currentColor;
+  mask: var(--alert-icon) center / contain no-repeat;
+}
+
+[data-admin-theme] .alert-error {
+  --alert-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='M12 8v4M12 16h.01'/%3E%3C/svg%3E");
+}
+
+[data-admin-theme] .alert-success {
+  --alert-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E");
+}
+
+[data-admin-theme] .alert-info {
+  --alert-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='M12 16v-4M12 8h.01'/%3E%3C/svg%3E");
+}
+
+[data-admin-theme] .page-status {
+  color: var(--color-muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-admin-theme] *,
+  [data-admin-theme] *::before,
+  [data-admin-theme] *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}

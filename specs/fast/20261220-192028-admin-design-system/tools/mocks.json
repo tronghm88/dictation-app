@@ -1,0 +1,13 @@
+{
+  "POST /auth/refresh": { "$status": 401, "$body": { "title": "Unauthorized", "status": 401 } },
+  "GET /admin/session": { "email": "admin@example.com", "idleTimeoutMin": 30, "maxSessionH": 8 },
+  "GET /admin/reports/count": { "open": 3 },
+  "GET /admin/users": {
+    "items": [
+      { "id": "u1", "name": "Nguyễn Minh An", "email": "an.nguyen@example.com", "status": "active", "createdAt": "2026-12-01T08:00:00Z", "lastSignInAt": "2026-12-19T09:00:00Z" },
+      { "id": "u2", "name": null, "email": "linh.pham@example.com", "status": "pending", "createdAt": "2026-12-18T08:00:00Z", "lastSignInAt": null },
+      { "id": "u3", "name": "Võ Thanh Tùng", "email": "tung.vo@example.com", "status": "disabled", "createdAt": "2026-11-02T08:00:00Z", "lastSignInAt": "2026-11-20T08:00:00Z" }
+    ],
+    "page": 1, "pageSize": 50, "total": 3, "pendingCount": 1
+  }
+}

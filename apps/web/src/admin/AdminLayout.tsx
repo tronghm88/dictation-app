@@ -1,64 +1,140 @@
-import { NavLink, Outlet } from 'react-router';
+import { useState } from 'react';
+import { NavLink, Outlet, useLocation } from 'react-router';
 import { useAdminAuth } from './AdminAuthContext';
 import { useAdminReportCount } from './useAdminReportCount';
-import badge from '../app/EditLessonLink.module.css';
-import styles from './admin.module.css';
+import { Icon } from './ui/Icon';
+import type { IconName } from './ui/Icon';
+import { useAdminTheme } from './ui/AdminTheme';
+import styles from './AdminLayout.module.css';
 
+const SIDEBAR_KEY = 'dictation.admin.sidebar';
+
+const LINKS: { to: string; label: string; icon: IconName }[] = [
+  { to: '/admin/users', label: 'Người dùng', icon: 'users' },
+  { to: '/admin/library', label: 'Thư viện', icon: 'book' },
+  { to: '/admin/suggestions', label: 'Đề xuất', icon: 'bulb' },
+  { to: '/admin/categories', label: 'Chủ đề', icon: 'tag' },
+  { to: '/admin/reports', label: 'Báo lỗi bài học', icon: 'flag' },
+];
+
+function readCollapsed(): boolean {
+  try {
+    return localStorage.getItem(SIDEBAR_KEY) === 'collapsed';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Admin shell (design-system/dictation-admin/MASTER.md §4; fast 20261220-192028): sidebar
+ * navigation that collapses to icons, and a topbar with the current page, the theme switch and
+ * the admin's email.
+ */
 export function AdminLayout() {
   const { session, logout } = useAdminAuth();
   const reports = useAdminReportCount();
+  const { theme, toggleTheme } = useAdminTheme();
+  const { pathname } = useLocation();
+  const [collapsed, setCollapsed] = useState(readCollapsed);
+  const current = LINKS.find((l) => pathname === l.to || pathname.startsWith(`${l.to}/`));
+
+  const toggleSidebar = () => {
+    setCollapsed((c) => {
+      try {
+        localStorage.setItem(SIDEBAR_KEY, c ? 'expanded' : 'collapsed');
+      } catch {
+        // Storage off: the choice lasts for this visit only.
+      }
+      return !c;
+    });
+  };
+
   return (
-    <div className={styles.shell}>
-      <header className={styles.header}>
-        <span className={styles.brand}>Dictation · Quản trị</span>
+    <div className={styles.shell} data-collapsed={collapsed ? 'true' : 'false'}>
+      <aside className={styles.sidebar} aria-label="Thanh bên quản trị" id="admin-sidebar">
+        <div className={styles.brand}>
+          <span className={styles.logo} aria-hidden="true">
+            D
+          </span>
+          <span className={styles.brandText}>
+            Dictation
+            <small>Quản trị</small>
+          </span>
+        </div>
         <nav className={styles.nav} aria-label="Quản trị">
-          <NavLink to="/admin/users" className={({ isActive }) => (isActive ? styles.navActive : undefined)}>
-            Người dùng
-          </NavLink>
-          <NavLink
-            to="/admin/library"
-            className={({ isActive }) => (isActive ? styles.navActive : undefined)}
-          >
-            Thư viện
-          </NavLink>
-          <NavLink
-            to="/admin/suggestions"
-            className={({ isActive }) => (isActive ? styles.navActive : undefined)}
-          >
-            Đề xuất
-          </NavLink>
-          <NavLink
-            to="/admin/categories"
-            className={({ isActive }) => (isActive ? styles.navActive : undefined)}
-          >
-            Chủ đề
-          </NavLink>
-          <NavLink
-            to="/admin/reports"
-            className={({ isActive }) => (isActive ? styles.navActive : undefined)}
-          >
-            Báo lỗi bài học
-            {reports.open > 0 && (
-              <>
-                {' '}
-                <span className={badge.badge} data-testid="open-reports">
+          <p className={styles.navLabel}>Quản lý</p>
+          {LINKS.map((link) => (
+            <NavLink
+              key={link.to}
+              to={link.to}
+              title={link.label}
+              className={({ isActive }) => (isActive ? `${styles.link} ${styles.active}` : styles.link)}
+            >
+              <Icon name={link.icon} />
+              <span className={styles.label}>{link.label}</span>
+              {link.to === '/admin/reports' && reports.open > 0 && (
+                <span className={styles.count} data-testid="open-reports">
                   <span aria-hidden="true">{reports.open}</span>
-                  <span className={badge.srOnly}>({reports.open} báo cáo đang mở)</span>
+                  <span className={styles.srOnly}>({reports.open} báo cáo đang mở)</span>
+                </span>
+              )}
+            </NavLink>
+          ))}
+        </nav>
+        <div className={styles.sidebarFoot}>
+          <button type="button" className={styles.link} onClick={() => void logout()} title="Đăng xuất">
+            <Icon name="logout" />
+            <span className={styles.label}>Đăng xuất</span>
+          </button>
+        </div>
+      </aside>
+
+      <div className={styles.content}>
+        <header className={styles.topbar}>
+          <button
+            type="button"
+            className={styles.iconButton}
+            aria-label="Thu gọn thanh bên"
+            aria-controls="admin-sidebar"
+            aria-expanded={!collapsed}
+            onClick={toggleSidebar}
+          >
+            <Icon name="panel" />
+          </button>
+          <nav className={styles.crumbs} aria-label="Vị trí">
+            <span>Quản trị</span>
+            {current && (
+              <>
+                <span aria-hidden="true">/</span>
+                <span aria-current="page" className={styles.crumbCurrent}>
+                  {current.label}
                 </span>
               </>
             )}
-          </NavLink>
-        </nav>
-        <div>
-          {session && <span className={styles.who}>{session.email}</span>}
-          <button type="button" className="btn btn-secondary" onClick={() => void logout()}>
-            Đăng xuất
+          </nav>
+          <div className={styles.spacer} />
+          <button
+            type="button"
+            className={styles.iconButton}
+            aria-label="Đổi giao diện sáng / tối"
+            aria-pressed={theme === 'dark'}
+            onClick={toggleTheme}
+          >
+            <Icon name={theme === 'dark' ? 'sun' : 'moon'} />
           </button>
-        </div>
-      </header>
-      <main className={styles.main}>
-        <Outlet />
-      </main>
+          {session && (
+            <span className={styles.user}>
+              <span className={styles.avatar} aria-hidden="true">
+                {session.email.slice(0, 1).toUpperCase()}
+              </span>
+              <span className={styles.who}>{session.email}</span>
+            </span>
+          )}
+        </header>
+        <main className={styles.main}>
+          <Outlet />
+        </main>
+      </div>
     </div>
   );
 }
