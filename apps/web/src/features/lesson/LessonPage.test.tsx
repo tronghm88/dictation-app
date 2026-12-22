@@ -193,6 +193,20 @@ describe('LessonPage layout (T075)', () => {
     expect(timebar.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
+  it('starts with the shortcut panel collapsed and expands it on click (#20261223-064848)', async () => {
+    const user = userEvent.setup();
+    await openLesson();
+    const help = within(screen.getByTestId('lesson-side')).getByRole('complementary', { name: 'Phím tắt' });
+    const toggle = within(help).getByText('Phím tắt');
+    const list = help.querySelector('details');
+    expect(list).not.toBeNull();
+    expect(list).not.toHaveAttribute('open');
+    await user.click(toggle);
+    expect(list).toHaveAttribute('open');
+    await user.click(toggle);
+    expect(list).not.toHaveAttribute('open');
+  });
+
   it('shows the sentence list in the right column under the shortcuts (#20261210-104042)', async () => {
     await openLesson();
     const side = screen.getByTestId('lesson-side');
@@ -907,7 +921,7 @@ describe('LessonPage suggest to library (spec 004 US4, T053)', () => {
 describe('LessonPage estimated level (spec 004 US7, T080)', () => {
   const estimate = { level: 'B1', confidence: 'medium', reasons: ['Nói chậm, rõ'], hardWords: ['shells'] };
 
-  it('shows "Trình độ ước lượng" with the reasons on an own lesson', async () => {
+  it('shows the estimated level as a badge under the title on an own lesson (#20261223-064848)', async () => {
     await openLesson(
       backend({
         [`GET /videos/${VIDEO}/lesson`]: [
@@ -920,9 +934,16 @@ describe('LessonPage estimated level (spec 004 US7, T080)', () => {
         ],
       }),
     );
-    const panel = screen.getByRole('complementary', { name: 'Trình độ ước lượng' });
-    expect(panel).toHaveTextContent('Trình độ ước lượng: B1 (AI ước lượng)');
-    expect(panel).toHaveTextContent('Nói chậm, rõ');
+    const badge = screen.getByTestId('level-estimate');
+    expect(badge).toHaveTextContent('B1 · AI ước lượng');
+    expect(badge).toHaveAccessibleName('Trình độ ước lượng: B1 (AI ước lượng)');
+    expect(badge).toHaveAttribute('title', expect.stringContaining('Nói chậm, rõ'));
+    // In the page header, after the title; no card in the right column any more.
+    const title = screen.getByRole('heading', { level: 1, name: 'Small talk' });
+    expect(badge.closest('header')).toBe(title.closest('header'));
+    expect(title.compareDocumentPosition(badge) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(screen.getByTestId('lesson-side')).queryByText(/Trình độ ước lượng/)).toBeNull();
+    expect(screen.queryByRole('complementary', { name: 'Trình độ ước lượng' })).toBeNull();
   });
 
   it('shows no estimate on a library lesson or without an estimate', async () => {

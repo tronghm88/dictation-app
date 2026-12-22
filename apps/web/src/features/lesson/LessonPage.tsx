@@ -320,7 +320,10 @@ function LessonView({ data, onRestart, updating = false, onLessonUpdated: onUpda
   return (
     <section className={styles.page}>
       <header className={styles.header}>
-        <h1>{data.title}</h1>
+        <div className={styles.titleBlock}>
+          <h1>{data.title}</h1>
+          {data.levelEstimate && <LevelEstimatePanel estimate={data.levelEstimate} />}
+        </div>
         <Link to={backTo} className={styles.back}>
           ← Danh sách bài
         </Link>
@@ -429,7 +432,6 @@ function LessonView({ data, onRestart, updating = false, onLessonUpdated: onUpda
           )}
         </div>
         <div className={styles.side} data-testid="lesson-side">
-          {data.levelEstimate && <LevelEstimatePanel estimate={data.levelEstimate} />}
           <ShortcutHelp />
           <Outline
             segments={segments}

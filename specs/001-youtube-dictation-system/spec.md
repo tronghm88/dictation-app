@@ -445,7 +445,10 @@ completed lesson, one with neither) and check the streak and heatmap.
   shortcuts for replaying the sentence, replaying the selected range, previous/next sentence and
   checking.")
 - **FR-025a**: The lesson page MUST have two desktop columns: the practice column, and a right
-  column with the shortcut panel on top and the sentence list under it. The sentence list MUST
+  column with the shortcut panel on top and the sentence list under it. The shortcut panel MUST
+  start collapsed, showing only its title, and the learner MUST be able to expand and collapse it
+  (changed 2026-12-23, #20261223-064848; was: "…a right column with the shortcut panel on top
+  and the sentence list under it." with no collapsed state). The sentence list MUST
   fill the rest of the window height and scroll by itself so the current sentence is in the
   middle of the list. The playback controls MUST be one row of icon buttons, in this order: play
   at primary speed, primary speed, play at secondary speed, secondary speed, previous sentence,
