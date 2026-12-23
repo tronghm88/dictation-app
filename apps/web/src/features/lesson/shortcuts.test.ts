@@ -39,6 +39,21 @@ describe('shortcutFor (FR-025, FR-045, T077)', () => {
     expect(shortcutFor(key({ key: 'r', code: 'KeyR', altKey: true }), 'text')).toBeNull();
   });
 
+  it('Alt+1 … Alt+9 pick a 2-second range; Alt+0 resets it (#20261223-104558)', () => {
+    // `code` is used because Option+digit types "¡™£…" on macOS.
+    expect(shortcutFor(key({ key: '¡', code: 'Digit1', altKey: true }), 'answer')).toBe('range1');
+    expect(shortcutFor(key({ key: '9', code: 'Digit9', altKey: true }), 'neutral')).toBe('range9');
+    expect(shortcutFor(key({ key: 'º', code: 'Digit0', altKey: true }), 'control')).toBe('resetRange');
+    // Not in other text fields, and plain digits are typed as usual.
+    expect(shortcutFor(key({ key: '2', code: 'Digit2', altKey: true }), 'text')).toBeNull();
+    expect(shortcutFor(key({ key: '2', code: 'Digit2' }), 'answer')).toBeNull();
+    expect(shortcutFor(key({ key: '2', code: 'Digit2', altKey: true, ctrlKey: true }), 'answer')).toBeNull();
+  });
+
+  it('lists the range shortcuts in the help panel (#20261223-104558)', () => {
+    expect(SHORTCUTS.map((s) => s.keys)).toEqual(expect.arrayContaining(['Alt+1…9', 'Alt+0']));
+  });
+
   it('Escape leaves the answer box', () => {
     expect(shortcutFor(key({ key: 'Escape', code: 'Escape' }), 'answer')).toBe('leaveAnswer');
     expect(shortcutFor(key({ key: 'Escape', code: 'Escape' }), 'neutral')).toBeNull();
@@ -74,6 +89,8 @@ describe('SHORTCUTS help list', () => {
       ['Nghe lại câu (tốc độ chính)', 'Tab'],
       ['Nghe ở tốc độ phụ', 'Shift+Tab'],
       ['Nghe đoạn đã chọn', 'Alt+R'],
+      ['Chọn và nghe đoạn 2 giây thứ 1…9', 'Alt+1…9'],
+      ['Chọn lại cả câu', 'Alt+0'],
       ['Kiểm tra / Tiếp theo', 'Enter'],
       ['Xuống dòng', 'Shift+Enter'],
       ['Câu trước', 'Alt+↑'],

@@ -2,8 +2,19 @@
 // Tab is taken only inside the answer box, so keyboard users can still leave it (Esc) and move
 // through the page with Tab (WCAG 2.1.2, no keyboard trap).
 
+/** A 2-second part of the sentence picked with Alt+1 … Alt+9 (#20261223-104558). */
+export type RangeSlot = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
+
 export type ShortcutAction =
-  'replay' | 'replaySlow' | 'replayRange' | 'check' | 'previous' | 'next' | 'leaveAnswer';
+  | 'replay'
+  | 'replaySlow'
+  | 'replayRange'
+  | 'check'
+  | 'previous'
+  | 'next'
+  | 'leaveAnswer'
+  | `range${RangeSlot}`
+  | 'resetRange';
 
 /** Where the key was pressed. */
 export type TargetKind = 'answer' | 'text' | 'control' | 'neutral';
@@ -29,6 +40,8 @@ export const SHORTCUTS: readonly ShortcutHelpItem[] = [
   { label: 'Nghe lại câu (tốc độ chính)', keys: 'Tab' },
   { label: 'Nghe ở tốc độ phụ', keys: 'Shift+Tab' },
   { label: 'Nghe đoạn đã chọn', keys: 'Alt+R' },
+  { label: 'Chọn và nghe đoạn 2 giây thứ 1…9', keys: 'Alt+1…9' },
+  { label: 'Chọn lại cả câu', keys: 'Alt+0' },
   { label: 'Kiểm tra / Tiếp theo', keys: 'Enter' },
   { label: 'Xuống dòng', keys: 'Shift+Enter' },
   { label: 'Câu trước', keys: 'Alt+↑' },
@@ -66,6 +79,10 @@ export function shortcutFor(e: KeyLike, where: TargetKind): ShortcutAction | nul
   if (e.altKey) {
     if (where === 'text') return null;
     if (e.code === 'KeyR') return 'replayRange';
+    // Number row only; `code`, because Option+digit types "¡™£…" on macOS (#20261223-104558).
+    if (e.code === 'Digit0') return 'resetRange';
+    const digit = /^Digit([1-9])$/.exec(e.code);
+    if (digit) return `range${Number(digit[1]) as RangeSlot}`;
     if (e.key === 'ArrowUp') return 'previous';
     if (e.key === 'ArrowDown') return 'next';
     return null;

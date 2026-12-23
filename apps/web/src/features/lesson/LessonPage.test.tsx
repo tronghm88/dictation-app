@@ -475,6 +475,40 @@ describe('LessonPage practice (US2)', () => {
     expect(fakePlayer.calls).toContain('seek 1.30');
   });
 
+  it('Alt+2 picks seconds 2–4 and plays them; Alt+0 resets (#20261223-104558)', async () => {
+    const user = userEvent.setup();
+    const long = lesson();
+    const first = long.segments?.[0];
+    if (!first) throw new Error('fixture');
+    await openLesson(
+      backend({ [`GET /videos/${VIDEO}/lesson`]: [json(200, { ...long, segments: [{ ...first, end: 8 }, ...(long.segments ?? []).slice(1)] })] }),
+    );
+    const startHandle = () => screen.getByRole('slider', { name: 'Bắt đầu đoạn' });
+    const endHandle = () => screen.getByRole('slider', { name: 'Kết thúc đoạn' });
+    const reset = () => screen.getByRole('button', { name: 'Chọn lại cả câu' });
+    answerBox().focus();
+    fakePlayer.calls = [];
+    await user.keyboard('{Alt>}2{/Alt}');
+    expect(startHandle()).toHaveAttribute('aria-valuenow', '2');
+    expect(endHandle()).toHaveAttribute('aria-valuenow', '4');
+    expect(reset()).toHaveAttribute('data-active', 'true');
+    // Sentence starts at 1 s: the range starts at 3 s, minus the 0.2 s pad.
+    expect(fakePlayer.calls).toContain('seek 2.80');
+    expect(answerBox()).toHaveValue('');
+    // A part past the end does nothing.
+    fakePlayer.calls = [];
+    await user.keyboard('{Alt>}5{/Alt}');
+    expect(fakePlayer.calls).toEqual([]);
+    expect(startHandle()).toHaveAttribute('aria-valuenow', '2');
+    // Range plays do not count toward the hint ladder.
+    expect(screen.getByTestId('attempt-counts')).toHaveTextContent('nghe lại 0 lần / kiểm tra 0 lần');
+
+    await user.keyboard('{Alt>}0{/Alt}');
+    expect(startHandle()).toHaveAttribute('aria-valuenow', '0');
+    expect(endHandle()).toHaveAttribute('aria-valuenow', '7');
+    expect(reset()).toHaveAttribute('data-active', 'false');
+  });
+
   it('plays at the primary and the secondary speed (#20261210-104042)', async () => {
     const user = userEvent.setup();
     await openLesson();
