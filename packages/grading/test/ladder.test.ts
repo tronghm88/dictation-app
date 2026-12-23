@@ -4,23 +4,24 @@ import { defaultGradingConfig, hintLevelForReplays, mergeGradingConfig } from '.
 describe('hintLevelForReplays (H-01, H-02)', () => {
   it.each([
     [0, 0],
-    [4, 0],
-    [5, 1],
-    [7, 1],
-    [8, 2],
-    [10, 2],
-    [11, 3],
-    [13, 3],
-    [14, 4],
-    [15, 4],
+    [1, 0],
+    [2, 1],
+    [3, 1],
+    [4, 2],
+    [5, 2],
+    [6, 3],
+    [7, 3],
+    [8, 4],
+    [9, 4],
     [100, 4],
-  ])('with [5,3,3,3], %d replays give level %d', (replays, level) => {
+  ])('with [2,2,2,2], %d replays give level %d', (replays, level) => {
     expect(hintLevelForReplays(replays, defaultGradingConfig)).toBe(level);
   });
 
-  it('maps the test thresholds 5 / 8 / 11 / 14 to levels 1 / 2 / 3 / 4', () => {
-    expect([5, 8, 11, 14].map((r) => hintLevelForReplays(r, defaultGradingConfig))).toEqual([1, 2, 3, 4]);
-    expect([4, 7, 10, 13].map((r) => hintLevelForReplays(r, defaultGradingConfig))).toEqual([0, 1, 2, 3]);
+  it('maps the default thresholds 2 / 4 / 6 / 8 to levels 1 / 2 / 3 / 4 (#20261223-102117)', () => {
+    expect(defaultGradingConfig.hint.replaysPerLevel).toEqual([2, 2, 2, 2]);
+    expect([2, 4, 6, 8].map((r) => hintLevelForReplays(r, defaultGradingConfig))).toEqual([1, 2, 3, 4]);
+    expect([1, 3, 5, 7].map((r) => hintLevelForReplays(r, defaultGradingConfig))).toEqual([0, 1, 2, 3]);
   });
 
   it('uses the replays per level from the config', () => {

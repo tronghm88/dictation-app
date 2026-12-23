@@ -7,7 +7,7 @@ the starting point for the test-first tasks (Principle IV): tests call these nam
 ```ts
 // config.ts — defaults; callers merge user settings on top (data-model.md §7)
 export interface GradingConfig {
-  hint: { replaysPerLevel: [number, number, number, number] };       // [5,3,3,3]
+  hint: { replaysPerLevel: [number, number, number, number] };       // [2,2,2,2] (#20261223-102117; was [5,3,3,3])
   score: { replayPenalty: number; revealPenalty: number; min: number }; // 3,10,10
   nearMiss: { minWordLen: number; shortWordMaxLen: number; shortMaxDistance: number; longMaxDistance: number }; // 3,5,1,2 (words < minWordLen letters are never near-misses)
 }
@@ -72,7 +72,8 @@ export function checkAnswer(input: CheckInput): CheckResult;
 // ladder.ts — H-01, H-02
 export type HintLevel = 0 | 1 | 2 | 3 | 4;
 export function hintLevelForReplays(replays: number, config: GradingConfig): HintLevel; // RangeError if not a whole number ≥ 0
-// with [5,3,3,3]: 0..4 -> 0, 5..7 -> 1, 8..10 -> 2, 11..13 -> 3, >=14 -> 4
+// with the default [2,2,2,2]: 0..1 -> 0, 2..3 -> 1, 4..5 -> 2, 6..7 -> 3, >=8 -> 4 (#20261223-102117;
+// was [5,3,3,3]: 0..4 -> 0, 5..7 -> 1, 8..10 -> 2, 11..13 -> 3, >=14 -> 4)
 
 // score.ts — H-11
 export function sentenceScore(
@@ -182,7 +183,7 @@ order:
 | `"Hi, I'm Doug. I'm 20 and I live in Zambia."` → 10 word slots; `tokenIdx` of all words = `normalizeTokens` indexes for every fixture | `displayWords`, `checkAnswer` |
 | level 1, `"professor whit"` → only slot 0 correct (`Professor`), others `empty` | `checkAnswer` |
 | level 2, three "the": `"story ship person the"` → 4 words shown; add one "the" → exactly 2 "the" | `checkAnswer` |
-| thresholds 5/8/11/14 map to levels 1/2/3/4 | `hintLevelForReplays` |
+| thresholds 2/4/6/8 map to levels 1/2/3/4 (#20261223-102117; was 5/8/11/14); the web app calls it once for replays and once for wrong checks and takes the higher level | `hintLevelForReplays` |
 | near-miss: ≤ 5 letters distance 1, longer 2; wrong letter marked, `‸` for missing, correct letters not revealed | `checkAnswer` |
 | score floor 10; skip/reveal = 0 | `sentenceScore` |
 | `recieve/receive` spelling; `go store` (for "go to the store") missing_function_word ×2; `want/wanted` inflection; `alot/a lot` word_boundary; `their/there` spelling; `cat/house` wrong_word | `classifyErrors` |

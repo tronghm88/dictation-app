@@ -145,7 +145,8 @@ describe('useAttempt — saving (R11, clarification Q3)', () => {
 
     await settle(SAVE_INTERVAL_MS);
     const last = bodyOf(patches().at(-1));
-    expect(last).toMatchObject({ replaysFull: 2, submits: 1, hintLevel: 0, revealedWordIdx: [] });
+    // 2 replays open level 1 (#20261223-102117)
+    expect(last).toMatchObject({ replaysFull: 2, submits: 1, hintLevel: 1, revealedWordIdx: [] });
     expect(Object.keys(last).sort()).toEqual(
       [
         'hintLevel',
@@ -310,9 +311,9 @@ describe('useAttempt — resume (FR-032b)', () => {
     const saved = [{ level: 1, at: '2026-12-10T08:00:00.000Z' }];
     const { fetch, hook } = setup(
       {},
-      { status: 'in_progress', initial: attempt({ replaysFull: 7, hintLevel: 1, hintsUsed: saved }) },
+      { status: 'in_progress', initial: attempt({ replaysFull: 3, hintLevel: 1, hintsUsed: saved }) },
     );
-    act(() => hook.result.current.registerPlay('full')); // replay 8 -> level 2 unlocks
+    act(() => hook.result.current.registerPlay('full')); // replay 4 -> level 2 unlocks
     await settle(SAVE_INTERVAL_MS);
     const last = bodyOf(calls(fetch, 'PATCH', '/attempts/att-1').at(-1)) as { hintsUsed: unknown[] };
     expect(last.hintsUsed).toHaveLength(2);
@@ -552,10 +553,10 @@ describe('useAttempt — hint ladder (US3, T088)', () => {
     return levels;
   }
 
-  it('unlocks levels at 5 / 8 / 11 / 14 replays (full or slow) and returns the new level', async () => {
+  it('unlocks levels at 2 / 4 / 6 / 8 replays (full or slow) and returns the new level (#20261223-102117)', async () => {
     const { hook } = setup({});
-    const levels = await replay(hook, 14);
-    expect(levels).toEqual([0, 0, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3, 4]);
+    const levels = await replay(hook, 8);
+    expect(levels).toEqual([0, 1, 1, 2, 2, 3, 3, 4]);
     expect(hook.result.current.hintLevel).toBe(4);
   });
 
@@ -567,17 +568,17 @@ describe('useAttempt — hint ladder (US3, T088)', () => {
 
   it('does not unlock levels with time-range replays (owner decision)', async () => {
     const { hook } = setup({});
-    await replay(hook, 4);
+    await replay(hook, 1);
     for (let k = 0; k < 5; k++) act(() => hook.result.current.registerRangePlay({ fromS: 1.2, toS: 2 }));
     expect(hook.result.current.hintLevel).toBe(0);
   });
 
   it('records each unlocked level in hintsUsed and saves it with the hint level', async () => {
     const { fetch, hook } = setup({});
-    await replay(hook, 8);
+    await replay(hook, 4);
     await settle(SAVE_INTERVAL_MS);
     const last = bodyOf(calls(fetch, 'PATCH', '/attempts/att-1').at(-1));
-    expect(last).toMatchObject({ hintLevel: 2, replaysFull: 8 });
+    expect(last).toMatchObject({ hintLevel: 2, replaysFull: 4 });
     const used = last.hintsUsed as { level?: number; wordIdx?: number; at?: string }[];
     expect(used.map((u) => u.level)).toEqual([1, 2]);
     for (const u of used) {
@@ -590,7 +591,7 @@ describe('useAttempt — hint ladder (US3, T088)', () => {
     const { fetch, hook } = setup({});
     act(() => hook.result.current.revealWord(1));
     expect(hook.result.current.revealedWordIdx).toEqual([]);
-    await replay(hook, 5);
+    await replay(hook, 2);
     act(() => hook.result.current.revealWord(1));
     act(() => hook.result.current.revealWord(1));
     act(() => hook.result.current.revealWord(99));
@@ -606,7 +607,7 @@ describe('useAttempt — hint ladder (US3, T088)', () => {
 
   it('a revealed word must still be typed; the score counts revealed words (H-11)', async () => {
     const { fetch, hook } = setup({});
-    await replay(hook, 5);
+    await replay(hook, 2);
     act(() => hook.result.current.revealWord(2)); // "20"
     let outcome = '';
     act(() => {
@@ -617,12 +618,12 @@ describe('useAttempt — hint ladder (US3, T088)', () => {
       outcome = hook.result.current.check('I am 20');
     });
     expect(outcome).toBe('correct');
-    // 100 − 3 × 5 − 10 × 1
-    expect(hook.result.current.score).toBe(75);
+    // 100 − 3 × 2 − 10 × 1
+    expect(hook.result.current.score).toBe(84);
     await settle();
     expect(bodyOf(calls(fetch, 'POST', '/attempts/att-1/finish')[0])).toMatchObject({
       outcome: 'completed',
-      finalProgress: { replaysFull: 5, hintLevel: 1, revealedWordIdx: [2] },
+      finalProgress: { replaysFull: 2, hintLevel: 1, revealedWordIdx: [2] },
     });
   });
 
@@ -632,7 +633,7 @@ describe('useAttempt — hint ladder (US3, T088)', () => {
         json(200, { score: 0, firstSubmitAccuracy: null, lessonCompleted: false }),
       ],
     });
-    await replay(hook, 13);
+    await replay(hook, 7);
     act(() => hook.result.current.showFullSentence());
     expect(hook.result.current.status).toBe('in_progress');
     act(() => {
@@ -645,14 +646,14 @@ describe('useAttempt — hint ladder (US3, T088)', () => {
     await settle();
     expect(bodyOf(calls(fetch, 'POST', '/attempts/att-1/finish')[0])).toMatchObject({
       outcome: 'revealed',
-      finalProgress: { replaysFull: 14, hintLevel: 4 },
+      finalProgress: { replaysFull: 8, hintLevel: 4 },
     });
   });
 
   it('restores the hint level and revealed words of the open attempt (FR-032b)', () => {
     const { hook } = setup(
       {},
-      { status: 'in_progress', initial: attempt({ replaysFull: 9, hintLevel: 2, revealedWordIdx: [0] }) },
+      { status: 'in_progress', initial: attempt({ replaysFull: 4, hintLevel: 2, revealedWordIdx: [0] }) },
     );
     expect(hook.result.current.hintLevel).toBe(2);
     expect(hook.result.current.revealedWordIdx).toEqual([0]);
@@ -660,7 +661,7 @@ describe('useAttempt — hint ladder (US3, T088)', () => {
 
   it('derives the level from restored replays when the saved level is lower', async () => {
     const { hook } = setup(
-      { 'POST /attempts': [json(200, attempt({ replaysFull: 10, hintLevel: 0 }))] },
+      { 'POST /attempts': [json(200, attempt({ replaysFull: 4, hintLevel: 0 }))] },
       { status: 'in_progress' },
     );
     await settle();
@@ -745,6 +746,62 @@ function setupWith(grading: typeof defaultGradingConfig) {
   });
   return { fetch, hook };
 }
+
+describe('useAttempt — wrong checks unlock hints too (#20261223-102117)', () => {
+  /** First play (not counted) and `n` replays. */
+  async function replays(hook: ReturnType<typeof setup>['hook'], n: number) {
+    act(() => void hook.result.current.registerPlay('full'));
+    await settle();
+    for (let k = 0; k < n; k++) act(() => void hook.result.current.registerPlay('full'));
+  }
+  const wrong = (hook: ReturnType<typeof setup>['hook']) => {
+    let outcome = '';
+    act(() => {
+      outcome = hook.result.current.check('I am 21');
+    });
+    return outcome;
+  };
+
+  it('opens level 1 at the 3rd play (2 replays)', async () => {
+    const { hook } = setup({});
+    await replays(hook, 1);
+    expect(hook.result.current.hintLevel).toBe(0);
+    act(() => void hook.result.current.registerPlay('full'));
+    expect(hook.result.current.hintLevel).toBe(1);
+  });
+
+  it('opens level 1 after 2 wrong checks and says a level opened', async () => {
+    const { fetch, hook } = setup({});
+    await replays(hook, 0);
+    expect(wrong(hook)).toBe('incorrect');
+    expect(hook.result.current.hintLevel).toBe(0);
+    expect(wrong(hook)).toBe('hint');
+    expect(hook.result.current.hintLevel).toBe(1);
+    await settle(SAVE_INTERVAL_MS);
+    const last = bodyOf(calls(fetch, 'PATCH', '/attempts/att-1').at(-1));
+    expect(last).toMatchObject({ submits: 2, hintLevel: 1, replaysFull: 0 });
+    expect((last.hintsUsed as { level?: number }[]).map((u) => u.level)).toEqual([1]);
+  });
+
+  it('does not add replays and wrong checks together', async () => {
+    const { hook } = setup({});
+    await replays(hook, 1);
+    wrong(hook);
+    expect(hook.result.current.hintLevel).toBe(0);
+  });
+
+  it('takes the higher of the two levels', async () => {
+    const { hook } = setup({});
+    await replays(hook, 2);
+    for (let k = 0; k < 4; k++) wrong(hook);
+    expect(hook.result.current.hintLevel).toBe(2);
+  });
+
+  it('counts the saved wrong checks of a resumed attempt', () => {
+    const { hook } = setup({}, { status: 'in_progress', initial: attempt({ submits: 4, hintLevel: 0 }) });
+    expect(hook.result.current.hintLevel).toBe(2);
+  });
+});
 
 describe('useAttempt — timeline version (spec 005 US6, FR-032)', () => {
   const updated = () => codedProblem(409, 'lesson_updated', { timelineVersion: 4 });

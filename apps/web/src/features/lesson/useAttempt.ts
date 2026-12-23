@@ -6,7 +6,9 @@
 // - Resumes the open attempt, continuing its saved time and replayed ranges; redo starts a new
 //   attempt with counts at 0.
 // - Hint ladder (US3, T088): full and slow replays unlock levels with `hintLevelForReplays`
-//   (range replays do not count, owner decision); words can be revealed from level 1; "show full
+//   (range replays do not count, owner decision); wrong checks unlock levels with the same steps,
+//   counted separately: the level is the higher of the two (#20261223-102117); words can be
+//   revealed from level 1; "show full
 //   sentence" at level 4 finishes with outcome `revealed`. Every unlocked level and revealed word
 //   is recorded in `hintsUsed` (FR-048). Revealed words are ORIGINAL word indexes of the expected
 //   text (`displayWords`); saved indexes outside the sentence (old token indexes, words removed by
@@ -73,7 +75,8 @@ function toHintUses(saved: AttemptProgress['hintsUsed']): HintUse[] {
 
 type Outcome = 'completed' | 'skipped' | 'revealed';
 type HintLevel = 0 | 1 | 2 | 3 | 4;
-export type CheckOutcome = 'empty' | 'incorrect' | 'correct' | 'done';
+/** `hint`: incorrect, and the wrong check opened a new hint level (#20261223-102117). */
+export type CheckOutcome = 'empty' | 'incorrect' | 'hint' | 'correct' | 'done';
 export type PlayKind = 'full' | 'slow';
 
 export interface AttemptView {
@@ -186,7 +189,7 @@ class AttemptStore {
       replaysFull: resume ? (initial.replaysFull ?? 0) : 0,
       replaysPartial: resume ? (initial.replaysPartial ?? 0) : 0,
       submits: resume ? (initial.submits ?? 0) : 0,
-      hintLevel: resume ? this.levelFor(initial.replaysFull ?? 0, initial.hintLevel ?? 0) : 0,
+      hintLevel: resume ? this.levelFor(initial.replaysFull ?? 0, initial.submits ?? 0, initial.hintLevel ?? 0) : 0,
       revealedWordIdx: resume ? inSentence(initial.revealedWordIdx ?? [], wordCount(deps.segment)) : [],
       score: !resume && isDone(status) ? initialScore : null,
       saveError: null,
@@ -202,10 +205,17 @@ class AttemptStore {
     this.firstPlayed = status === 'in_progress' || Boolean(resume);
   }
 
-  /** The saved level, or the level of the replay count when higher (levels never go down). */
-  private levelFor(replays: number, saved: number): HintLevel {
-    const n = Number.isInteger(replays) && replays >= 0 ? replays : 0;
-    return Math.max(clampLevel(saved), hintLevelForReplays(n, this.deps.grading)) as HintLevel;
+  /**
+   * The saved level, or the level of the replay count or of the wrong-check count when higher
+   * (levels never go down). The two counts are not added together (#20261223-102117).
+   */
+  private levelFor(replays: number, checks: number, saved: number): HintLevel {
+    const count = (n: number) => (Number.isInteger(n) && n >= 0 ? n : 0);
+    return Math.max(
+      clampLevel(saved),
+      hintLevelForReplays(count(replays), this.deps.grading),
+      hintLevelForReplays(count(checks), this.deps.grading),
+    ) as HintLevel;
   }
 
   setDeps(deps: Deps) {
@@ -302,13 +312,14 @@ class AttemptStore {
     const hadLocal = v.replaysFull + v.replaysPartial + v.submits + v.revealedWordIdx.length > 0;
     const wasNone = v.status === 'none';
     const replaysFull = v.replaysFull + (server.replaysFull ?? 0);
+    const submits = v.submits + (server.submits ?? 0);
     this.set({
       loading: false,
       status: isDone(v.status) ? v.status : 'in_progress',
       replaysFull,
       replaysPartial: v.replaysPartial + (server.replaysPartial ?? 0),
-      submits: v.submits + (server.submits ?? 0),
-      hintLevel: Math.max(v.hintLevel, this.levelFor(replaysFull, server.hintLevel ?? 0)),
+      submits,
+      hintLevel: Math.max(v.hintLevel, this.levelFor(replaysFull, submits, server.hintLevel ?? 0)),
       revealedWordIdx: inSentence(
         [...(server.revealedWordIdx ?? []), ...v.revealedWordIdx],
         wordCount(this.deps.segment),
@@ -455,7 +466,7 @@ class AttemptStore {
     }
     const replaysFull = this.view.replaysFull + 1;
     const before = this.view.hintLevel;
-    const hintLevel = Math.max(before, hintLevelForReplays(replaysFull, this.deps.grading));
+    const hintLevel = Math.max(before, this.levelFor(replaysFull, this.view.submits, 0));
     for (let level = before + 1; level <= hintLevel; level++) this.recordHint({ level });
     this.set({ replaysFull, hintLevel });
     this.markDirty();
@@ -493,9 +504,13 @@ class AttemptStore {
     });
     const submits = v.submits + 1;
     if (!result.isExactMatch) {
-      this.set({ submits });
+      // A wrong check counts toward the hint ladder, apart from the replays (#20261223-102117).
+      const before = v.hintLevel;
+      const hintLevel = Math.max(before, this.levelFor(v.replaysFull, submits, 0));
+      for (let level = before + 1; level <= hintLevel; level++) this.recordHint({ level });
+      this.set({ submits, hintLevel });
       this.markDirty();
-      return 'incorrect';
+      return hintLevel > before ? 'hint' : 'incorrect';
     }
     const score = sentenceScore(
       { outcome: 'completed', replays: v.replaysFull, revealedWords: this.revealed().length },

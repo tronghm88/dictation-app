@@ -3,7 +3,7 @@ import { defaultGradingConfig, mergeGradingConfig } from '../src';
 
 describe('GradingConfig', () => {
   it('has the documented defaults (data-model.md §7)', () => {
-    expect(defaultGradingConfig.hint.replaysPerLevel).toEqual([5, 3, 3, 3]);
+    expect(defaultGradingConfig.hint.replaysPerLevel).toEqual([2, 2, 2, 2]);
     expect(defaultGradingConfig.score).toEqual({ replayPenalty: 3, revealPenalty: 10, min: 10 });
     expect(defaultGradingConfig.nearMiss).toEqual({
       minWordLen: 3,

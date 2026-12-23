@@ -71,7 +71,7 @@ describe('lesson (US2)', () => {
     expect(res.body.segmentStatus).toEqual(segmentIds.map((segmentId) => ({ segmentId, status: 'none' })));
     expect(res.body.segmentScore).toEqual(segmentIds.map(() => null));
     expect(res.body.config).toEqual({
-      hint: { replaysPerLevel: [5, 3, 3, 3] },
+      hint: { replaysPerLevel: [2, 2, 2, 2] },
       score: { replayPenalty: 3, revealPenalty: 10, min: 10 },
       nearMiss: { minWordLen: 3, shortWordMaxLen: 5, shortMaxDistance: 1, longMaxDistance: 2 },
       player: { padMs: 200, minRangeS: 0.5 },
@@ -225,12 +225,12 @@ describe('lesson (US2)', () => {
     const { videoId } = await seedFixtureLesson(testPrisma(), userId);
     await testPrisma().user.update({
       where: { id: userId },
-      data: { settings: { locale: 'en', hint: { replaysPerLevel: [2, 2, 2, 2] }, player: { padMs: 150 } } },
+      data: { settings: { locale: 'en', hint: { replaysPerLevel: [3, 3, 3, 3] }, player: { padMs: 150 } } },
     });
 
     const res = await getLesson(accessToken, videoId);
     expect(res.status).toBe(200);
-    expect(res.body.config.hint).toEqual({ replaysPerLevel: [2, 2, 2, 2] });
+    expect(res.body.config.hint).toEqual({ replaysPerLevel: [3, 3, 3, 3] });
     expect(res.body.config.player).toEqual({ padMs: 150, minRangeS: 0.5 });
     expect(res.body.config.score).toEqual({ replayPenalty: 3, revealPenalty: 10, min: 10 });
   });

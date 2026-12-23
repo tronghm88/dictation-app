@@ -1,6 +1,6 @@
 // US3 end to end (T089): the hint ladder on one sentence with the stubbed player and backend.
-// Replays to 5 / 8 / 11 / 14 unlock the levels; the replay number changes colour; hints, a
-// revealed word, "Xem cả câu" (score 0) and a completion with a revealed word (score 75).
+// Replays to 2 / 4 / 6 / 8 unlock the levels (#20261223-102117; was 5 / 8 / 11 / 14); the replay number changes colour; hints, a
+// revealed word, "Xem cả câu" (score 0) and a completion with a revealed word (score 84).
 import { devices, expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { FakeBackend, answerBox, counter, lessonUrl, prepare, result, seg } from './support';
@@ -51,7 +51,7 @@ test('hint ladder: levels by replays, colours, hints, reveal, show full sentence
   // Level 0: proper-noun chip, only "correct / incorrect" (H-03, H-09).
   await expect(page.getByRole('list', { name: 'Gợi ý tên riêng' })).toHaveText('Maria');
   await page.getByRole('button', { name: 'Nghe lại câu' }).click(); // first play: not counted
-  await replayTo(page, 4);
+  await replayTo(page, 1);
   await expect(replayNumber(page)).toHaveCSS('color', LEVEL_RGB[0] ?? '');
   await answerBox(page).fill('maria was');
   await answerBox(page).press('Enter');
@@ -59,8 +59,8 @@ test('hint ladder: levels by replays, colours, hints, reveal, show full sentence
   await expect(panel(page)).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Xem cả câu' })).toBeDisabled();
 
-  // 5 replays → level 1: colour changes, "Đã mở thêm gợi ý", slots from the current text (H-04).
-  await replayTo(page, 5);
+  // 2 replays → level 1: colour changes, "Đã mở thêm gợi ý", slots from the current text (H-04).
+  await replayTo(page, 2);
   await expect(replayNumber(page)).toHaveCSS('color', LEVEL_RGB[1] ?? '');
   await expect(unlockMessage(page)).toBeVisible();
   await expectNoLevelInfo(page);
@@ -83,8 +83,8 @@ test('hint ladder: levels by replays, colours, hints, reveal, show full sentence
   await expect(panel(page)).toContainText('Enter để kiểm tra lại');
   await expect(panel(page)).toHaveCSS('opacity', '0.5');
 
-  // 8 replays → level 2: words typed out of order show at their positions (H-07).
-  await replayTo(page, 8);
+  // 4 replays → level 2: words typed out of order show at their positions (H-07).
+  await replayTo(page, 4);
   await expect(replayNumber(page)).toHaveCSS('color', LEVEL_RGB[2] ?? '');
   await answerBox(page).fill('story ship person the');
   await answerBox(page).press('Enter');
@@ -121,14 +121,14 @@ test('hint ladder: levels by replays, colours, hints, reveal, show full sentence
     .poll(() => backend.attempts[0]?.revealedWordIdx ?? [], { timeout: 5000 })
     .toEqual([1]);
 
-  // 11 replays → level 3: first letters in the placeholders.
-  await replayTo(page, 11);
+  // 6 replays → level 3: first letters in the placeholders.
+  await replayTo(page, 6);
   await expect(replayNumber(page)).toHaveCSS('color', LEVEL_RGB[3] ?? '');
   await expect(slot(page, 5)).toHaveText('w__'); // "who"
   await expect(page.getByRole('button', { name: 'Xem cả câu' })).toBeDisabled();
 
-  // 14 replays → level 4: red number, "Xem cả câu" → outcome revealed, score 0.
-  await replayTo(page, 14);
+  // 8 replays → level 4: red number, "Xem cả câu" → outcome revealed, score 0.
+  await replayTo(page, 8);
   await expect(replayNumber(page)).toHaveCSS('color', LEVEL_RGB[4] ?? '');
   await expectNoLevelInfo(page);
   await page.getByRole('button', { name: 'Xem cả câu' }).click();
@@ -137,7 +137,7 @@ test('hint ladder: levels by replays, colours, hints, reveal, show full sentence
   await expect.poll(() => backend.finishes.length).toBe(1);
   expect(backend.finishes[0]).toMatchObject({
     outcome: 'revealed',
-    finalProgress: { replaysFull: 14, hintLevel: 4, revealedWordIdx: [1] },
+    finalProgress: { replaysFull: 8, hintLevel: 4, revealedWordIdx: [1] },
   });
   expect(backend.attempts[0]?.score).toBe(0);
   const used = backend.attempts[0]?.hintsUsed ?? [];
@@ -160,7 +160,7 @@ test('the word frame shows the original words: one slot per word, punctuation ou
   await expect(page.getByText('Câu 1 / 1')).toBeVisible();
 
   await page.getByRole('button', { name: 'Nghe lại câu' }).click();
-  await replayTo(page, 5);
+  await replayTo(page, 2);
   const words = page.getByTestId('hint-words');
   await expect(panel(page).locator('[data-slot-index]')).toHaveCount(10);
   await expect(words).toHaveText("__, ___ ____. ___ __ ___ _ ____ __ ______.");
@@ -197,7 +197,7 @@ test('a revealed 2-letter word keeps its dashes on hover and lowers the score (H
   await expect(page.getByText('Không có gợi ý tên riêng cho câu này.')).toBeVisible();
 
   await page.getByRole('button', { name: 'Nghe lại câu' }).click();
-  await replayTo(page, 5);
+  await replayTo(page, 2);
   const is = slot(page, 0);
   await expect(is).toHaveText('__');
   await is.hover();
@@ -212,9 +212,9 @@ test('a revealed 2-letter word keeps its dashes on hover and lowers the score (H
   await answerBox(page).fill('is that right');
   await answerBox(page).press('Enter');
   await expect(result(page).getByText('Chính xác!')).toBeVisible();
-  // 100 − 3 × 5 − 10 × 1
-  await expect(result(page).getByText('75', { exact: true })).toBeVisible();
-  await expect.poll(() => backend.attempts[0]?.score).toBe(75);
+  // 100 − 3 × 2 − 10 × 1
+  await expect(result(page).getByText('84', { exact: true })).toBeVisible();
+  await expect.poll(() => backend.attempts[0]?.score).toBe(84);
   await context.close();
 });
 
@@ -230,7 +230,7 @@ test('wrong and extra typed words are shown struck through in red @fast-20261211
   await expect(page.getByText('Câu 1 / 2')).toBeVisible();
 
   await page.getByRole('button', { name: 'Nghe lại câu' }).click();
-  await replayTo(page, 5);
+  await replayTo(page, 2);
   // An extra word in the middle: every slot is green, "big" is struck through between "this" and "company".
   await answerBox(page).fill('she has been working at this big company for almost ten years');
   await answerBox(page).press('Enter');
@@ -248,7 +248,7 @@ test('wrong and extra typed words are shown struck through in red @fast-20261211
   await page.getByRole('button', { name: 'Câu sau' }).click();
   await expect(page.getByText('Câu 2 / 2')).toBeVisible();
   await page.getByRole('button', { name: 'Nghe lại câu' }).click();
-  await replayTo(page, 5);
+  await replayTo(page, 2);
   await answerBox(page).fill('i like big dogs');
   await answerBox(page).press('Enter');
   await expect(slot(page, 2)).toHaveAttribute('data-slot', 'wrong');
@@ -276,7 +276,7 @@ test('the legend is a tooltip of "(!)" and a wrong word sits on its placeholder 
   const page = await context.newPage();
   await page.goto(lessonUrl);
   await page.getByRole('button', { name: 'Nghe lại câu' }).click();
-  await replayTo(page, 5);
+  await replayTo(page, 2);
   await answerBox(page).fill('i like dogs');
   await answerBox(page).press('Enter');
   await expect(slot(page, 2)).toHaveAttribute('data-slot', 'wrong');
@@ -315,7 +315,7 @@ test('the legend is a tooltip of "(!)" and a wrong word sits on its placeholder 
   });
 
   // Level 3: the first letter of the wrong slot is a small letter before it; empty slots keep "v___".
-  await replayTo(page, 11);
+  await replayTo(page, 6);
   await answerBox(page).press('Enter');
   await expect(slot(page, 2).locator('[data-first-letter]')).toHaveText('c');
   await expect(slot(page, 2).locator('[data-placeholder]')).toHaveText('____');
@@ -324,4 +324,39 @@ test('the legend is a tooltip of "(!)" and a wrong word sits on its placeholder 
     path: '../../specs/fast/20261211-160449-hint-legend-tooltip-and-underline/hint-wrong-level3.png',
   });
   await context.close();
+});
+
+test('@fast-20261223-102117 the first hint opens at the 3rd play, or after 2 wrong checks', async ({ browser }) => {
+  const context = await browser.newContext({ ...devices['Desktop Chrome'] });
+  await prepare(context, new FakeBackend([seg(1, 1, 6, MARIA, 'Maria là người duy nhất tin…', ['Maria'])]));
+  const page = await context.newPage();
+  await page.goto(lessonUrl);
+  await expect(page.getByText('Câu 1 / 1')).toBeVisible();
+
+  // Replays: 1 replay is not enough, the 3rd play (2 replays) opens level 1.
+  await page.getByRole('button', { name: 'Nghe lại câu' }).click(); // first play: not counted
+  await replayTo(page, 1);
+  await expect(panel(page)).toHaveCount(0);
+  await replayTo(page, 2);
+  await expect(replayNumber(page)).toHaveCSS('color', LEVEL_RGB[1] ?? '');
+  await expect(unlockMessage(page)).toBeVisible();
+  await expect(panel(page)).toBeVisible();
+  await context.close();
+
+  // Wrong checks, no replay: the 2nd wrong check opens level 1.
+  const context2 = await browser.newContext({ ...devices['Desktop Chrome'] });
+  await prepare(context2, new FakeBackend([seg(1, 1, 6, MARIA, 'Maria là người duy nhất tin…', ['Maria'])]));
+  const page2 = await context2.newPage();
+  await page2.goto(lessonUrl);
+  await expect(page2.getByText('Câu 1 / 1')).toBeVisible();
+  await answerBox(page2).fill('maria was');
+  await answerBox(page2).press('Enter');
+  await expect(page2.getByText('Chưa đúng')).toBeVisible();
+  await expect(panel(page2)).toHaveCount(0);
+  await answerBox(page2).press('Enter');
+  await expect(unlockMessage(page2)).toBeVisible();
+  await expect(slot(page2, 0)).toHaveText('Maria');
+  await expect(slot(page2, 1)).toHaveText('was');
+  await expect(replayNumber(page2)).toHaveText('0');
+  await context2.close();
 });

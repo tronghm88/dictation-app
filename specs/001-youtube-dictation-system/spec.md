@@ -183,9 +183,9 @@ the right hints, colours and messages appear, using the acceptance criteria in P
    placeholder, **Then** the placeholder keeps its 2 dashes and an eye icon shows above it;
    **When** they click it, **Then** the word shows in blue and must still be typed to pass.
    [H-08]
-6. **Given** the test thresholds 5 / 8 / 11 / 14 replays, **When** each one is reached, **Then**
+6. **Given** the thresholds 2 / 4 / 6 / 8 replays, **When** each one is reached, **Then**
    the replay number changes colour at that moment and the UI shows no threshold or level name.
-   [H-02]
+   [H-02] (changed 2026-12-23, #20261223-102117; was: "**Given** the test thresholds 5 / 8 / 11 / 14 replays")
 7. **Given** a word with 1–2 wrong letters, **When** the answer is checked at level 1 or higher,
    **Then** the word shows in yellow, wrong letters are marked, missing letters show as `‸`, and
    the correct letters are not revealed. [H-06]
@@ -194,6 +194,9 @@ the right hints, colours and messages appear, using the acceptance criteria in P
 9. **Given** a completed sentence, **When** its score is calculated, **Then** it is
    100 − 3 × replays − 10 × revealed words, minimum 10; "show full sentence" or skip gives 0.
    [H-11]
+10. **Given** a new sentence with no replay, **When** the learner checks a wrong answer twice,
+   **Then** level 1 opens after the second check and "Đã mở thêm gợi ý" is shown; 1 replay and
+   1 wrong check together open nothing. [H-01] (added 2026-12-23, #20261223-102117)
 
 ---
 
@@ -490,13 +493,19 @@ completed lesson, one with neither) and check the streak and heatmap.
 
 **Hint ladder**
 
-- **FR-040**: Hints MUST unlock by the number of replays of the current sentence; the first play
-  does not count. [H-01]
+- **FR-040**: Hints MUST unlock by the number of replays of the current sentence and, separately,
+  by the number of wrong checks of the current sentence; the first play and empty checks do not
+  count. The hint level is the higher of the two levels; the two counts MUST NOT be added
+  together, and a level never goes down. [H-01] (changed 2026-12-23, #20261223-102117; was: "Hints MUST unlock by
+  the number of replays of the current sentence; the first play does not count.")
 - **FR-041**: The system MUST provide these levels: 0 free typing with proper-noun chips; 1 word
   slots with in-order matches filled; 2 correct words shown at their positions in any order;
   3 first letter in each slot; 4 "show full sentence". [PRD §4.4]
-- **FR-042**: Thresholds per level MUST be in one configuration (test values 5 / +3 / +3 / +3
-  replays) and MUST NOT be shown to the learner. [PRD §4.4]
+- **FR-042**: Thresholds per level MUST be in one configuration (default 2 / +2 / +2 / +2, so
+  levels open at 2 / 4 / 6 / 8), the same steps apply to replays and to wrong checks, and they
+  MUST NOT be shown to the learner. [PRD §4.4] (changed 2026-12-23, #20261223-102117; was: "Thresholds per level
+  MUST be in one configuration (test values 5 / +3 / +3 / +3 replays) and MUST NOT be shown to
+  the learner.")
 - **FR-043**: The input MUST always be free typing with no placeholder; hints MUST appear in a
   separate area under the input. [PRD §4.4]
 - **FR-044**: The system MUST show "replayed N times / checked Y times", change the colour of N
@@ -693,8 +702,8 @@ completed lesson, one with neither) and check the streak and heatmap.
   PRD does not define offline behaviour.
 - Data export and full-account deletion (NFR-06) are phase-B requirements and out of scope.
 - The listening-card type (F-28) was removed by the PRD and is out of scope.
-- Hint thresholds 5 / 8 / 11 / 14 and score weights are test values and will be tuned later
-  through configuration.
+- Hint thresholds 2 / 4 / 6 / 8 (changed 2026-12-23, #20261223-102117; was 5 / 8 / 11 / 14) and score weights
+  are tuned through configuration.
 - The specific local AI model is chosen later, after testing 2–3 models on sample videos.
   [PRD §12]
 - Processing time per video on the home machine is measured during the MVP; no target is set

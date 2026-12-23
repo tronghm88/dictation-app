@@ -54,21 +54,20 @@ test('desktop dictation: check, skip, correct the answer, resume in a new browse
   await answerBox(page).press('Enter');
 
   // Sentence 3 (reached by the correct answer): the automatic play is its first play;
-  // then two replays and one wrong check, then leave.
+  // then one replay and one wrong check (still level 0: 2 replays would open the first hint,
+  // #20261223-102117), then leave.
   await expect(page.getByText('Câu 3 / 3')).toBeVisible();
   await expect
     .poll(() => page.evaluate(() => (window as unknown as { __ytCalls: string[] }).__ytCalls))
     .toContain('seek 5.80');
   await page.getByRole('button', { name: 'Nghe lại câu' }).click();
-  await answerBox(page).focus();
-  await page.keyboard.press('Tab');
-  await expect(counter(page)).toHaveText('nghe lại 2 lần / kiểm tra 0 lần');
+  await expect(counter(page)).toHaveText('nghe lại 1 lần / kiểm tra 0 lần');
   await answerBox(page).fill('the whether is');
   await answerBox(page).press('Enter');
   await expect(page.getByText('Chưa đúng')).toBeVisible();
-  await expect(counter(page)).toHaveText('nghe lại 2 lần / kiểm tra 1 lần');
+  await expect(counter(page)).toHaveText('nghe lại 1 lần / kiểm tra 1 lần');
   await expect
-    .poll(() => backend.patches.some((p) => p.replaysFull === 2 && p.submits === 1), { timeout: 5000 })
+    .poll(() => backend.patches.some((p) => p.replaysFull === 1 && p.submits === 1), { timeout: 5000 })
     .toBe(true);
   // Typed text is never saved while practising (clarification Q3).
   expect(JSON.stringify(backend.patches)).not.toContain('whether');
@@ -85,15 +84,15 @@ test('desktop dictation: check, skip, correct the answer, resume in a new browse
   const page2 = await other.newPage();
   await page2.goto(lessonUrl);
   await expect(page2.getByText('Câu 3 / 3')).toBeVisible();
-  await expect(counter(page2)).toHaveText('nghe lại 2 lần / kiểm tra 1 lần');
+  await expect(counter(page2)).toHaveText('nghe lại 1 lần / kiểm tra 1 lần');
   await expect(answerBox(page2)).toHaveValue('');
   // The next save continues the saved time and ranges instead of this browser's values only.
   const before = backend.patches.length;
   await page2.getByRole('button', { name: 'Nghe lại câu' }).click();
-  await expect(counter(page2)).toHaveText('nghe lại 3 lần / kiểm tra 1 lần');
+  await expect(counter(page2)).toHaveText('nghe lại 2 lần / kiểm tra 1 lần');
   await expect.poll(() => backend.patches.length, { timeout: 5000 }).toBeGreaterThan(before);
   const resumed = backend.patches.at(-1) ?? {};
-  expect(resumed).toMatchObject({ replaysFull: 3, partialRanges: [{ fromS: 6.2, toS: 7 }] });
+  expect(resumed).toMatchObject({ replaysFull: 2, partialRanges: [{ fromS: 6.2, toS: 7 }] });
   expect(Number(resumed.timeSpentMs)).toBeGreaterThanOrEqual(600_000);
   await other.close();
 });
