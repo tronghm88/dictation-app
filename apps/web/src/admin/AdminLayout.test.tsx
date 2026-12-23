@@ -14,6 +14,7 @@ function renderAdmin(path: string) {
     'GET /admin/users': [EMPTY],
     'GET /admin/library': [EMPTY],
     'GET /admin/reports/count': [json(200, { open: 3 })],
+    'GET /admin/dashboard/warnings': [json(200, { items: [] })],
   });
   vi.stubGlobal('fetch', fetch);
   return renderApp(path, fetch);
@@ -37,6 +38,27 @@ describe('Admin shell (fast 20261220-192028 admin-ui)', () => {
     const topbar = screen.getByRole('banner');
     expect(within(topbar).getByText('Người dùng', { selector: '[aria-current="page"]' })).toBeInTheDocument();
     expect(within(topbar).getByText('admin@example.com')).toBeInTheDocument();
+  });
+
+  it('puts "Tổng quan" first and "Nhập từ YouTube" right after "Thư viện" (spec 006 T072)', async () => {
+    renderAdmin('/admin/users');
+    const nav = await screen.findByRole('navigation', { name: 'Quản trị' });
+    const names = within(nav)
+      .getAllByRole('link')
+      .map((l) => l.textContent);
+    expect(names[0]).toBe('Tổng quan');
+    expect(names.indexOf('Nhập từ YouTube')).toBe(names.indexOf('Thư viện') + 1);
+    expect(within(nav).getByRole('link', { name: 'Tổng quan' })).toHaveAttribute('href', '/admin/dashboard');
+    expect(within(nav).getByRole('link', { name: 'Nhập từ YouTube' })).toHaveAttribute(
+      'href',
+      '/admin/imports',
+    );
+  });
+
+  it('sends /admin to the Dashboard (spec 006 T072)', async () => {
+    const { router } = renderAdmin('/admin');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Tổng quan' })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/admin/dashboard');
   });
 
   it('collapses the sidebar to icons and keeps the link names', async () => {

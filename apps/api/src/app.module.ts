@@ -16,6 +16,7 @@ import { LibraryModule } from './library/library.module';
 import { MeModule } from './me/me.module';
 import { MetaModule } from './meta/meta.module';
 import { NotebookModule } from './notebook/notebook.module';
+import { PlaylistImportsModule } from './playlist-imports/playlist-imports.module';
 import { PracticeModule } from './practice/practice.module';
 import { AiStepModule } from './reports/ai-step.module';
 import { ReportsModule } from './reports/reports.module';
@@ -49,6 +50,8 @@ import { VideosModule } from './videos/videos.module';
     LessonEditorModule,
     MetaModule,
     AdminModule,
+    // spec 006 Story 3: playlist imports and the Dashboard warnings
+    PlaylistImportsModule,
   ],
   controllers: [HealthController],
 })

@@ -37,7 +37,7 @@ describe('enrich_sentences jobs (spec 005 US2)', () => {
   const minWord = { minWordS: 0.05 };
 
   beforeAll(async () => {
-    app = await createTestApp({ LIBRARY_ENABLED: 'true', WORKER_DAILY_JOB_CAP: '3' });
+    app = await createTestApp({ LIBRARY_ENABLED: 'true', WORKER_DAILY_JOB_CAP: '3', PLAYLIST_DAILY_BUDGET: '3' });
   });
   afterAll(async () => {
     await app.close();

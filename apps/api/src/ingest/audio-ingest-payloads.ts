@@ -33,8 +33,12 @@ export interface AudioLessonInBody {
   sourceName: string;
   /** Key from `upload-url` (`audio/{uuid}.m4a`, `importAudioKey(sha256)`). */
   audioKey: string;
-  /** Library category name of `import-audio --category`; created when new. */
+  /** Library category id (`--category-id` or the picker; spec 006 research R1). */
+  categoryId?: string;
+  /** Library category name of `--category`; letter case ignored. A new name is created only with
+   * `createCategory: true` (spec 006 R1, changes spec 004 FR-038e). */
   category?: string;
+  createCategory?: boolean;
   /** `TranscribeResult`; may carry `levelEstimate` (stored once spec 004 US7 is built). */
   result: TranscribeResultIn & { levelEstimate?: unknown; audioKey?: string };
 }

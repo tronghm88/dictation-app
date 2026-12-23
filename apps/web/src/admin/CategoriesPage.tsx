@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { Link } from 'react-router';
 import { problemCode, problemMember } from '../api';
 import { useAdminAuth } from './AdminAuthContext';
 import type { AdminCategory } from './adminClient';
@@ -16,17 +17,29 @@ const NAME_MAX = 60;
 /** ui-text `admin.categoryInUse`. */
 export const categoryInUseMessage = (n: number) => `${n} bài đang dùng mục này. Hãy chuyển chúng trước.`;
 
-type Message = { kind: 'error' | 'success'; text: string };
+/** Spec 006 FR-020: a category used by an import that is not finished cannot be removed. */
+export const CATEGORY_IN_USE_BY_IMPORT = 'Một import đang dùng chủ đề này.';
 
-function categoryError(err: unknown): string {
+type Message = { kind: 'error' | 'success'; text: string; importId?: string };
+
+function categoryError(err: unknown): Message {
   const code = problemCode(err);
-  if (code === 'category_exists') return 'Đã có chủ đề với tên này.';
+  const error = (text: string): Message => ({ kind: 'error', text });
+  if (code === 'category_exists') return error('Đã có chủ đề với tên này.');
   if (code === 'category_in_use') {
     const n = Number(problemMember(err, 'lessonCount'));
-    return categoryInUseMessage(Number.isFinite(n) ? n : 0);
+    return error(categoryInUseMessage(Number.isFinite(n) ? n : 0));
   }
-  if (code === 'order_mismatch') return 'Danh sách chủ đề vừa thay đổi. Đã tải lại, hãy thử lại.';
-  return 'Không thực hiện được. Hãy thử lại.';
+  if (code === 'category_in_use_by_import') {
+    const id = problemMember(err, 'importId');
+    return {
+      kind: 'error',
+      text: CATEGORY_IN_USE_BY_IMPORT,
+      importId: typeof id === 'string' ? id : undefined,
+    };
+  }
+  if (code === 'order_mismatch') return error('Danh sách chủ đề vừa thay đổi. Đã tải lại, hãy thử lại.');
+  return error('Không thực hiện được. Hãy thử lại.');
 }
 
 /** Categories of the library (spec 004 US6, FR-031, FR-032): add, rename, order, remove unused. */
@@ -40,7 +53,7 @@ export function CategoriesPage() {
 
   const reload = () => queryClient.invalidateQueries({ queryKey: categoriesQueryKey });
   const fail = (err: unknown) => {
-    setMessage({ kind: 'error', text: categoryError(err) });
+    setMessage(categoryError(err));
     void reload();
   };
 
@@ -125,7 +138,14 @@ export function CategoriesPage() {
           role={message.kind === 'error' ? 'alert' : 'status'}
           className={message.kind === 'error' ? 'alert-error' : 'alert-success'}
         >
-          {message.text}
+          {message.importId ? (
+            <span>
+              {message.text}{' '}
+              <Link to={`/admin/imports/${encodeURIComponent(message.importId)}`}>Mở import</Link>
+            </span>
+          ) : (
+            message.text
+          )}
         </p>
       )}
       <section className={ui.card}>

@@ -30,9 +30,12 @@ from worker.importer import (
     EXIT_API,
     EXIT_FAILED,
     EXIT_FOLDER,
+    EXIT_INTERRUPTED,
     EXIT_LOCKED,
     EXIT_OK,
+    EXIT_SETTINGS,
     NOT_LIBRARY_MESSAGE,
+    CategoryRequest,
     FileOutcome,
     FolderError,
     Importer,
@@ -42,7 +45,7 @@ from worker.importer import (
     scan_folder,
 )
 from worker.lesson import PipelineSteps
-from worker.models.ingest import AudioLookupResponse
+from worker.models.ingest import AudioLookupResponse, LibraryCategoriesResponse
 from worker.pipeline.align import AlignedSegment, RawWord
 from worker.pipeline.errors import PipelineError
 from worker.runner import STATE_FILE, hold_run_lock
@@ -50,6 +53,14 @@ from worker.runner import STATE_FILE, hold_run_lock
 EXTENSIONS = [".mp3", ".m4a", ".wav", ".aac", ".ogg", ".flac"]
 SILENT = b"SILENT"  # file content marker: the fake aligner finds no words
 FRENCH = b"FRENCH"  # file content marker: the fake language detector answers "fr"
+
+
+BUSINESS_ID = "0193a4c2-0000-7000-8000-000000000001"
+TRAVEL_ID = "0193a4c3-0000-7000-8000-000000000002"
+CATEGORIES = [
+    {"id": BUSINESS_ID, "name": "Business", "position": 1, "lessonCount": 12},
+    {"id": TRAVEL_ID, "name": "Travel", "position": 2, "lessonCount": 0},
+]
 
 
 def sha(content: bytes) -> str:
@@ -71,8 +82,12 @@ class FakeApi:
         upload_errors: dict[str, Exception] | None = None,
         put_errors: dict[str, Exception] | None = None,
         level_estimate: dict | None = None,
+        categories: list[dict] | None = None,
+        categories_error: Exception | None = None,
     ) -> None:
         self.level_estimate = level_estimate
+        self.categories = CATEGORIES if categories is None else categories
+        self.categories_error = categories_error
         self.imported = set(imported)
         self.max_duration_s = max_duration_s
         self.max_bytes = max_bytes
@@ -107,6 +122,12 @@ class FakeApi:
                 **({"levelEstimate": self.level_estimate} if self.level_estimate else {}),
             }
         )
+
+    def library_categories(self):
+        self.calls.append("categories")
+        if self.categories_error:
+            raise self.categories_error
+        return LibraryCategoriesResponse.model_validate({"items": self.categories})
 
     def audio_upload_url(self, sha256, size_bytes):
         self.calls.append("upload_url")
@@ -236,7 +257,7 @@ class Run:
         path.write_bytes(content if content is not None else name.encode() + b" audio")
         return path
 
-    def importer(self) -> Importer:
+    def importer(self, ask=None) -> Importer:
         return Importer(
             self.api,
             self.steps,
@@ -245,10 +266,13 @@ class Run:
             work_root=self.work_root,
             out=self.lines.append,
             clock=Clock(),
+            ask=ask,
         )
 
-    def run(self, dry_run: bool = False, **kwargs) -> ImportSummary:
-        return self.importer().run(self.folder, dry_run=dry_run, **kwargs)
+    def run(self, dry_run: bool = False, category=None, ask=None, **kwargs) -> ImportSummary:
+        # Tests that are not about the category run as if the operator chose "no category".
+        chosen = CategoryRequest.no_category() if category is None and ask is None else category
+        return self.importer(ask).run(self.folder, dry_run=dry_run, category=chosen, **kwargs)
 
     def work_left(self) -> list[Path]:
         return list(self.work_root.rglob("*")) if self.work_root.exists() else []
@@ -712,30 +736,154 @@ def test_the_lookup_level_settings_set_the_number_of_runs(tmp_path):
     assert len(r.steps.llm.level_prompts) == 3
 
 
-# ---- --category (fast 20261216-212457) -----------------------------------------------------
+# ---- category choice (fast 20261216-212457, changed by spec 006 R1 / T016) ---------------
 
 
-def test_the_category_goes_with_every_imported_lesson(tmp_path):
+def test_category_id_sends_the_id_with_every_lesson_and_names_it(tmp_path):
     r = Run(tmp_path)
     r.add("a.mp3")
     r.add("b.mp3")
-    summary = r.run(category="Business")
+    summary = r.run(category=CategoryRequest(category_id=TRAVEL_ID))
     assert summary.exit_code == EXIT_OK
-    assert [body["category"] for _, body in r.api.puts] == ["Business", "Business"]
-    assert r.lines[0] == 'Category: "Business" (created when it is new)'
+    assert [body.get("categoryId") for _, body in r.api.puts] == [TRAVEL_ID, TRAVEL_ID]
+    assert all("category" not in body for _, body in r.api.puts)
+    assert r.lines[0] == f'Category: "Travel" ({TRAVEL_ID})'
+    assert summary.category == "Travel"
 
 
-def test_without_a_category_the_body_has_no_category_field(tmp_path):
+def test_an_unknown_category_id_stops_before_the_first_file(tmp_path):
     r = Run(tmp_path)
     r.add("a.mp3")
-    r.run()
-    assert "category" not in r.api.puts[0][1]
-    assert r.lines[0].startswith("[1/1] a.mp3")
+    summary = r.run(category=CategoryRequest(category_id="0193a4c9-0000-7000-8000-000000000009"))
+    assert summary.exit_code == EXIT_SETTINGS
+    assert summary.error == 'No category with this id. Run "worker categories" to see the ids.'
+    assert r.api.calls == ["lookup", "categories"]
+    assert summary.files == [] and r.converter.calls == []
 
 
-def test_dry_run_names_the_category_and_stores_nothing(tmp_path):
+def test_a_name_is_found_ignoring_letter_case_and_outer_spaces(tmp_path):
     r = Run(tmp_path)
     r.add("a.mp3")
-    r.run(dry_run=True, category="Business")
-    assert r.lines[0] == 'Category: "Business" (created when it is new)'
+    summary = r.run(category=CategoryRequest(name="  business "))
+    assert summary.exit_code == EXIT_OK
+    assert r.api.puts[0][1]["categoryId"] == BUSINESS_ID
+    assert "createCategory" not in r.api.puts[0][1]
+
+
+def test_an_unknown_name_stops_with_close_names(tmp_path):
+    r = Run(tmp_path)
+    r.add("a.mp3")
+    summary = r.run(category=CategoryRequest(name="Bussiness"))
+    assert summary.exit_code == EXIT_SETTINGS
+    assert summary.error == (
+        'No category named "Bussiness". Did you mean: Business? Add --create-category to create it.'
+    )
+    assert r.api.puts == [] and r.converter.calls == []
+
+
+def test_an_unknown_name_with_no_close_name_says_so(tmp_path):
+    r = Run(tmp_path)
+    r.add("a.mp3")
+    summary = r.run(category=CategoryRequest(name="Podcasts"))
+    assert summary.exit_code == EXIT_SETTINGS
+    assert summary.error == 'No category named "Podcasts". Add --create-category to create it.'
+
+
+def test_create_category_sends_the_name_with_the_create_flag(tmp_path):
+    r = Run(tmp_path)
+    r.add("a.mp3")
+    summary = r.run(category=CategoryRequest(name="Podcasts", create=True))
+    assert summary.exit_code == EXIT_OK
+    body = r.api.puts[0][1]
+    assert body["category"] == "Podcasts" and body["createCategory"] is True
+    assert "categoryId" not in body
+    assert r.lines[0] == 'Category: "Podcasts" (new, created with the first stored lesson)'
+
+
+def test_create_category_with_an_existing_name_uses_that_category(tmp_path):
+    r = Run(tmp_path)
+    r.add("a.mp3")
+    r.run(category=CategoryRequest(name="travel", create=True))
+    body = r.api.puts[0][1]
+    assert body["categoryId"] == TRAVEL_ID and "createCategory" not in body
+
+
+def test_the_picker_asks_until_a_valid_number_and_offers_no_category(tmp_path):
+    r = Run(tmp_path)
+    r.add("a.mp3")
+    answers = iter(["", "9", "x", "2"])
+    prompts: list[str] = []
+
+    def ask(prompt: str) -> str:
+        prompts.append(prompt)
+        return next(answers)
+
+    summary = r.run(ask=ask)
+    assert summary.exit_code == EXIT_OK
+    assert r.api.puts[0][1]["categoryId"] == TRAVEL_ID
+    assert prompts == ["Chọn chủ đề (số): "] * 4
+    assert r.lines[:3] == ["  0. Không có chủ đề", "  1. Business (12)", "  2. Travel (0)"]
+
+
+def test_the_picker_answer_0_imports_without_a_category(tmp_path):
+    r = Run(tmp_path)
+    r.add("a.mp3")
+    summary = r.run(ask=lambda prompt: "0")
+    assert summary.exit_code == EXIT_OK
+    assert "categoryId" not in r.api.puts[0][1] and "category" not in r.api.puts[0][1]
+
+
+def test_ctrl_c_in_the_picker_exits_130_and_changes_nothing(tmp_path):
+    r = Run(tmp_path)
+    r.add("a.mp3")
+
+    def ask(prompt: str) -> str:
+        raise KeyboardInterrupt
+
+    summary = r.run(ask=ask)
+    assert summary.exit_code == EXIT_INTERRUPTED
+    assert r.api.puts == []
+
+
+def test_no_category_and_no_terminal_stops_before_the_first_file(tmp_path):
+    r = Run(tmp_path)
+    r.add("a.mp3")
+    summary = r.importer(ask=None).run(r.folder, category=None)
+    assert summary.exit_code == EXIT_SETTINGS
+    assert summary.error == "Choose a category for this import (--category-id or --category)."
+    assert r.api.puts == [] and r.converter.calls == []
+
+
+def test_the_category_check_comes_after_the_library_device_check(tmp_path):
+    r = Run(
+        tmp_path, api=FakeApi(lookup_error=Forbidden("api returned 403", 403, {"code": "not_library_device"}))
+    )
+    r.add("a.mp3")
+    summary = r.run(category=CategoryRequest(category_id=TRAVEL_ID))
+    assert summary.exit_code == EXIT_API
+    assert summary.error == NOT_LIBRARY_MESSAGE
     assert r.api.calls == ["lookup"]
+
+
+def test_a_refused_category_list_stops_with_exit_1(tmp_path):
+    r = Run(tmp_path, api=FakeApi(categories_error=Unauthorized("api returned 401", 401)))
+    r.add("a.mp3")
+    summary = r.run(category=CategoryRequest(category_id=TRAVEL_ID))
+    assert summary.exit_code == EXIT_API
+    assert "worker register" in summary.error
+
+
+def test_dry_run_names_the_resolved_category_and_stores_nothing(tmp_path):
+    r = Run(tmp_path)
+    r.add("a.mp3")
+    summary = r.run(dry_run=True, category=CategoryRequest(category_id=TRAVEL_ID))
+    assert r.lines[0] == f'Category: "Travel" ({TRAVEL_ID})'
+    assert r.api.calls == ["lookup", "categories"]
+    assert summary.exit_code == EXIT_OK
+
+
+def test_dry_run_reports_the_same_category_error(tmp_path):
+    r = Run(tmp_path)
+    r.add("a.mp3")
+    summary = r.run(dry_run=True, category=CategoryRequest(name="Bussiness"))
+    assert summary.exit_code == EXIT_SETTINGS

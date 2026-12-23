@@ -64,6 +64,14 @@ export interface LessonInfoChanges {
   tags?: readonly [readonly string[], readonly string[]];
 }
 
+export interface PlaylistImportAuditSource {
+  importId: string;
+  sourceKind: 'playlist' | 'channel';
+  sourceId: string;
+  /** null for a finished import whose category was removed */
+  categoryId: string | null;
+}
+
 export type ReportStatusValue = 'open' | 'resolved' | 'dismissed';
 
 /**
@@ -172,6 +180,14 @@ export const auditDetail = {
     summary: TimelineSummaryCounts,
     restoredFrom: number,
   ): AuditDetail => ({ videoId, fromVersion, toVersion, summary: summaryCounts(summary), restoredFrom }),
+  /** `playlist_import_create`, `_confirm`, `_pause`, `_resume`, `_cancel`, `_delete` (spec 006):
+   * ids and the canonical source only (no list or video titles) */
+  playlistImport: (p: PlaylistImportAuditSource): AuditDetail => ({
+    importId: p.importId,
+    sourceKind: p.sourceKind,
+    sourceId: p.sourceId,
+    categoryId: p.categoryId,
+  }),
   /** `report_status_set` */
   reportStatusSet: (
     reportId: string,

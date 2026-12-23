@@ -89,7 +89,8 @@ describe('migration master_library', () => {
           WHERE t.typname = ${type} ORDER BY e.enumsortorder`
       ).map((r) => r.label);
     expect(await labels('user_kind')).toEqual(['learner', 'library']);
-    expect(await labels('lesson_origin')).toEqual(['learner', 'admin_link', 'folder_import', 'suggestion', 'moved']);
+    // later features add values after these (spec 006: admin_playlist)
+    expect((await labels('lesson_origin')).slice(0, 5)).toEqual(['learner', 'admin_link', 'folder_import', 'suggestion', 'moved']);
     expect(await labels('suggestion_status')).toEqual(['pending', 'approved', 'rejected']);
     // later features add values after these (spec 005: enrich_sentences)
     expect((await labels('job_type')).slice(0, 3)).toEqual(['transcribe', 'transcribe_audio', 'estimate_level']);

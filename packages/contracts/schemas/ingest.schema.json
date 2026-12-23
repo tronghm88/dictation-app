@@ -189,7 +189,8 @@
               "transcribe",
               "transcribe_audio",
               "estimate_level",
-              "enrich_sentences"
+              "enrich_sentences",
+              "list_youtube_source"
             ]
           }
         }
@@ -213,7 +214,8 @@
             "transcribe",
             "transcribe_audio",
             "estimate_level",
-            "enrich_sentences"
+            "enrich_sentences",
+            "list_youtube_source"
           ]
         },
         "attempt": {
@@ -299,14 +301,23 @@
           "type": "boolean"
         },
         "code": {
-          "description": "too_long, not_audio, no_speech, not_english: final, no retry (004 R6)",
+          "description": "Final codes: no retry. youtube_limited, worker_stopped: not counted (006)",
           "enum": [
             "too_long",
             "not_audio",
             "no_speech",
             "not_english",
             "download_failed",
-            "other"
+            "other",
+            "video_unavailable",
+            "members_only",
+            "age_restricted",
+            "not_embeddable",
+            "geo_blocked",
+            "invalid_payload",
+            "list_not_found",
+            "youtube_limited",
+            "worker_stopped"
           ]
         }
       }
@@ -770,11 +781,21 @@
         "audioKey": {
           "$ref": "#/$defs/AudioKey"
         },
+        "categoryId": {
+          "description": "Library category id (spec 006 R1); unknown → 404",
+          "type": "string",
+          "format": "uuid"
+        },
         "category": {
-          "description": "Library category name (--category); letter case ignored, created when new",
+          "description": "Category name; a new name needs createCategory (spec 006 R1)",
           "type": "string",
           "minLength": 1,
           "maxLength": 60
+        },
+        "createCategory": {
+          "description": "Create `category` when no category has that name (--create-category; spec 006 R1)",
+          "type": "boolean",
+          "default": false
         },
         "result": {
           "$ref": "#/$defs/TranscribeResult"
@@ -937,6 +958,172 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "JobFailResponse": {
+      "description": "POST /ingest/jobs/{id}/fail answer for code youtube_limited (spec 006 research R6): 200 with the device cool-down end. Other codes answer 204 with no body.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "cooldownUntil"
+      ],
+      "properties": {
+        "cooldownUntil": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "LibraryCategory": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "position",
+        "lessonCount"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "position": {
+          "type": "integer"
+        },
+        "lessonCount": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "library lessons in this category that are not removed"
+        }
+      }
+    },
+    "LibraryCategoriesResponse": {
+      "description": "GET /ingest/library/categories (spec 006 R1): library devices only, in position order",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "items"
+      ],
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LibraryCategory"
+          }
+        }
+      }
+    },
+    "ListYoutubeSourcePayload": {
+      "description": "Payload of a `list_youtube_source` job (spec 006 R3). The worker builds the URL from these values only and refuses any other value with code invalid_payload.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sourceKind",
+        "sourceId",
+        "maxItems"
+      ],
+      "properties": {
+        "sourceKind": {
+          "enum": [
+            "playlist",
+            "channel"
+          ]
+        },
+        "sourceId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 110,
+          "description": "Canonical playlist id or channel path (spec 006 research R8)"
+        },
+        "maxItems": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500
+        }
+      }
+    },
+    "ListYoutubeSourceItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "youtubeId",
+        "title",
+        "durationS",
+        "liveStatus",
+        "availability"
+      ],
+      "properties": {
+        "youtubeId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{11}$"
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 300
+        },
+        "durationS": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 86400
+        },
+        "liveStatus": {
+          "enum": [
+            "not_live",
+            "is_live",
+            "is_upcoming",
+            "was_live",
+            "post_live",
+            null
+          ]
+        },
+        "availability": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 40
+        }
+      }
+    },
+    "ListYoutubeSourceResult": {
+      "description": "POST /ingest/jobs/{id}/result body of a `list_youtube_source` job (spec 006 R3): at most maxItems items in list order. Idempotent.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "title",
+        "truncated",
+        "items"
+      ],
+      "properties": {
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 300
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "items": {
+          "type": "array",
+          "maxItems": 500,
+          "items": {
+            "$ref": "#/$defs/ListYoutubeSourceItem"
           }
         }
       }

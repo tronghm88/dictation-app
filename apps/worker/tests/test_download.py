@@ -159,3 +159,55 @@ def test_error_text_has_no_local_paths(tmp_path, caplog):
     )
     assert str(tmp_path) not in reason and "operator" not in reason
     assert f"{work}/source.wav" in caplog.text  # the full stderr is only in the local log
+
+
+# ---- 006 T057: codes for the lasting failures ----------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "stderr, code",
+    [
+        ("ERROR: [youtube] x: Private video. Sign in if you've been granted access", "video_unavailable"),
+        ("ERROR: [youtube] x: Video unavailable", "video_unavailable"),
+        ("ERROR: [youtube] x: This video has been removed by the uploader", "video_unavailable"),
+        ("ERROR: [youtube] x: Join this channel to get access to members-only content", "members_only"),
+        (
+            "ERROR: [youtube] x: Sign in to confirm your age. This video may be inappropriate",
+            "age_restricted",
+        ),
+        (
+            "ERROR: [youtube] x: Playback on other websites has been disabled by the video owner",
+            "not_embeddable",
+        ),
+        ("ERROR: [youtube] x: The uploader has not made this video available in your country", "geo_blocked"),
+    ],
+)
+def test_lasting_failures_have_a_code(tmp_path, stderr, code):
+    tools = FakeTools(fail={"meta": (1, stderr)})
+    with pytest.raises(PipelineError) as err:
+        YtDlpDownloader(runner=tools).download(VIDEO, tmp_path)
+    assert err.value.retryable is False
+    assert err.value.code == code
+
+
+@pytest.mark.parametrize(
+    "metadata, code",
+    [
+        ({"title": "t", "duration": 60, "availability": "private"}, "video_unavailable"),
+        ({"title": "t", "duration": 60, "availability": "needs_auth"}, "video_unavailable"),
+        ({"title": "t", "duration": 60, "availability": "subscriber_only"}, "members_only"),
+        ({"title": "t", "duration": 60, "availability": "premium_only"}, "members_only"),
+        ({"title": "t", "duration": 60, "playable_in_embed": False}, "not_embeddable"),
+    ],
+)
+def test_metadata_failures_have_a_code(tmp_path, metadata, code):
+    with pytest.raises(PipelineError) as err:
+        YtDlpDownloader(runner=FakeTools(metadata=metadata)).download(VIDEO, tmp_path)
+    assert err.value.code == code
+
+
+def test_a_temporary_failure_has_no_code(tmp_path):
+    tools = FakeTools(fail={"download": (1, "ERROR: unable to download video data: timed out")})
+    with pytest.raises(PipelineError) as err:
+        YtDlpDownloader(runner=tools).download(VIDEO, tmp_path)
+    assert err.value.retryable is True and err.value.code is None

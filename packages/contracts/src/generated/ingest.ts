@@ -50,6 +50,12 @@ export interface IngestV1 {
   EnrichSentencesPayload?: EnrichSentencesPayload;
   EnrichVocabItem?: EnrichVocabItem;
   EnrichSentencesResult?: EnrichSentencesResult;
+  JobFailResponse?: JobFailResponse;
+  LibraryCategory?: LibraryCategory;
+  LibraryCategoriesResponse?: LibraryCategoriesResponse;
+  ListYoutubeSourcePayload?: ListYoutubeSourcePayload;
+  ListYoutubeSourceItem?: ListYoutubeSourceItem;
+  ListYoutubeSourceResult?: ListYoutubeSourceResult;
 }
 /**
  * This interface was referenced by `IngestV1`'s JSON-Schema
@@ -241,8 +247,8 @@ export interface JobsNextRequest {
    * @minItems 1
    */
   types: [
-    "transcribe" | "transcribe_audio" | "estimate_level" | "enrich_sentences",
-    ...("transcribe" | "transcribe_audio" | "estimate_level" | "enrich_sentences")[]
+    "transcribe" | "transcribe_audio" | "estimate_level" | "enrich_sentences" | "list_youtube_source",
+    ...("transcribe" | "transcribe_audio" | "estimate_level" | "enrich_sentences" | "list_youtube_source")[]
   ];
 }
 /**
@@ -251,7 +257,7 @@ export interface JobsNextRequest {
  */
 export interface JobEnvelope {
   jobId: string;
-  type: "transcribe" | "transcribe_audio" | "estimate_level" | "enrich_sentences";
+  type: "transcribe" | "transcribe_audio" | "estimate_level" | "enrich_sentences" | "list_youtube_source";
   attempt: number;
   payload: {};
 }
@@ -335,9 +341,24 @@ export interface JobFail {
   error: string;
   retryable: boolean;
   /**
-   * too_long, not_audio, no_speech, not_english: final, no retry (004 R6)
+   * Final codes: no retry. youtube_limited, worker_stopped: not counted (006)
    */
-  code?: "too_long" | "not_audio" | "no_speech" | "not_english" | "download_failed" | "other";
+  code?:
+    | "too_long"
+    | "not_audio"
+    | "no_speech"
+    | "not_english"
+    | "download_failed"
+    | "other"
+    | "video_unavailable"
+    | "members_only"
+    | "age_restricted"
+    | "not_embeddable"
+    | "geo_blocked"
+    | "invalid_payload"
+    | "list_not_found"
+    | "youtube_limited"
+    | "worker_stopped";
 }
 /**
  * This interface was referenced by `IngestV1`'s JSON-Schema
@@ -526,9 +547,17 @@ export interface AudioLessonIn {
   sourceName: string;
   audioKey: AudioKey;
   /**
-   * Library category name (--category); letter case ignored, created when new
+   * Library category id (spec 006 R1); unknown → 404
+   */
+  categoryId?: string;
+  /**
+   * Category name; a new name needs createCategory (spec 006 R1)
    */
   category?: string;
+  /**
+   * Create `category` when no category has that name (--create-category; spec 006 R1)
+   */
+  createCategory?: boolean;
   result: TranscribeResult;
 }
 /**
@@ -585,4 +614,74 @@ export interface EnrichSentencesResult {
     translationVi: string | null;
     vocab: EnrichVocabItem[];
   }[];
+}
+/**
+ * POST /ingest/jobs/{id}/fail answer for code youtube_limited (spec 006 research R6): 200 with the device cool-down end. Other codes answer 204 with no body.
+ *
+ * This interface was referenced by `IngestV1`'s JSON-Schema
+ * via the `definition` "JobFailResponse".
+ */
+export interface JobFailResponse {
+  cooldownUntil: string;
+}
+/**
+ * This interface was referenced by `IngestV1`'s JSON-Schema
+ * via the `definition` "LibraryCategory".
+ */
+export interface LibraryCategory {
+  id: string;
+  name: string;
+  position: number;
+  /**
+   * library lessons in this category that are not removed
+   */
+  lessonCount: number;
+}
+/**
+ * GET /ingest/library/categories (spec 006 R1): library devices only, in position order
+ *
+ * This interface was referenced by `IngestV1`'s JSON-Schema
+ * via the `definition` "LibraryCategoriesResponse".
+ */
+export interface LibraryCategoriesResponse {
+  items: LibraryCategory[];
+}
+/**
+ * Payload of a `list_youtube_source` job (spec 006 R3). The worker builds the URL from these values only and refuses any other value with code invalid_payload.
+ *
+ * This interface was referenced by `IngestV1`'s JSON-Schema
+ * via the `definition` "ListYoutubeSourcePayload".
+ */
+export interface ListYoutubeSourcePayload {
+  sourceKind: "playlist" | "channel";
+  /**
+   * Canonical playlist id or channel path (spec 006 research R8)
+   */
+  sourceId: string;
+  maxItems: number;
+}
+/**
+ * This interface was referenced by `IngestV1`'s JSON-Schema
+ * via the `definition` "ListYoutubeSourceItem".
+ */
+export interface ListYoutubeSourceItem {
+  youtubeId: string;
+  title: string | null;
+  durationS: number | null;
+  liveStatus: "not_live" | "is_live" | "is_upcoming" | "was_live" | "post_live" | null;
+  availability: string | null;
+}
+/**
+ * POST /ingest/jobs/{id}/result body of a `list_youtube_source` job (spec 006 R3): at most maxItems items in list order. Idempotent.
+ *
+ * This interface was referenced by `IngestV1`'s JSON-Schema
+ * via the `definition` "ListYoutubeSourceResult".
+ */
+export interface ListYoutubeSourceResult {
+  title: string | null;
+  truncated: boolean;
+  /**
+   * @maxItems 500
+   */
+  items: ListYoutubeSourceItem[];
 }

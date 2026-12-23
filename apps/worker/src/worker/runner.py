@@ -24,6 +24,18 @@
 
 A claimed job counts towards the daily limit even when it fails (it may have touched YouTube).
 Presigned URLs are bearer credentials: they are never logged.
+
+`list_youtube_source` (spec 006 R3): list a playlist or channel with one flat yt-dlp call →
+`POST result` with `{ title, items, truncated }`.
+
+YouTube cool-down (spec 006 R6): a `youtube_limited` failure is sent with that code; the api answers
+with `cooldownUntil`, kept in `state.json`. Until then the worker asks only for job types that do
+not touch YouTube.
+
+`worker serve` (spec 006 research R2) uses `run_cycle`: one claim and one job under the run lock,
+with the outcome as a `CycleResult`. A stop signal raises `WorkerStopping` inside the job: the job
+is given back with `POST fail` code `worker_stopped` (the api does not count the attempt), its work
+folder is deleted, and the exception goes on to `serve`.
 """
 
 from __future__ import annotations
@@ -38,7 +50,8 @@ import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import date
+from datetime import UTC, date, datetime
+from enum import Enum
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -49,6 +62,7 @@ from worker.api_client import (
     ApiUnavailable,
     Conflict,
     DailyCapReached,
+    NotRegistered,
     StorageFull,
     StorageUnavailable,
     Unauthorized,
@@ -66,6 +80,7 @@ from worker.models.ingest import (
     JobEnvelope,
     JobLimits,
     LevelEstimateSettings,
+    ListYoutubeSourceResult,
     TranscribeAudioPayload,
     TranscribeResult,
 )
@@ -78,6 +93,8 @@ from worker.pipeline.vocab import extract_vocab
 
 __all__ = [
     "JOB_TYPES",
+    "CycleResult",
+    "WorkerStopping",
     "PIPELINE_VERSION",
     "DailyCounter",
     "JobSource",
@@ -87,14 +104,36 @@ __all__ = [
     "hold_run_lock",
 ]
 
-JobResult = TranscribeResult | EstimateLevelResult | EnrichSentencesResult
+JobResult = TranscribeResult | EstimateLevelResult | EnrichSentencesResult | ListYoutubeSourceResult
 
-JOB_TYPES = ("transcribe", "transcribe_audio", "estimate_level", "enrich_sentences")
+JOB_TYPES = ("transcribe", "transcribe_audio", "estimate_level", "enrich_sentences", "list_youtube_source")
+# types that contact YouTube: not asked for during a cool-down (spec 006 R6)
+YOUTUBE_JOB_TYPES = frozenset({"transcribe", "list_youtube_source"})
 LOCK_FILE = "run.lock"
 STATE_FILE = "state.json"
 ORIGINAL_FILE = "original"
 
 log = logging.getLogger(__name__)
+
+
+STOPPED_MESSAGE = "The worker was stopped"
+
+
+class WorkerStopping(BaseException):
+    """Raised by the `serve` signal handler. A BaseException, so the pipeline's `except Exception`
+    blocks never swallow it."""
+
+
+class CycleResult(Enum):
+    """Outcome of one `Runner.run_cycle` (spec 006 research R2)."""
+
+    JOB_DONE = "job_done"
+    NO_JOB = "no_job"
+    LIMIT_REACHED = "limit_reached"  # this machine's dailyVideoLimit
+    CAP_REACHED = "cap_reached"  # the api's WORKER_DAILY_JOB_CAP
+    LOCK_BUSY = "lock_busy"  # a manual run-once or import-audio holds the run lock
+    API_UNREACHABLE = "api_unreachable"
+    UNAUTHORIZED = "unauthorized"
 
 
 class JobSource(Protocol):
@@ -106,7 +145,11 @@ class JobSource(Protocol):
 
     def post_enrich_result(self, job_id: str, result: EnrichSentencesResult) -> None: ...
 
-    def post_fail(self, job_id: str, error: str, retryable: bool, code: str | None = None) -> None: ...
+    def post_list_result(self, job_id: str, result: ListYoutubeSourceResult) -> None: ...
+
+    def post_fail(
+        self, job_id: str, error: str, retryable: bool, code: str | None = None
+    ) -> datetime | None: ...
 
     def post_stage(self, job_id: str, stage: str) -> None: ...
 
@@ -147,22 +190,47 @@ class DailyCounter:
         self.path = path
         self.today = today
 
-    def count(self) -> int:
+    def _read(self) -> dict[str, Any]:
         try:
             data = json.loads(self.path.read_text(encoding="utf-8"))
         except (FileNotFoundError, ValueError):
-            return 0
-        if not isinstance(data, dict) or data.get("date") != self.today().isoformat():
+            return {}
+        return data if isinstance(data, dict) else {}
+
+    def _write(self, data: dict[str, Any]) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data) + "\n", encoding="utf-8")
+        tmp.replace(self.path)
+
+    def count(self) -> int:
+        data = self._read()
+        if data.get("date") != self.today().isoformat():
             return 0
         value = data.get("transcribeJobs")
         return value if isinstance(value, int) and value >= 0 else 0
 
     def increment(self) -> None:
-        data = {"date": self.today().isoformat(), "transcribeJobs": self.count() + 1}
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(data) + "\n", encoding="utf-8")
-        tmp.replace(self.path)
+        data = self._read()
+        data.update({"date": self.today().isoformat(), "transcribeJobs": self.count() + 1})
+        self._write(data)
+
+    # -- YouTube cool-down end (spec 006 R6), kept in the same file --
+
+    def cooldown_until(self) -> datetime | None:
+        value = self._read().get("cooldownUntil")
+        if not isinstance(value, str):
+            return None
+        try:
+            moment = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+        return moment if moment.tzinfo else None
+
+    def set_cooldown_until(self, until: datetime) -> None:
+        data = self._read()
+        data["cooldownUntil"] = until.astimezone(UTC).isoformat().replace("+00:00", "Z")
+        self._write(data)
 
 
 class Runner:
@@ -178,6 +246,7 @@ class Runner:
         rng: random.Random | None = None,
         today: Callable[[], date] = date.today,
         delay: bool = True,
+        now: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         self.client = client
         self.steps = steps
@@ -188,6 +257,58 @@ class Runner:
         self._rng = rng or random.Random()
         self.counter = DailyCounter(state_dir / STATE_FILE, today)
         self.delay = delay
+        self._now = now
+        # what `serve` writes to status.json (spec 006 R2); `on_status` is called on each change
+        self.current_job_id: str | None = None
+        self.current_job_type: str | None = None
+        self.current_stage: str | None = None
+        self.on_status: Callable[[], None] | None = None
+        # True while the job's pipeline runs: the only time a stop signal may raise inside a job
+        # (not while a result is posted, so a finished job is never given back)
+        self.in_pipeline = False
+
+    def cooldown_until(self) -> datetime | None:
+        """End of this device's YouTube cool-down, or None when there is none now."""
+        until = self.counter.cooldown_until()
+        return until if until is not None and until > self._now() else None
+
+    def job_types(self) -> tuple[str, ...]:
+        if self.cooldown_until() is None:
+            return JOB_TYPES
+        return tuple(t for t in JOB_TYPES if t not in YOUTUBE_JOB_TYPES)
+
+    def run_cycle(self) -> CycleResult:
+        """One claim and at most one job under the run lock (spec 006 research R2). The lock is
+        let go after the job, so a manual `import-audio` can run between cycles."""
+        with hold_run_lock(self.state_dir) as acquired:
+            if not acquired:
+                return CycleResult.LOCK_BUSY
+            if self.counter.count() >= self.config.dailyVideoLimit:
+                return CycleResult.LIMIT_REACHED
+            try:
+                job = self.client.next_job(self.job_types())
+            except DailyCapReached:
+                return CycleResult.CAP_REACHED
+            except (Unauthorized, NotRegistered):
+                return CycleResult.UNAUTHORIZED
+            except ApiUnavailable:
+                return CycleResult.API_UNREACHABLE
+            if job is None:
+                return CycleResult.NO_JOB
+            self.counter.increment()
+            try:
+                ok = self._process(job)
+            except (Unauthorized, NotRegistered):
+                return CycleResult.UNAUTHORIZED
+            return CycleResult.JOB_DONE if ok else CycleResult.API_UNREACHABLE
+
+    def _set_current(self, job_id: str | None, job_type: str | None, stage: str | None) -> None:
+        self.current_job_id, self.current_job_type, self.current_stage = job_id, job_type, stage
+        if self.on_status is not None:
+            try:
+                self.on_status()
+            except Exception as exc:  # status is best effort; it never fails a job
+                log.warning("status not written: %s", type(exc).__name__)
 
     def run_once(self) -> RunSummary:
         with hold_run_lock(self.state_dir) as acquired:
@@ -205,7 +326,7 @@ class Runner:
         summary = RunSummary()
         while done + summary.processed < limit:
             try:
-                job = self.client.next_job(JOB_TYPES)
+                job = self.client.next_job(self.job_types())
             except DailyCapReached:
                 log.info("the api daily job cap is reached; ending the run")
                 summary.cap_reached = True
@@ -229,9 +350,19 @@ class Runner:
         if self.audio_root is not None:
             self.audio_root.mkdir(parents=True, exist_ok=True)
         work_dir = Path(tempfile.mkdtemp(prefix="dictation-job-", dir=self.audio_root))
+        self._set_current(job_id, job.type, None)
         try:
             try:
-                result = self._build_result(job_id, job, work_dir)
+                self.in_pipeline = True
+                try:
+                    result = self._build_result(job_id, job, work_dir)
+                finally:
+                    self.in_pipeline = False
+            except WorkerStopping:
+                # spec 006 R2: give the job back; the api does not count the attempt
+                log.info("job %s: worker stopping; giving the job back", job_id)
+                self._post_fail(job_id, STOPPED_MESSAGE, True, "worker_stopped")
+                raise
             except PipelineError as exc:
                 log.warning(
                     "job %s: failed (retryable=%s, code=%s): %s", job_id, exc.retryable, exc.code, exc
@@ -246,6 +377,7 @@ class Runner:
         finally:
             shutil.rmtree(work_dir, ignore_errors=True)
             log.info("job %s: audio deleted", job_id)
+            self._set_current(None, None, None)
 
     def _build_result(self, job_id: str, job: JobEnvelope, work_dir: Path) -> JobResult:
         if job.type == "transcribe":
@@ -256,6 +388,8 @@ class Runner:
             return self._build_level_result(job_id, job)
         if job.type == "enrich_sentences":
             return self._build_enrich_result(job_id, job)
+        if job.type == "list_youtube_source":
+            return self._build_list_result(job_id, job)
         raise PipelineError(f"job type {job.type} is not supported by this worker", retryable=True)
 
     def _build_youtube_result(self, job_id: str, job: JobEnvelope, work_dir: Path) -> TranscribeResult:
@@ -352,6 +486,15 @@ class Runner:
         result.audioKey = AudioKey(target.key)
         return result
 
+    def _build_list_result(self, job_id: str, job: JobEnvelope) -> ListYoutubeSourceResult:
+        lister = self.steps.lister
+        if lister is None:
+            raise PipelineError("this worker has no playlist lister configured", retryable=True)
+        log.info("job %s: list %s", job_id, job.payload.get("sourceKind"))
+        result = lister.list_source(job.payload)
+        log.info("job %s: %d item(s) listed (truncated=%s)", job_id, len(result.items), result.truncated)
+        return result
+
     def _build_level_result(self, job_id: str, job: JobEnvelope) -> EstimateLevelResult:
         try:
             payload = EstimateLevelPayload.model_validate(job.payload)
@@ -424,6 +567,7 @@ class Runner:
 
     def _stage_hook(self, job_id: str) -> Callable[[str], None]:
         def stage(name: str) -> None:
+            self._set_current(self.current_job_id, self.current_job_type, name)
             # Best effort (spec 004 R8): a failed stage call never fails the job.
             try:
                 self.client.post_stage(job_id, name)
@@ -440,6 +584,8 @@ class Runner:
                 self.client.post_level_result(job_id, result)
             elif isinstance(result, EnrichSentencesResult):
                 self.client.post_enrich_result(job_id, result)
+            elif isinstance(result, ListYoutubeSourceResult):
+                self.client.post_list_result(job_id, result)
             else:
                 self.client.post_result(job_id, result)
         except Unauthorized:
@@ -459,7 +605,7 @@ class Runner:
 
     def _post_fail(self, job_id: str, error: str, retryable: bool, code: str | None = None) -> bool:
         try:
-            self.client.post_fail(job_id, error, retryable, code)
+            until = self.client.post_fail(job_id, error, retryable, code)
         except Unauthorized:
             raise
         except ApiUnavailable as exc:
@@ -467,6 +613,10 @@ class Runner:
             return False
         except ApiError as exc:
             log.error("job %s: fail post rejected: %s", job_id, exc)
+        else:
+            if code == "youtube_limited" and isinstance(until, datetime):
+                self.counter.set_cooldown_until(until)
+                log.warning("YouTube limits this machine; no YouTube job until %s", until.isoformat())
         return True
 
 

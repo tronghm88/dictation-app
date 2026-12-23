@@ -18,19 +18,19 @@ afterEach(() => {
 });
 
 describe('admin sign-in page (spec 003 US3)', () => {
-  it('signs in and opens the user management page', async () => {
+  it('signs in and opens the Dashboard (spec 006 T072)', async () => {
     const { router, fetch } = renderAdmin('/admin/login', {
       'GET /admin/session': [codedProblem(401, 'admin_session_required')],
       'POST /admin/login': [json(200, SESSION)],
-      'GET /admin/users': [json(200, EMPTY_PAGE)],
+      'GET /admin/dashboard/warnings': [json(200, { items: [] })],
     });
     const user = userEvent.setup();
     await user.type(await screen.findByLabelText('Email'), 'admin@example.com');
     await user.type(screen.getByLabelText('Mật khẩu'), 'admin password');
     await user.click(screen.getByRole('button', { name: 'Đăng nhập' }));
 
-    expect(await screen.findByRole('heading', { name: 'Quản lý người dùng' })).toBeInTheDocument();
-    expect(router.state.location.pathname).toBe('/admin/users');
+    expect(await screen.findByRole('heading', { name: 'Tổng quan' })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/admin/dashboard');
     const call = fetch.mock.calls.find(([u]) => u === '/api/admin/login');
     expect(new Headers(call?.[1].headers).get('Authorization')).toBeNull();
   });

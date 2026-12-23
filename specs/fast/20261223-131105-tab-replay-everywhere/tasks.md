@@ -26,7 +26,7 @@
 ## 5. Close
 
 - [x] 5.1 `/speckit-execute-tests` (or note why not)
-- [ ] 5.2 Merge request or merge approval from the project owner
+- [x] 5.2 Merge request or merge approval from the project owner
 - [ ] 5.3 Propose Resolved
 
 ## Evidence

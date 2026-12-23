@@ -1,0 +1,70 @@
+/*
+ * Imports list page (spec 006 US3; design-system/dictation-admin/MASTER.md).
+ * Shared primitives come from ui/ui.module.css; only page-specific rules live here. Tokens only.
+ */
+
+.formGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: 8px 16px;
+  align-items: start;
+  margin-bottom: 12px;
+  max-width: 880px;
+}
+
+.formGrid :global(.field) {
+  margin: 0;
+}
+
+.formGrid :global(.hint) {
+  margin-top: 4px;
+}
+
+.urlField {
+  grid-row: span 2;
+}
+
+@media (max-width: 720px) {
+  .formGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .urlField {
+    grid-row: auto;
+  }
+}
+
+.budget {
+  padding: 12px 16px 0;
+}
+
+.sourceCell {
+  min-width: 220px;
+  max-width: 420px;
+  overflow-wrap: anywhere;
+}
+
+.sourceLink {
+  font-weight: 600;
+  color: var(--color-text);
+  text-decoration: none;
+}
+
+.sourceLink:hover {
+  color: var(--color-primary);
+  text-decoration: underline;
+}
+
+.nowrapCell {
+  white-space: nowrap;
+}
+
+/* ui.num right-aligns numbers, but `.table td` (two selectors) wins over it: repeat the class. */
+.numCell.numCell {
+  text-align: right;
+}
+
+.dateCell {
+  white-space: nowrap;
+  color: var(--color-muted);
+}

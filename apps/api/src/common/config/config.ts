@@ -121,6 +121,15 @@ export interface AppConfig {
   /** Jobs all workers may claim per quota day (spec 004 research R7). */
   worker: { dailyJobCap: number };
   /**
+   * Playlist and channel imports (spec 006 research R4, R10): videos all imports together may
+   * start per quota day (read-only in the admin area), and the most videos one import takes.
+   */
+  playlist: { dailyBudget: number; maxItems: number };
+  /** Per-device YouTube cool-down after a limit (spec 006 research R6): first length, longest. */
+  youtubeCooldown: { hours: number; maxDays: number };
+  /** Dashboard page warnings (spec 006 research R7). */
+  dashboard: { workerOfflineWarnMin: number };
+  /**
    * `POST /videos/audio` uploads in progress at the same time, all learners together
    * (`LEARNER_UPLOAD_MAX_CONCURRENT`, security review M1); one learner always has at most one.
    */
@@ -281,6 +290,15 @@ export function loadConfig(env: Env = process.env): AppConfig {
     library: { enabled: bool('LIBRARY_ENABLED', false) },
     quota: { dailyDefault: int('LESSON_DAILY_QUOTA_DEFAULT', 1, 0), timeZone: quotaTimeZone },
     worker: { dailyJobCap: int('WORKER_DAILY_JOB_CAP', 50) },
+    playlist: {
+      dailyBudget: int('PLAYLIST_DAILY_BUDGET', 10, 0),
+      maxItems: int('PLAYLIST_MAX_ITEMS', 200, 1, 500),
+    },
+    youtubeCooldown: {
+      hours: int('YOUTUBE_COOLDOWN_HOURS', 24, 1, 168),
+      maxDays: int('YOUTUBE_COOLDOWN_MAX_DAYS', 7, 1, 30),
+    },
+    dashboard: { workerOfflineWarnMin: int('WORKER_OFFLINE_WARN_MIN', 30, 5, 1440) },
     uploads: { maxConcurrent: int('LEARNER_UPLOAD_MAX_CONCURRENT', 4) },
     limits: {
       youtubeMaxDurationMin: int('YOUTUBE_MAX_DURATION_MIN', 30),
@@ -319,6 +337,10 @@ export function loadConfig(env: Env = process.env): AppConfig {
     },
     defaults: structuredClone(SERVER_DEFAULTS) as ServerDefaults,
   };
+
+  if (config.playlist.dailyBudget > config.worker.dailyJobCap) {
+    invalid.push('PLAYLIST_DAILY_BUDGET (at most WORKER_DAILY_JOB_CAP)');
+  }
 
   if (missing.length || invalid.length) throw new ConfigError(missing, invalid);
   return config;

@@ -13,11 +13,12 @@ import re
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Protocol
 
 import httpx
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, ValidationError
 
 from worker.models.ingest import (
     AudioLessonIn,
@@ -30,8 +31,11 @@ from worker.models.ingest import (
     JobAudioUploadUrlResponse,
     JobEnvelope,
     JobFail,
+    JobFailResponse,
     JobsNextRequest,
     JobStageRequest,
+    LibraryCategoriesResponse,
+    ListYoutubeSourceResult,
     Sha256,
     TranscribeResult,
 )
@@ -297,7 +301,17 @@ class ApiClient:
         response = self._request("POST", f"/api/ingest/jobs/{job_id}/result", json=_dump(model))
         self._raise_for_status(response)
 
-    def post_fail(self, job_id: str, error: str, retryable: bool, code: str | None = None) -> None:
+    def post_list_result(self, job_id: str, result: ListYoutubeSourceResult) -> None:
+        """Result of a `list_youtube_source` job (spec 006 contracts/ingest-api-delta.md §3).
+        Every field is sent, nulls included."""
+        response = self._request(
+            "POST", f"/api/ingest/jobs/{job_id}/result", json=result.model_dump(mode="json")
+        )
+        self._raise_for_status(response)
+
+    def post_fail(self, job_id: str, error: str, retryable: bool, code: str | None = None) -> datetime | None:
+        """Returns the device cool-down end when the api starts one (`youtube_limited` answers
+        `200 { cooldownUntil }`, spec 006 research R6); None otherwise."""
         fields: dict[str, Any] = {
             "error": (error or "unknown error")[:MAX_ERROR_LENGTH],
             "retryable": retryable,
@@ -307,6 +321,12 @@ class ApiClient:
         body = JobFail.model_validate(fields)
         response = self._request("POST", f"/api/ingest/jobs/{job_id}/fail", json=_dump(body))
         self._raise_for_status(response)
+        if response.status_code != 200 or not response.content:
+            return None
+        try:
+            return JobFailResponse.model_validate(response.json()).cooldownUntil
+        except (ValueError, ValidationError):
+            return None
 
     def post_stage(self, job_id: str, stage: str) -> None:
         """Report the job's current step (spec 004 R8). One quick retry only: callers treat it
@@ -347,6 +367,13 @@ class ApiClient:
                 merged.imported.extend(page.imported)
         assert merged is not None
         return merged
+
+    def library_categories(self) -> LibraryCategoriesResponse:
+        """Library categories in position order (spec 006 research R1). Library devices only:
+        403 `not_library_device` → `Forbidden`."""
+        response = self._request("GET", "/api/ingest/library/categories")
+        self._raise_for_status(response)
+        return LibraryCategoriesResponse.model_validate(response.json())
 
     def audio_upload_url(self, sha256: str, size_bytes: int) -> UploadTarget:
         """Presigned PUT for the playback file. 409 `already_imported` → `Conflict`;

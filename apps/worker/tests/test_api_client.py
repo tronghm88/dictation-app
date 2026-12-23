@@ -647,3 +647,53 @@ def test_download_file_network_error_is_storage_unavailable(tmp_path):
             client.download_file(STORE_URL, tmp_path / "original")
     assert STORE_URL not in str(err.value)
     assert not (tmp_path / "original").exists()
+
+
+# ---- spec 006: cool-down answer and the listing result ----------------------------------
+
+
+@respx.mock
+def test_post_fail_returns_the_cooldown_end_when_the_api_gives_one():
+    respx.post(f"{BASE}/api/ingest/jobs/{JOB_ID}/fail").mock(
+        return_value=httpx.Response(200, json={"cooldownUntil": "2026-12-24T09:00:00Z"})
+    )
+    client, _ = make_client()
+    until = client.post_fail(JOB_ID, "429", retryable=True, code="youtube_limited")
+    assert until is not None and until.isoformat() == "2026-12-24T09:00:00+00:00"
+
+
+@respx.mock
+def test_post_fail_returns_none_on_204_or_a_bad_body():
+    route = respx.post(f"{BASE}/api/ingest/jobs/{JOB_ID}/fail")
+    client, _ = make_client()
+    route.mock(return_value=httpx.Response(204))
+    assert client.post_fail(JOB_ID, "x", retryable=True) is None
+    route.mock(return_value=httpx.Response(200, json={"other": 1}))
+    assert client.post_fail(JOB_ID, "x", retryable=True, code="youtube_limited") is None
+
+
+@respx.mock
+def test_post_list_result_sends_the_items():
+    from worker.models.ingest import ListYoutubeSourceResult
+
+    result = ListYoutubeSourceResult.model_validate(
+        {
+            "title": "A list",
+            "truncated": False,
+            "items": [
+                {
+                    "youtubeId": "aaaaaaaaaaa",
+                    "title": None,
+                    "durationS": 60.0,
+                    "liveStatus": None,
+                    "availability": None,
+                }
+            ],
+        }
+    )
+    route = respx.post(f"{BASE}/api/ingest/jobs/{JOB_ID}/result").mock(return_value=httpx.Response(204))
+    client, _ = make_client()
+    client.post_list_result(JOB_ID, result)
+    body = json.loads(route.calls.last.request.content)
+    assert body["items"][0]["title"] is None and body["items"][0]["liveStatus"] is None
+    assert body["truncated"] is False

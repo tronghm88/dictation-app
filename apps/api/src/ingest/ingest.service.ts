@@ -18,8 +18,11 @@ import {
   type EnrichSentencesResultIn,
   type EnrichVocabItemIn,
   FINAL_FAIL_CODES,
+  LASTING_YOUTUBE_CODES,
+  UNCOUNTED_FAIL_CODES,
   INGEST_SCHEMAS,
   type JobFailIn,
+  type ListYoutubeSourceResultIn,
   type JobStageIn,
   type JobsNextRequestIn,
   type ResultIssue,
@@ -35,6 +38,10 @@ import {
   storeLevelEstimate,
 } from './level-estimate-check';
 import { storeLessonData } from './store-lesson-data';
+import { nextCooldown } from './youtube-cooldown';
+import { checkListedItems } from '../playlist-imports/item-checks';
+import { libraryRows } from '../playlist-imports/playlist-queue';
+import { CLOCK, type Clock } from '../common/time/clock';
 import { sentenceWords, vocabMatchesWords } from './vocab-recheck';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -68,11 +75,28 @@ export interface TranscribeAudioPayload {
   levelEstimate: LevelEstimateSettings;
 }
 
+/** `list_youtube_source` payload (spec 006 contracts/ingest-api-delta.md §3): validated values only. */
+export interface ListYoutubeSourcePayload {
+  sourceKind: 'playlist' | 'channel';
+  sourceId: string;
+  maxItems: number;
+}
+
 export interface JobEnvelope {
   jobId: string;
   type: JobType;
   attempt: number;
-  payload: TranscribePayload | TranscribeAudioPayload | EstimateLevelPayload | EnrichSentencesPayload;
+  payload:
+    | TranscribePayload
+    | TranscribeAudioPayload
+    | EstimateLevelPayload
+    | EnrichSentencesPayload
+    | ListYoutubeSourcePayload;
+}
+
+/** `POST /ingest/jobs/{id}/fail` answer for `youtube_limited` (spec 006 research R6). */
+export interface JobFailResponse {
+  cooldownUntil: string;
 }
 
 /** `POST /ingest/jobs/{id}/audio-upload-url`: presigned PUT of the playback M4A (a bearer credential). */
@@ -112,6 +136,7 @@ export class IngestService {
     private readonly jobs: JobsService,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
     @Inject(AUDIO_STORE) private readonly store: AudioStore,
+    @Inject(CLOCK) private readonly clock: Clock,
   ) {}
 
   async next(device: ClaimingDevice, body: unknown): Promise<JobEnvelope | null> {
@@ -133,6 +158,9 @@ export class IngestService {
     if (job.type === 'estimate_level') {
       return { jobId: job.id, type: job.type, attempt: job.attempts, payload: await this.estimateLevelPayload(job) };
     }
+    if (job.type === 'list_youtube_source') {
+      return { jobId: job.id, type: job.type, attempt: job.attempts, payload: await this.listPayload(job) };
+    }
     const video = await userScoped(this.prisma.video, job.userId).findFirst({
       where: { id: job.refId },
       select: { youtubeId: true },
@@ -152,6 +180,19 @@ export class IngestService {
         levelEstimate: levelEstimateSettings(this.config),
       },
     };
+  }
+
+  /**
+   * spec 006 research R3: the import's canonical source (checked by the api when it was created)
+   * and `PLAYLIST_MAX_ITEMS`. The worker builds the URL from these values only.
+   */
+  private async listPayload(job: JobRow): Promise<ListYoutubeSourcePayload> {
+    const row = await this.prisma.playlistImport.findFirst({
+      where: { id: job.refId, userId: job.userId },
+      select: { sourceKind: true, sourceId: true },
+    });
+    if (!row) throw new Error(`Job ${job.id} refers to a missing playlist import`);
+    return { sourceKind: row.sourceKind, sourceId: row.sourceId, maxItems: this.config.playlist.maxItems };
   }
 
   /**
@@ -274,6 +315,7 @@ export class IngestService {
     const type = await this.jobType(device, jobId);
     if (type === 'estimate_level') return this.estimateLevelResult(device, jobId, body);
     if (type === 'enrich_sentences') return this.enrichSentencesResult(device, jobId, body);
+    if (type === 'list_youtube_source') return this.listResult(device, jobId, body);
     // spec 004 research R12: the estimate is checked on its own; an invalid one never rejects the lesson
     const { rest, levelEstimate } = splitLevelEstimate(body);
     let data: TranscribeResultIn | undefined;
@@ -410,6 +452,93 @@ export class IngestService {
     if (invalid) throw invalid;
   }
 
+  /**
+   * Result of a `list_youtube_source` job (spec 006 contracts/ingest-api-delta.md §4, research
+   * R5): schema check (unknown fields rejected) and at most `PLAYLIST_MAX_ITEMS` items, else 422
+   * and the attempt counts as failed. In one transaction: the item checks, the items in list
+   * order, the title, `found_count`, `truncated`, and the import → `awaiting_confirmation`. A
+   * repeated result of a done job is a no-op.
+   */
+  private async listResult(device: ClaimingDevice, jobId: string, body: unknown): Promise<void> {
+    let data: ListYoutubeSourceResultIn | undefined;
+    let invalid: ProblemException | undefined;
+    try {
+      data = validateBody<ListYoutubeSourceResultIn>(INGEST_SCHEMAS.ListYoutubeSourceResult, body, 422);
+      const max = this.config.playlist.maxItems;
+      if (data.items.length > max) invalid = resultProblem([{ path: '/items', message: `must have at most ${max} items` }]);
+    } catch (err) {
+      if (!(err instanceof ProblemException)) throw err;
+      invalid = err;
+    }
+    await this.prisma.$transaction(
+      async (tx) => {
+        const job = await this.lockJob(tx, device, jobId);
+        if (invalid || !data) {
+          if (job.status === 'processing') {
+            await this.jobs.recordFailure(tx, job, `Result rejected by the api: ${summary(invalid!)}`, true);
+          }
+          return;
+        }
+        if (job.status === 'done') return; // repeated call: already stored
+        if (job.status !== 'processing') throw notProcessing();
+        await this.storeListing(tx, job, data);
+        await this.jobs.complete(tx, job);
+      },
+      { timeout: RESULT_TX_TIMEOUT_MS },
+    );
+    if (invalid) throw invalid;
+  }
+
+  private async storeListing(tx: Prisma.TransactionClient, job: JobRow, data: ListYoutubeSourceResultIn): Promise<void> {
+    const [row] = await tx.$queryRaw<Array<{ state: string }>>`
+      SELECT state::text FROM playlist_imports WHERE id = ${job.refId}::uuid AND user_id = ${job.userId}::uuid FOR UPDATE`;
+    if (row?.state !== 'listing') return; // gone or no longer listing: nothing to store
+    const listed = data.items.map((i) => ({ ...i, title: cleanTitle(i.title) }));
+    const ids = [...new Set(listed.map((i) => i.youtubeId))];
+    const library = await libraryRows(tx, job.userId, ids);
+    const { items } = checkListedItems(listed, library, this.config.limits.libraryMaxDurationMin * 60);
+    // FR-032: a video an earlier import left out for a lasting reason (its row was deleted) is not tried again
+    const lasting = await tx.$queryRaw<Array<{ youtubeId: string; reasonCode: string }>>`
+      SELECT DISTINCT ON (youtube_id) youtube_id AS "youtubeId", reason_code AS "reasonCode"
+      FROM playlist_import_items
+      WHERE user_id = ${job.userId}::uuid AND youtube_id = ANY(${ids}::text[]) AND state = 'left_out'
+        AND reason_code = ANY(${[...LASTING_YOUTUBE_CODES]}::text[])
+      ORDER BY youtube_id, finished_at DESC NULLS LAST`;
+    const lastingById = new Map(lasting.map((l) => [l.youtubeId, l.reasonCode]));
+    if (items.length > 0) {
+      await tx.playlistImportItem.createMany({
+        data: items.map((i) => {
+          const earlier = i.state === 'waiting' ? lastingById.get(i.youtubeId) : undefined;
+          return {
+            id: uuidv7(),
+            userId: job.userId,
+            importId: job.refId,
+            position: i.position,
+            youtubeId: i.youtubeId,
+            title: i.title,
+            durationS: i.durationS,
+            state: earlier ? 'left_out' : i.state,
+            reasonCode: earlier ?? i.reasonCode,
+            finishedAt: i.state === 'left_out' || earlier ? new Date() : null,
+          };
+        }),
+      });
+    }
+    await tx.playlistImport.updateMany({
+      where: { id: job.refId, userId: job.userId, state: 'listing' },
+      data: {
+        state: 'awaiting_confirmation',
+        title: cleanTitle(data.title),
+        foundCount: data.items.length,
+        truncated: data.truncated,
+      },
+    });
+    const toAdd = items.filter((i) => i.state === 'waiting' && !lastingById.has(i.youtubeId)).length;
+    this.logger.log(
+      `Playlist import ${job.refId}: ${data.items.length} found, ${items.length} distinct, ${toAdd} to add${data.truncated ? ' (list truncated)' : ''}`,
+    );
+  }
+
   private async storeEnrichment(tx: Prisma.TransactionClient, job: JobRow, data: EnrichSentencesResultIn): Promise<void> {
     const ids = [...new Set(data.sentences.map((s) => s.segmentId.toLowerCase()))];
     // scoped by the job's account (Principle III); locked so two jobs never write one row twice
@@ -462,19 +591,55 @@ export class IngestService {
     if (left > 0) await queueEnrichJob(tx, job.userId, job.refId);
   }
 
-  async fail(device: ClaimingDevice, jobId: string, body: unknown): Promise<void> {
+  /**
+   * spec 006 research R6: `youtube_limited` also starts the device's cool-down and answers
+   * `{ cooldownUntil }` (the controller sends 200); every other code answers nothing (204).
+   */
+  async fail(device: ClaimingDevice, jobId: string, body: unknown): Promise<JobFailResponse | null> {
     const { error, retryable, code } = validateBody<JobFailIn>(INGEST_SCHEMAS.JobFail, body, 422);
     // spec 004 research R6: final codes skip the retries; the final failure releases the quota use
     const final = code !== undefined && FINAL_FAIL_CODES.has(code);
-    const ended = await this.prisma.$transaction(async (tx): Promise<JobRow | null> => {
-      const job = await this.lockJob(tx, device, jobId);
-      if (job.status === 'processing') return this.jobs.recordFailure(tx, job, error, retryable && !final, code ?? null);
-      // repeated call after the job was already given back by this device: nothing to do
-      if (job.status === 'queued' || job.status === 'failed') return null;
-      throw notProcessing();
-    });
+    const { ended, cooldownUntil } = await this.prisma.$transaction(
+      async (tx): Promise<{ ended: JobRow | null; cooldownUntil: Date | null }> => {
+        const job = await this.lockJob(tx, device, jobId);
+        // a repeated youtube_limited call gets the cool-down again, so the worker can store it
+        const cooldownUntil = code === 'youtube_limited' ? await this.startCooldown(tx, device) : null;
+        if (job.status === 'processing') {
+          // spec 006 research R2, R6: stopped worker or YouTube limit: queued again, attempt not counted
+          if (code !== undefined && UNCOUNTED_FAIL_CODES.has(code)) {
+            return { ended: await this.jobs.requeueUncounted(tx, job, error, code), cooldownUntil };
+          }
+          return { ended: await this.jobs.recordFailure(tx, job, error, retryable && !final, code ?? null), cooldownUntil };
+        }
+        // repeated call after the job was already given back by this device: nothing to do
+        if (job.status === 'queued' || job.status === 'failed') return { ended: null, cooldownUntil };
+        throw notProcessing();
+      },
+    );
     // spec 002 US5: a learner upload that failed for good keeps no original in the store
     if (ended && ended.type === 'transcribe_audio' && ended.status === 'failed') await this.deleteOriginal(ended);
+    return cooldownUntil ? { cooldownUntil: cooldownUntil.toISOString() } : null;
+  }
+
+  /**
+   * spec 006 research R6: the device's YouTube cool-down. While one is active it is returned as
+   * it is (a repeated report does not double it); else a new one starts: `YOUTUBE_COOLDOWN_HOURS`
+   * doubled for each start in the last 7 days, capped at `YOUTUBE_COOLDOWN_MAX_DAYS`.
+   */
+  private async startCooldown(tx: Prisma.TransactionClient, device: ClaimingDevice): Promise<Date> {
+    const [row] = await tx.$queryRaw<Array<{ until: Date | null; starts: Date[] }>>`
+      SELECT youtube_cooldown_until AS until, youtube_cooldown_starts AS starts
+      FROM devices WHERE id = ${device.id}::uuid FOR UPDATE`;
+    const now = this.clock.now();
+    if (row?.until && row.until > now) return row.until;
+    const { hours, maxDays } = this.config.youtubeCooldown;
+    const next = nextCooldown(now, row?.starts ?? [], hours, maxDays);
+    await tx.device.update({
+      where: { id: device.id },
+      data: { youtubeCooldownUntil: next.until, youtubeCooldownStarts: next.starts },
+    });
+    this.logger.warn(`Device ${device.id}: YouTube limited the machine; no YouTube job until ${next.until.toISOString()}`);
+    return next.until;
   }
 
   /**
@@ -643,6 +808,14 @@ export class IngestService {
 interface PlaybackFile {
   key: string;
   bytes: number;
+}
+
+/** Listing titles without control characters (spec 006 data-model §6), at most 300 characters. */
+function cleanTitle(title: string | null): string | null {
+  if (title === null) return null;
+  // eslint-disable-next-line no-control-regex
+  const clean = title.replace(/[\u0000-\u001f\u007f-\u009f]/g, '').trim();
+  return clean.length > 0 ? clean.slice(0, 300) : null;
 }
 
 function notProcessing(): ProblemException {

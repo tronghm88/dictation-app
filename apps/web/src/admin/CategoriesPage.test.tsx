@@ -119,4 +119,21 @@ describe('CategoriesPage (spec 004 US6, T059)', () => {
     expect(await screen.findByRole('status')).toHaveTextContent('Đã xóa chủ đề.');
     expect(calls(fetch, 'DELETE', `/api/admin/categories/${TRAVEL}`)).toHaveLength(1);
   });
+
+  it('refuses to delete a category used by an unfinished import, with a link to it (spec 006 FR-020)', async () => {
+    const IMPORT = 'cccccccc-0000-4000-8000-000000000001';
+    renderCategories({
+      [`DELETE /admin/categories/${TRAVEL}`]: [
+        codedProblem(409, 'category_in_use_by_import', { importId: IMPORT }),
+      ],
+    });
+    const u = userEvent.setup();
+    await u.click(within(await row('Travel')).getByRole('button', { name: 'Xóa Travel' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Một import đang dùng chủ đề này.');
+    expect(within(alert).getByRole('link', { name: 'Mở import' })).toHaveAttribute(
+      'href',
+      `/admin/imports/${IMPORT}`,
+    );
+  });
 });

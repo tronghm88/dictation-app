@@ -31,7 +31,7 @@ export function AdminLoginPage() {
       </main>
     );
   }
-  if (status === 'signedIn' && !submitting) return <Navigate to="/admin/users" replace />;
+  if (status === 'signedIn' && !submitting) return <Navigate to="/admin/dashboard" replace />;
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -39,7 +39,7 @@ export function AdminLoginPage() {
     setSubmitting(true);
     try {
       await login(email.trim(), password);
-      void navigate('/admin/users', { replace: true });
+      void navigate('/admin/dashboard', { replace: true });
     } catch (err) {
       setPassword('');
       setError(loginError(err));

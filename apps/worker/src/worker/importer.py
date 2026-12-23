@@ -17,8 +17,12 @@ Per run:
    an older api without them → the R15 defaults (`level.DEFAULT_SETTINGS`: on, 1 run, 6,000
    words). The file line shows the level when one was made.
 
-With `--category` its name goes with every lesson; the api finds or creates the category (fast
-20261216-212457). Files that are already imported are not changed.
+Category (spec 006 research R1): after the lookup (the library-device check) and before the
+first file, the choice is resolved against `GET /ingest/library/categories`: `--category-id`, or
+`--category NAME` (letter case and outer spaces ignored; a new name needs `--create-category`),
+or, at a terminal, a numbered list. With no choice and no terminal the run stops with exit 2 and
+nothing changed. The resolved id goes with every lesson (`categoryId`); a new name goes as
+`category` + `createCategory`. Files that are already imported keep their category.
 
 The daily counter of `run-once` (`state.json`) is not touched (spec 002 FR-012). Upload URLs,
 tokens and transcripts are never printed or logged.
@@ -26,6 +30,7 @@ tokens and transcripts are never printed or logged.
 
 from __future__ import annotations
 
+import difflib
 import hashlib
 import logging
 import shutil
@@ -51,7 +56,12 @@ from worker.api_client import (
 )
 from worker.config import AsrSettings, SegmentationSettings, WorkerConfig, job_settings
 from worker.lesson import PipelineSteps, build_lesson
-from worker.models.ingest import AudioLessonIn, AudioLookupResponse, LevelEstimateSettings
+from worker.models.ingest import (
+    AudioLessonIn,
+    AudioLookupResponse,
+    LevelEstimateSettings,
+    LibraryCategoriesResponse,
+)
 from worker.pipeline.convert import Converter
 from worker.pipeline.errors import PipelineError
 from worker.pipeline.level import DEFAULT_SETTINGS as DEFAULT_LEVEL_SETTINGS
@@ -90,6 +100,110 @@ MAX_REASON = 200
 HASH_CHUNK = 1024 * 1024
 
 Outcome = Literal["imported", "would import", "skipped", "failed", "not processed"]
+
+
+# Category choice (spec 006 contracts/worker-cli.md)
+UNKNOWN_CATEGORY_ID = 'No category with this id. Run "worker categories" to see the ids.'
+NO_CATEGORY_CHOSEN = "Choose a category for this import (--category-id or --category)."
+PICKER_PROMPT = "Chọn chủ đề (số): "
+PICKER_NONE = "Không có chủ đề"
+
+
+@dataclass(frozen=True)
+class CategoryRequest:
+    """What the operator asked for: an id, a name (with or without the create flag), or, from
+    the picker, no category at all."""
+
+    category_id: str | None = None
+    name: str | None = None
+    create: bool = False
+    none: bool = False
+
+    @classmethod
+    def no_category(cls) -> CategoryRequest:
+        return cls(none=True)
+
+
+@dataclass(frozen=True)
+class ResolvedCategory:
+    """The category the lessons of this run get: an existing id, a new name, or none."""
+
+    category_id: str | None = None
+    name: str | None = None
+    create: bool = False
+
+
+class CategoryError(Exception):
+    """The category choice cannot be used; the run stops before the first file."""
+
+    def __init__(self, exit_code: int, message: str) -> None:
+        super().__init__(message)
+        self.exit_code = exit_code
+
+
+def _fold(name: str) -> str:
+    return unicodedata.normalize("NFC", name).strip().casefold()
+
+
+def resolve_category(
+    request: CategoryRequest | None,
+    list_categories: Callable[[], LibraryCategoriesResponse],
+    *,
+    ask: Callable[[str], str] | None,
+    out: Callable[[str], None],
+) -> ResolvedCategory:
+    """Turns the operator's choice into the category of this run (spec 006 research R1).
+    Raises `CategoryError` (exit 2, or 130 on Ctrl-C in the picker); api errors pass through."""
+    if request is not None and request.none:
+        return ResolvedCategory()
+    if request is None and ask is None:
+        raise CategoryError(EXIT_SETTINGS, NO_CATEGORY_CHOSEN)
+    items = list_categories().items
+    if request is None:
+        assert ask is not None
+        return _pick(items, ask, out)
+    if request.category_id is not None:
+        for item in items:
+            if str(item.id) == request.category_id.strip().lower():
+                return ResolvedCategory(category_id=str(item.id), name=item.name)
+        raise CategoryError(EXIT_SETTINGS, UNKNOWN_CATEGORY_ID)
+    name = unicodedata.normalize("NFC", request.name or "").strip()
+    for item in items:
+        if _fold(item.name) == _fold(name):
+            return ResolvedCategory(category_id=str(item.id), name=item.name)
+    if request.create:
+        return ResolvedCategory(name=name, create=True)
+    by_fold = {_fold(item.name): item.name for item in items}
+    close = [by_fold[f] for f in difflib.get_close_matches(_fold(name), list(by_fold), n=3, cutoff=0.6)]
+    hint = f" Did you mean: {', '.join(close)}?" if close else ""
+    raise CategoryError(
+        EXIT_SETTINGS, f'No category named "{name}".{hint} Add --create-category to create it.'
+    )
+
+
+def _pick(items, ask: Callable[[str], str], out: Callable[[str], None]) -> ResolvedCategory:
+    out(f"  0. {PICKER_NONE}")
+    for number, item in enumerate(items, start=1):
+        out(f"  {number}. {item.name} ({item.lessonCount})")
+    while True:
+        try:
+            answer = ask(PICKER_PROMPT).strip()
+        except (KeyboardInterrupt, EOFError):
+            raise CategoryError(EXIT_INTERRUPTED, "Stopped by the user. Nothing was changed.") from None
+        if answer.isdigit() and 0 <= int(answer) <= len(items):
+            if int(answer) == 0:
+                return ResolvedCategory()
+            item = items[int(answer) - 1]
+            return ResolvedCategory(category_id=str(item.id), name=item.name)
+
+
+def _category_fields(chosen: ResolvedCategory) -> dict[str, object]:
+    """`AudioLessonIn` fields of the resolved category (spec 006 contracts/ingest-api-delta.md §2)."""
+    if chosen.category_id:
+        return {"categoryId": chosen.category_id}
+    if chosen.create and chosen.name:
+        return {"category": chosen.name, "createCategory": True}
+    return {}
 
 
 class FolderError(Exception):
@@ -171,7 +285,7 @@ class FileOutcome:
 class ImportSummary:
     folder: Path
     dry_run: bool = False
-    category: str | None = None  # library category for the new lessons (`--category`)
+    category: str | None = None  # name of the resolved library category, None = no category
     files: list[FileOutcome] = field(default_factory=list)
     exit_code: int = EXIT_OK
     error: str | None = None  # stop message for stderr (exit 1, 3, 5, or a stop mid-run)
@@ -213,6 +327,7 @@ def format_duration(seconds: float, long: bool = False) -> str:
 
 class AudioIngest(Protocol):
     def audio_lookup(self, sha256s: Sequence[str]) -> AudioLookupResponse: ...
+    def library_categories(self) -> LibraryCategoriesResponse: ...
 
     def audio_upload_url(self, sha256: str, size_bytes: int) -> UploadTarget: ...
 
@@ -239,7 +354,7 @@ class _RunContext:
     max_duration_s: float
     max_bytes: int
     dry_run: bool
-    category: str | None = None
+    category: ResolvedCategory = field(default_factory=ResolvedCategory)
     level: LevelEstimateSettings = field(default_factory=lambda: DEFAULT_LEVEL_SETTINGS)
     seen: dict[str, FileOutcome] = field(default_factory=dict)
 
@@ -255,8 +370,11 @@ class Importer:
         work_root: Path | None = None,
         out: Callable[[str], None] = print,
         clock: Callable[[], float] = time.monotonic,
+        ask: Callable[[str], str] | None = None,
     ) -> None:
+        """`ask`: reads an answer at a terminal (the category picker); None = no terminal."""
         self.client = client
+        self._ask = ask
         self.steps = steps
         self.config = config
         self.state_dir = state_dir
@@ -264,9 +382,12 @@ class Importer:
         self._out = out
         self._clock = clock
 
-    def run(self, folder: Path, *, dry_run: bool = False, category: str | None = None) -> ImportSummary:
+    def run(
+        self, folder: Path, *, dry_run: bool = False, category: CategoryRequest | None = None
+    ) -> ImportSummary:
         started = self._clock()
-        summary = ImportSummary(folder=folder, dry_run=dry_run, category=category)
+        summary = ImportSummary(folder=folder, dry_run=dry_run)
+        self._category_request = category
         try:
             entries = scan_folder(folder, self.config.audioExtensions)
         except FolderError as exc:
@@ -301,9 +422,13 @@ class Importer:
 
         ctx = self._start(list(hashes.values()), summary) if hashes else None
         if hashes and ctx is None:
-            return  # lookup refused or failed; summary.error is set
-        if summary.category:
-            self._report(f'Category: "{summary.category}" (created when it is new)')
+            return  # lookup or category refused or failed; summary.error is set
+        if ctx is not None:
+            chosen = ctx.category
+            if chosen.create:
+                self._report(f'Category: "{chosen.name}" (new, created with the first stored lesson)')
+            elif chosen.category_id:
+                self._report(f'Category: "{chosen.name}" ({chosen.category_id})')
 
         total = len(entries)
         stop: _Stop | None = None
@@ -352,6 +477,26 @@ class Importer:
         except ApiError as exc:
             summary.exit_code, summary.error = EXIT_API, f"Cannot start the import: {exc}"
             return None
+        try:
+            chosen = resolve_category(
+                self._category_request, self.client.library_categories, ask=self._ask, out=self._report
+            )
+        except CategoryError as exc:
+            summary.exit_code, summary.error = exc.exit_code, str(exc)
+            return None
+        except Forbidden as exc:
+            summary.exit_code = EXIT_API
+            summary.error = (
+                NOT_LIBRARY_MESSAGE if exc.code == NOT_LIBRARY_DEVICE else f"Refused by the api: {exc}"
+            )
+            return None
+        except (Unauthorized, NotRegistered) as exc:
+            summary.exit_code, summary.error = EXIT_API, f"{exc}. Run `worker register` again."
+            return None
+        except ApiError as exc:
+            summary.exit_code, summary.error = EXIT_API, f"Cannot read the categories: {exc}"
+            return None
+        summary.category = chosen.name
         payload_config = {"segmentation": lookup.config.segmentation, "asr": lookup.config.asr}
         seg, asr, fallback = job_settings(self.config, payload_config)
         if fallback:
@@ -363,7 +508,7 @@ class Importer:
             max_duration_s=lookup.limits.maxDurationS,
             max_bytes=lookup.config.audio.maxBytes,
             dry_run=summary.dry_run,
-            category=summary.category,
+            category=chosen,
             level=lookup.levelEstimate or DEFAULT_LEVEL_SETTINGS,
         )
 
@@ -466,7 +611,7 @@ class Importer:
                 "title": title,
                 "sourceName": clean_text(path.name, MAX_SOURCE_NAME) or title,
                 "audioKey": target.key,
-                **({"category": ctx.category} if ctx.category else {}),
+                **_category_fields(ctx.category),
                 "result": result,
             }
         )

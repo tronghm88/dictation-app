@@ -1047,15 +1047,16 @@ paths:
         '403': { $ref: '#/components/responses/Problem' }
         '404': { $ref: '#/components/responses/Problem' }
         '409':
-          description: Code category_in_use
+          description: 'Code category_in_use (with lessonCount), or category_in_use_by_import (with importId) while an import that is not finished uses it (spec 006 FR-020)'
           content:
             application/problem+json:
               schema:
                 allOf:
                   - { $ref: '#/components/schemas/Problem' }
                   - type: object
-                    required: [lessonCount]
-                    properties: { lessonCount: { type: integer, minimum: 1 } }
+                    properties:
+                      lessonCount: { type: integer, minimum: 1 }
+                      importId: { type: string, format: uuid }
 
   /admin/tags:
     get:
@@ -1129,6 +1130,166 @@ paths:
         '403': { $ref: '#/components/responses/Problem' }
         '404': { $ref: '#/components/responses/Problem' }
         '409': { description: Code status_changed, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+  /admin/playlist-imports:
+    get:
+      tags: [admin]
+      security: [ { adminSession: [] } ]
+      summary: Playlist and channel imports, newest first, with the playlist daily budget (spec 006)
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [items, playlistDailyBudget, playlistUsedToday]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/PlaylistImport' } }
+                  playlistDailyBudget: { type: integer, minimum: 0, description: PLAYLIST_DAILY_BUDGET (read-only) }
+                  playlistUsedToday: { type: integer, minimum: 0 }
+        '401': { $ref: '#/components/responses/Problem' }
+    post:
+      tags: [admin]
+      security: [ { adminSession: [] } ]
+      summary: Start an import (state listing); audit playlist_import_create, and category_add for a new category
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [url]
+              description: Exactly one of categoryId and newCategoryName
+              properties:
+                url: { type: string, minLength: 1, maxLength: 500 }
+                categoryId: { type: string, format: uuid }
+                newCategoryName: { type: string, minLength: 1, maxLength: 60 }
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/PlaylistImport' } } } }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { description: Code category_not_found, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+        '409':
+          description: Code import_already_active
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/Problem' }
+                  - { type: object, required: [importId], properties: { importId: { type: string, format: uuid } } }
+        '422': { description: Code not_a_list, or a validation error, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+  /admin/playlist-imports/{id}:
+    get:
+      tags: [admin]
+      security: [ { adminSession: [] } ]
+      summary: One import with a page of its items (50 per page)
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+        - { name: state, in: query, schema: { $ref: '#/components/schemas/PlaylistItemState' } }
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [import, items, total]
+                properties:
+                  import: { $ref: '#/components/schemas/PlaylistImport' }
+                  items: { type: array, items: { $ref: '#/components/schemas/PlaylistItem' } }
+                  total: { type: integer, minimum: 0 }
+        '401': { $ref: '#/components/responses/Problem' }
+        '404': { description: Code import_not_found, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+    delete:
+      tags: [admin]
+      security: [ { adminSession: [] } ]
+      summary: Delete an import that added nothing (list_failed or awaiting_confirmation); audit playlist_import_delete
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      responses:
+        '204': { description: Deleted }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { description: Code invalid_state, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+  /admin/playlist-imports/{id}/confirm:
+    post:
+      tags: [admin]
+      security: [ { adminSession: [] } ]
+      summary: awaiting_confirmation → queued (running when the queue is empty); audit playlist_import_confirm
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/PlaylistImport' } } } }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { description: Code invalid_state, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+  /admin/playlist-imports/{id}/pause:
+    post:
+      tags: [admin]
+      security: [ { adminSession: [] } ]
+      summary: queued or running → paused; audit playlist_import_pause
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/PlaylistImport' } } } }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { description: Code invalid_state, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+  /admin/playlist-imports/{id}/resume:
+    post:
+      tags: [admin]
+      security: [ { adminSession: [] } ]
+      summary: paused → queued (running when it is at the head); audit playlist_import_resume
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/PlaylistImport' } } } }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { description: Code invalid_state, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+  /admin/playlist-imports/{id}/cancel:
+    post:
+      tags: [admin]
+      security: [ { adminSession: [] } ]
+      summary: queued, running or paused → cancelled (waiting items dropped, lessons made stay); audit playlist_import_cancel
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/PlaylistImport' } } } }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { description: Code invalid_state, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+  /admin/playlist-imports/{id}/failures-seen:
+    post:
+      tags: [admin]
+      security: [ { adminSession: [] } ]
+      summary: The admin has seen the failed videos (clears the Dashboard warning)
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      responses:
+        '204': { description: Done }
+        '401': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+  /admin/dashboard/warnings:
+    get:
+      tags: [admin]
+      security: [ { adminSession: [] } ]
+      summary: Active problems for the Dashboard page banners (spec 006 FR-037)
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/DashboardWarning' } }
+        '401': { $ref: '#/components/responses/Problem' }
 
 components:
   securitySchemes:
@@ -1298,6 +1459,82 @@ components:
       additionalProperties: false
       required: [id, name]
       properties: { id: { type: string, format: uuid }, name: { type: string, minLength: 1, maxLength: 60 } }
+    PlaylistImportState:
+      type: string
+      enum: [listing, list_failed, awaiting_confirmation, queued, running, paused, done, cancelled]
+    PlaylistItemState:
+      type: string
+      enum: [waiting, processing, ready, failed, left_out, dropped]
+    PlaylistImport:
+      type: object
+      additionalProperties: false
+      required: [id, sourceKind, sourceUrl, title, category, state, listError, counts, leftOutByReason, truncated, queuePosition, expectedStart, expectedEnd, createdAt, confirmedAt, finishedAt, hasUnseenFailures]
+      properties:
+        id: { type: string, format: uuid }
+        sourceKind: { type: string, enum: [playlist, channel] }
+        sourceUrl: { type: string }
+        title: { type: [string, 'null'] }
+        category:
+          type: [object, 'null']
+          description: null only for a finished import whose category was removed
+          additionalProperties: false
+          required: [id, name]
+          properties: { id: { type: string, format: uuid }, name: { type: string } }
+        state: { $ref: '#/components/schemas/PlaylistImportState' }
+        listError: { type: [string, 'null'] }
+        counts:
+          type: object
+          additionalProperties: false
+          required: [found, toAdd, waiting, processing, ready, failed, leftOut, dropped]
+          properties:
+            found: { type: integer }
+            toAdd: { type: integer }
+            waiting: { type: integer }
+            processing: { type: integer }
+            ready: { type: integer }
+            failed: { type: integer }
+            leftOut: { type: integer }
+            dropped: { type: integer }
+        leftOutByReason: { type: object, additionalProperties: { type: integer } }
+        truncated: { type: boolean }
+        queuePosition: { type: [integer, 'null'], description: 1 = next after the running import }
+        expectedStart: { type: [string, 'null'], format: date }
+        expectedEnd: { type: [string, 'null'], format: date }
+        createdAt: { type: string, format: date-time }
+        confirmedAt: { type: [string, 'null'], format: date-time }
+        finishedAt: { type: [string, 'null'], format: date-time }
+        hasUnseenFailures: { type: boolean }
+    PlaylistItem:
+      type: object
+      additionalProperties: false
+      required: [position, youtubeId, title, durationS, state, reasonCode, reason, videoId]
+      properties:
+        position: { type: integer, minimum: 0 }
+        youtubeId: { type: string }
+        title: { type: [string, 'null'] }
+        durationS: { type: [number, 'null'] }
+        state: { $ref: '#/components/schemas/PlaylistItemState' }
+        reasonCode: { type: [string, 'null'] }
+        reason: { type: [string, 'null'] }
+        videoId: { type: [string, 'null'], format: uuid }
+    DashboardWarning:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [kind, lastSeenAt]
+          properties: { kind: { const: worker_offline }, lastSeenAt: { type: [string, 'null'], format: date-time } }
+        - type: object
+          additionalProperties: false
+          required: [kind, until]
+          properties: { kind: { const: youtube_cooldown }, until: { type: string, format: date-time } }
+        - type: object
+          additionalProperties: false
+          required: [kind, importId, title, failed]
+          properties:
+            kind: { const: import_failures }
+            importId: { type: string, format: uuid }
+            title: { type: [string, 'null'] }
+            failed: { type: integer, minimum: 1 }
     AdminCategory:
       type: object
       additionalProperties: false

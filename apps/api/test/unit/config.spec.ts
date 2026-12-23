@@ -141,6 +141,58 @@ describe('loadConfig', () => {
     });
   });
 
+  describe('playlist import, YouTube cool-down and Dashboard (spec 006 research R10)', () => {
+    it('applies the defaults', () => {
+      const c = loadConfig(base);
+      expect(c.playlist).toEqual({ dailyBudget: 10, maxItems: 200 });
+      expect(c.youtubeCooldown).toEqual({ hours: 24, maxDays: 7 });
+      expect(c.dashboard).toEqual({ workerOfflineWarnMin: 30 });
+    });
+
+    it('reads every variable from the environment; a budget of 0 stops playlist videos', () => {
+      const c = loadConfig({
+        ...base,
+        PLAYLIST_DAILY_BUDGET: '0',
+        PLAYLIST_MAX_ITEMS: '500',
+        YOUTUBE_COOLDOWN_HOURS: '168',
+        YOUTUBE_COOLDOWN_MAX_DAYS: '30',
+        WORKER_OFFLINE_WARN_MIN: '5',
+      });
+      expect(c.playlist).toEqual({ dailyBudget: 0, maxItems: 500 });
+      expect(c.youtubeCooldown).toEqual({ hours: 168, maxDays: 30 });
+      expect(c.dashboard).toEqual({ workerOfflineWarnMin: 5 });
+    });
+
+    it('refuses a playlist budget above the worker daily job cap', () => {
+      expect(() => loadConfig({ ...base, WORKER_DAILY_JOB_CAP: '20', PLAYLIST_DAILY_BUDGET: '21' })).toThrow(
+        /PLAYLIST_DAILY_BUDGET/,
+      );
+      expect(loadConfig({ ...base, WORKER_DAILY_JOB_CAP: '20', PLAYLIST_DAILY_BUDGET: '20' }).playlist.dailyBudget).toBe(20);
+    });
+
+    it.each([
+      ['PLAYLIST_DAILY_BUDGET', '-1'],
+      ['PLAYLIST_DAILY_BUDGET', '2.5'],
+      ['PLAYLIST_MAX_ITEMS', '0'],
+      ['PLAYLIST_MAX_ITEMS', '501'],
+      ['YOUTUBE_COOLDOWN_HOURS', '0'],
+      ['YOUTUBE_COOLDOWN_HOURS', '169'],
+      ['YOUTUBE_COOLDOWN_MAX_DAYS', '0'],
+      ['YOUTUBE_COOLDOWN_MAX_DAYS', '31'],
+      ['WORKER_OFFLINE_WARN_MIN', '4'],
+      ['WORKER_OFFLINE_WARN_MIN', '1441'],
+    ])('stops start-up for %s=%s, naming the variable', (name, value) => {
+      let error: unknown;
+      try {
+        loadConfig({ ...base, [name]: value });
+      } catch (e) {
+        error = e;
+      }
+      expect(error).toBeInstanceOf(ConfigError);
+      expect((error as ConfigError).invalid.join(' ')).toContain(name);
+    });
+  });
+
   describe('lesson editor (spec 005 data-model §9, research R12)', () => {
     it('applies the defaults', () => {
       expect(loadConfig(base).editor).toEqual({

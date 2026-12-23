@@ -135,6 +135,9 @@ export class AudioIngestService {
     if (!title) issues.push({ path: '/title', message: 'must have 1-200 characters after removing control characters' });
     const category = lesson.category?.trim();
     if (category === '') issues.push({ path: '/category', message: 'must have 1-60 characters after trimming' });
+    if (lesson.categoryId !== undefined && lesson.category !== undefined) {
+      issues.push({ path: '/category', message: 'send either categoryId or category, not both' });
+    }
     // only the key `upload-url` gave for this file: no other object can be attached (checked before any store call)
     if (lesson.audioKey !== importAudioKey(sha256)) {
       issues.push({ path: '/audioKey', message: 'must be the key from upload-url for this sha256' });
@@ -180,13 +183,13 @@ export class AudioIngestService {
       throw tooLarge(maxBytes);
     }
 
-    // 5. one transaction: the category when it is new, the library row and its content
+    // 5. one transaction: the category (spec 006 R1), the library row and its content
     const libraryId = await libraryAccountId(this.prisma);
     const videoId = uuidv7();
     try {
       await this.prisma.$transaction(
         async (tx) => {
-          const categoryId = category ? await this.categoryId(tx, category, device) : null;
+          const categoryId = await this.categoryId(tx, lesson.categoryId, category, lesson.createCategory === true, device);
           await userScoped(tx.video, libraryId).create({
             data: {
               id: videoId,
@@ -226,8 +229,33 @@ export class AudioIngestService {
     return { videoId, created: true };
   }
 
-  /** Category of a `--category` import; a new one is created with its audit row (spec 004 FR-037). */
-  private async categoryId(tx: Prisma.TransactionClient, name: string, device: ClaimingDevice): Promise<string> {
+  /**
+   * Category of the lesson (spec 006 research R1): an existing id, an existing name, or a new name
+   * with `createCategory` (created with its audit row, spec 004 FR-037). Anything else →
+   * `404 category_not_found`; the transaction is rolled back, so nothing is stored.
+   */
+  private async categoryId(
+    tx: Prisma.TransactionClient,
+    id: string | undefined,
+    name: string | undefined,
+    create: boolean,
+    device: ClaimingDevice,
+  ): Promise<string | null> {
+    if (id !== undefined) {
+      const found = await tx.libraryCategory.findUnique({ where: { id }, select: { id: true } });
+      if (!found) throw categoryNotFound();
+      return found.id;
+    }
+    if (!name) return null;
+    if (!create) {
+      const found = await tx.libraryCategory.findUnique({ where: { name }, select: { id: true } });
+      if (!found) throw categoryNotFound();
+      return found.id;
+    }
+    return this.findOrCreate(tx, name, device);
+  }
+
+  private async findOrCreate(tx: Prisma.TransactionClient, name: string, device: ClaimingDevice): Promise<string> {
     const { id, created } = await findOrCreateCategory(tx, name);
     if (created) {
       await this.audit.record(
@@ -289,5 +317,12 @@ function tooLarge(maxBytes: number): ProblemException {
     code: 'audio_too_large',
     detail: `The playback file is larger than ${maxBytes} bytes`,
     maxBytes,
+  });
+}
+
+function categoryNotFound(): ProblemException {
+  return new ProblemException(404, {
+    code: 'category_not_found',
+    detail: 'No library category with this id or name. Run `worker categories` to see them.',
   });
 }

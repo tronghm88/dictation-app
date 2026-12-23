@@ -52,6 +52,12 @@ export function setTestEnv(overrides: Record<string, string> = {}): void {
     'LEVEL_ESTIMATE_ENABLED',
     'LEVEL_ESTIMATE_RUNS',
     'LEVEL_ESTIMATE_MAX_WORDS',
+    // spec 006 (research R10)
+    'PLAYLIST_DAILY_BUDGET',
+    'PLAYLIST_MAX_ITEMS',
+    'YOUTUBE_COOLDOWN_HOURS',
+    'YOUTUBE_COOLDOWN_MAX_DAYS',
+    'WORKER_OFFLINE_WARN_MIN',
     // orphan sweep of the audio store
     'AUDIO_SWEEP_INTERVAL_MIN',
     'AUDIO_SWEEP_GRACE_H',

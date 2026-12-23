@@ -48,5 +48,7 @@ import { AdminUsersService } from './admin-users.service';
     // spec 005 US5
     EditorAudioService,
   ],
+  // spec 006: the playlist import module puts its admin routes behind the same session guard
+  exports: [AdminAuthService, AdminSessionGuard],
 })
 export class AdminModule {}

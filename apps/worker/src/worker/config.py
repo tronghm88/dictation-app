@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 from worker.pipeline.segment import SegmentationConfig
 
@@ -109,6 +109,23 @@ class AsrSettings(BaseModel):
     tailMinMeanScore: float = Field(default=0.3, ge=0, le=1)
 
 
+class ServeSettings(BaseModel):
+    """`worker serve` idle wait (spec 006 research R2): `pollMinS` after a job or at start,
+    doubled after each empty answer up to `pollMaxS`. `pollMaxS` <= 120 keeps SC-003 (a new job
+    starts within 2 minutes)."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    pollMinS: float = Field(default=60.0, ge=10, le=3600)
+    pollMaxS: float = Field(default=120.0, ge=10, le=3600)
+
+    @model_validator(mode="after")
+    def _check_order(self) -> ServeSettings:
+        if self.pollMaxS < self.pollMinS:
+            raise ValueError("serve.pollMaxS must be at least serve.pollMinS")
+        return self
+
+
 DEFAULT_AUDIO_EXTENSIONS = [".mp3", ".m4a", ".wav", ".aac", ".ogg", ".flac"]
 _EXTENSION = re.compile(r"^\.[a-z0-9]{1,10}$")
 
@@ -144,6 +161,9 @@ class WorkerConfig(BaseModel):
     logDir: str | None = None  # None = ~/Library/Logs/dictation-worker
     segmentation: SegmentationSettings = Field(default_factory=SegmentationSettings)
     asr: AsrSettings = Field(default_factory=AsrSettings)
+    serve: ServeSettings = Field(default_factory=ServeSettings)
+    # yt-dlp `--sleep-requests` while listing a playlist or channel (spec 006 research R3)
+    listSleepRequestsS: float = Field(default=2.0, ge=0.5, le=30)
 
     @field_validator("audioExtensions")
     @classmethod

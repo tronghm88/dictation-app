@@ -127,7 +127,7 @@ uses the `-ink` token on the `-soft` background:
 | Table | Semantic `<table>` with `<thead>`; header row muted 12px on `--bg`; row hover; selected row blue soft; numbers in Fira Code and right-aligned; horizontal scroll wrapper on small screens. |
 | Badge | Pill. Status badge = semantic colour + icon + text. Brand badge = `-soft` bg + `-ink` text. Roles: admin = blue, moderator = pink, learner = clay. |
 | Dialog | Native `<dialog>`; title, close button with `aria-label`, body, footer actions right-aligned (cancel then confirm). Focus goes into the dialog; Esc closes. |
-| Alert | `alert-error` / `alert-success` / `alert-info` with icon + text, `role="alert"` or `role="status"`. |
+| Alert | `alert-error` / `alert-success` / `alert-info` / `alert-warning` with icon + text, `role="alert"` or `role="status"`. `alert-warning` (approved by the owner 2026-12-23, spec 006) uses the §2.3 "Warning / pending" colours — light `#B45309` text on `#FDF3E4`, dark `#FBBF24` on `#3A2C10` — and the alert icon; use it for a temporary problem that does not stop the work (for example the YouTube cool-down). |
 | Empty / loading | Muted text in a card; loading uses skeleton or "Đang tải…" text with `aria-busy`. |
 | Icons | Inline SVG, Lucide paths, 18px, stroke 2, `aria-hidden="true"`. **No emoji as icons.** |
 
