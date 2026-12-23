@@ -48,6 +48,7 @@ daily quota, "Move lessons to library").
 | suggest.rejected | Not added to library | Không được thêm vào thư viện |
 | suggest.duplicate | This video is already in the library. | Video này đã có trong thư viện. |
 | level.estimate | Estimated level: {level} (AI estimate) | Trình độ ước lượng: {level} (AI ước lượng) |
+| level.estimate.badge | {level} · AI estimate — badge under the lesson title; `level.estimate` is its accessible name (added 2026-12-23, #20261223-064848) | {level} · AI ước lượng |
 | level.notSet | Level not set | Chưa có trình độ |
 | category.none | Uncategorized | Chưa phân loại |
 | library.readOnly | Library lessons cannot be corrected. Use "Report wrong answer". | Không sửa được câu trong bài thư viện. Hãy dùng "Báo đáp án sai". |

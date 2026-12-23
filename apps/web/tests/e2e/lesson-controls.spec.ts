@@ -81,3 +81,23 @@ test('@fast-20261210-104042 compact lesson page: layout, two speeds and range mo
   await expect(page.getByRole('slider', { name: 'Bắt đầu đoạn' })).toHaveAttribute('aria-valuenow', '0');
   await context.close();
 });
+
+test('@fast-20261223-064848 the shortcut panel starts collapsed and expands on click', async ({ browser }) => {
+  const context = await browser.newContext({
+    ...devices['Desktop Chrome'],
+    viewport: { width: 1440, height: 900 },
+  });
+  await prepare(context, longLesson());
+  const page = await context.newPage();
+  await page.goto(lessonUrl);
+  await expect(page.getByText('Câu 1 / 30')).toBeVisible();
+
+  const help = page.getByRole('complementary', { name: 'Phím tắt' });
+  await expect(help.getByText('Phím tắt')).toBeVisible();
+  await expect(help.getByText('Shift+Enter')).toBeHidden();
+  await help.getByText('Phím tắt').click();
+  await expect(help.getByText('Shift+Enter')).toBeVisible();
+  await help.getByText('Phím tắt').click();
+  await expect(help.getByText('Shift+Enter')).toBeHidden();
+  await context.close();
+});

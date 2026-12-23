@@ -332,8 +332,10 @@ the learner sees "Estimated level" on their own lesson.
    another level, **Then** learners see the confirmed level, and the record keeps both the
    suggested and the confirmed level.
 3. **Given** a learner adds their own YouTube video or audio file, **When** it finishes
-   preparation, **Then** the lesson shows "Estimated level: B1" with the reasons, clearly marked
-   as an AI estimate.
+   preparation, **Then** the lesson shows a badge "B1 · AI estimate" under its title, with the
+   reasons on hover, clearly marked as an AI estimate. (changed 2026-12-23, #20261223-064848;
+   was: "the lesson shows "Estimated level: B1" with the reasons, clearly marked as an AI
+   estimate.")
 4. **Given** the model answer is missing or invalid, **When** preparation finishes, **Then** the
    lesson is ready as usual without a level, the admin (library) sees "No suggestion", and the
    learner (own lesson) sees no level.
@@ -590,8 +592,12 @@ the learner sees "Estimated level" on their own lesson.
 - **FR-042**: For a library lesson, the estimate MUST be shown to the admin only as a
   suggestion; learners MUST see only a level the admin confirmed or set. The record MUST keep
   both the suggested and the confirmed level.
-- **FR-043**: For a learner's own lesson, the estimate MUST be shown to that learner labelled
-  as an AI estimate ("Estimated level"), with its reasons.
+- **FR-043**: For a learner's own lesson, the estimate MUST be shown to that learner as a small
+  badge under the lesson title, labelled as an AI estimate ("B1 · AI ước lượng"); the full label
+  ("Estimated level: B1 (AI estimate)") MUST be the badge's accessible name and its reasons MUST
+  be shown on hover. There MUST NOT be a separate level estimate card. (changed 2026-12-23,
+  #20261223-064848; was: "For a learner's own lesson, the estimate MUST be shown to that learner
+  labelled as an AI estimate ("Estimated level"), with its reasons.")
 - **FR-044**: The admin MUST be able to request a new estimate for any library lesson. This
   MUST NOT count toward any learner's quota; it counts as one job toward the worker's daily cap.
   The estimate made during normal lesson preparation is part of that lesson's job and does not
