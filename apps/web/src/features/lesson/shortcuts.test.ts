@@ -14,12 +14,17 @@ const key = (over: Partial<KeyLike>): KeyLike => ({
 });
 
 describe('shortcutFor (FR-025, FR-045, T077)', () => {
-  it('Tab replays and Shift+Tab replays slowly, only inside the answer box', () => {
+  it('Tab replays and Shift+Tab replays slowly, except in a text field or a form', () => {
     expect(shortcutFor(key({ key: 'Tab', code: 'Tab' }), 'answer')).toBe('replay');
     expect(shortcutFor(key({ key: 'Tab', code: 'Tab', shiftKey: true }), 'answer')).toBe('replaySlow');
-    // Outside the answer box Tab keeps moving the focus (no keyboard trap).
-    expect(shortcutFor(key({ key: 'Tab', code: 'Tab' }), 'control')).toBeNull();
-    expect(shortcutFor(key({ key: 'Tab', code: 'Tab' }), 'neutral')).toBeNull();
+    // Anywhere else on the page too (#20261223-131105).
+    expect(shortcutFor(key({ key: 'Tab', code: 'Tab' }), 'control')).toBe('replay');
+    expect(shortcutFor(key({ key: 'Tab', code: 'Tab' }), 'neutral')).toBe('replay');
+    expect(shortcutFor(key({ key: 'Tab', code: 'Tab', shiftKey: true }), 'control')).toBe('replaySlow');
+    // Forms and text fields keep the normal Tab.
+    expect(shortcutFor(key({ key: 'Tab', code: 'Tab' }), 'text')).toBeNull();
+    expect(shortcutFor(key({ key: 'Tab', code: 'Tab' }), 'form')).toBeNull();
+    expect(shortcutFor(key({ key: 'Enter', code: 'Enter' }), 'form')).toBeNull();
   });
 
   it('Enter checks; Shift+Enter is a new line', () => {
@@ -78,6 +83,9 @@ describe('targetKind', () => {
     const slider = document.createElement('div');
     slider.setAttribute('role', 'slider');
     expect(targetKind(slider)).toBe('control');
+    const form = document.createElement('form');
+    const submit = form.appendChild(document.createElement('button'));
+    expect(targetKind(submit)).toBe('form');
     expect(targetKind(document.body)).toBe('neutral');
     expect(targetKind(null)).toBe('neutral');
   });
@@ -95,7 +103,7 @@ describe('SHORTCUTS help list', () => {
       ['Xuống dòng', 'Shift+Enter'],
       ['Câu trước', 'Alt+↑'],
       ['Câu sau', 'Alt+↓'],
-      ['Rời ô nhập (Tab dùng bình thường)', 'Esc'],
+      ['Rời ô nhập', 'Esc'],
     ]);
   });
 });

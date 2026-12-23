@@ -137,3 +137,32 @@ test('@fast-20261223-104558 Alt+1…9 pick a 2-second range and play it; Alt+0 r
   await expect(help.getByText('Alt+0')).toBeVisible();
   await context.close();
 });
+
+test('@fast-20261223-131105 Tab only replays and focuses the answer box, also when it is locked', async ({
+  browser,
+}) => {
+  const context = await browser.newContext({ ...devices['Desktop Chrome'] });
+  await prepare(
+    context,
+    new FakeBackend([seg(1, 1, 4, 'Good morning.', 'Chào.'), seg(2, 5, 8, 'See you.', 'Gặp lại.')]),
+  );
+  const page = await context.newPage();
+  await page.goto(lessonUrl);
+  await expect(page.getByText('Câu 1 / 2')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Ẩn video' }).focus();
+  await page.keyboard.press('Tab');
+  await expect(answerBox(page)).toBeFocused();
+  await expect.poll(() => ytCalls(page)).toContain('seek 0.80');
+
+  await page.keyboard.type('Good morning.');
+  await page.keyboard.press('Enter');
+  await expect(answerBox(page)).not.toBeEditable();
+  await page.keyboard.press('Tab');
+  await expect(answerBox(page)).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(answerBox(page)).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('Câu 2 / 2')).toBeVisible();
+  await context.close();
+});

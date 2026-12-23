@@ -409,7 +409,8 @@
   outline: none;
 }
 
-.answer:disabled {
+.answer:disabled,
+.answer:read-only {
   color: var(--color-muted);
 }
 

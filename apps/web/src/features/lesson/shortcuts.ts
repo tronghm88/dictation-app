@@ -1,6 +1,6 @@
 // Keyboard shortcuts of the dictation page (FR-025, FR-045, prototype v6.2).
-// Tab is taken only inside the answer box, so keyboard users can still leave it (Esc) and move
-// through the page with Tab (WCAG 2.1.2, no keyboard trap).
+// Tab and Shift+Tab only replay (#20261223-131105, product owner's decision): they do not move the
+// focus, except inside a text field, a dropdown or a form.
 
 /** A 2-second part of the sentence picked with Alt+1 … Alt+9 (#20261223-104558). */
 export type RangeSlot = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
@@ -16,8 +16,8 @@ export type ShortcutAction =
   | `range${RangeSlot}`
   | 'resetRange';
 
-/** Where the key was pressed. */
-export type TargetKind = 'answer' | 'text' | 'control' | 'neutral';
+/** Where the key was pressed. `form` is a button or similar inside a form. */
+export type TargetKind = 'answer' | 'text' | 'form' | 'control' | 'neutral';
 
 /** The fields of a KeyboardEvent the matcher reads. */
 export interface KeyLike {
@@ -46,7 +46,7 @@ export const SHORTCUTS: readonly ShortcutHelpItem[] = [
   { label: 'Xuống dòng', keys: 'Shift+Enter' },
   { label: 'Câu trước', keys: 'Alt+↑' },
   { label: 'Câu sau', keys: 'Alt+↓' },
-  { label: 'Rời ô nhập (Tab dùng bình thường)', keys: 'Esc' },
+  { label: 'Rời ô nhập', keys: 'Esc' },
 ];
 
 /** Marks the dictation answer box (`data-dictation-answer`). */
@@ -61,6 +61,7 @@ export function targetKind(el: Element | null): TargetKind {
   if (tag === 'input' || tag === 'textarea' || tag === 'select' || (el as HTMLElement).isContentEditable) {
     return 'text';
   }
+  if (el.closest('form')) return 'form';
   if (
     tag === 'button' ||
     tag === 'a' ||
@@ -89,7 +90,7 @@ export function shortcutFor(e: KeyLike, where: TargetKind): ShortcutAction | nul
   }
 
   if (e.key === 'Tab') {
-    if (where !== 'answer') return null;
+    if (where === 'text' || where === 'form') return null;
     return e.shiftKey ? 'replaySlow' : 'replay';
   }
   if (e.key === 'Enter') {
