@@ -298,7 +298,7 @@ Defaults live in `packages/grading/src/config.ts` (learning logic, shared by web
 
 | Key | Default | Source |
 |---|---|---|
-| `hint.replaysPerLevel` | `[5, 3, 3, 3]` (cumulative 5/8/11/14) | PRD §4.4 |
+| `hint.replaysPerLevel` | `[2, 2, 2, 2]` (cumulative 2/4/6/8; the same steps count wrong checks, separately) — changed 2026-12-23, #20261223-102117; was `[5, 3, 3, 3]` | PRD §4.4 |
 | `score.replayPenalty`, `score.revealPenalty`, `score.min` | 3, 10, 10 | H-11 |
 | `nearMiss.maxDistance` | ≤5 letters: 1; longer: 2 | H-06 |
 | `nearMiss.minWordLen` | 3 — words of 1–2 letters are never near-misses ("in" for "on" is another word; marking it gives the word away; as in prototype v6.2). Owner decision 2026-12-10 | H-06 |

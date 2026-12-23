@@ -3,7 +3,8 @@ import { effectiveLearnerConfig } from '../../src/common/config/learner-config';
 
 describe('effectiveLearnerConfig (data-model.md §7, Principle VII)', () => {
   const defaults = {
-    hint: { replaysPerLevel: [5, 3, 3, 3] },
+    // #20261223-102117: default 2 / 2 / 2 / 2 (was 5 / 3 / 3 / 3)
+    hint: { replaysPerLevel: [2, 2, 2, 2] },
     score: { replayPenalty: 3, revealPenalty: 10, min: 10 },
     nearMiss: { minWordLen: 3, shortWordMaxLen: 5, shortMaxDistance: 1, longMaxDistance: 2 },
     player: { padMs: 200, minRangeS: 0.5 },
@@ -17,10 +18,10 @@ describe('effectiveLearnerConfig (data-model.md §7, Principle VII)', () => {
 
   it('merges valid learner overrides key by key', () => {
     const c = effectiveLearnerConfig(
-      { hint: { replaysPerLevel: [2, 2, 2, 2] }, score: { replayPenalty: 5 }, player: { padMs: 150 } },
+      { hint: { replaysPerLevel: [3, 3, 3, 3] }, score: { replayPenalty: 5 }, player: { padMs: 150 } },
       SERVER_DEFAULTS,
     );
-    expect(c.hint.replaysPerLevel).toEqual([2, 2, 2, 2]);
+    expect(c.hint.replaysPerLevel).toEqual([3, 3, 3, 3]);
     expect(c.score).toEqual({ replayPenalty: 5, revealPenalty: 10, min: 10 });
     expect(c.player).toEqual({ padMs: 150, minRangeS: 0.5 });
   });
@@ -41,6 +42,6 @@ describe('effectiveLearnerConfig (data-model.md §7, Principle VII)', () => {
   it('does not share arrays with the defaults', () => {
     const c = effectiveLearnerConfig({}, SERVER_DEFAULTS);
     c.hint.replaysPerLevel[0] = 99;
-    expect(effectiveLearnerConfig({}, SERVER_DEFAULTS).hint.replaysPerLevel[0]).toBe(5);
+    expect(effectiveLearnerConfig({}, SERVER_DEFAULTS).hint.replaysPerLevel[0]).toBe(2);
   });
 });

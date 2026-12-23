@@ -2,7 +2,10 @@
 
 export interface GradingConfig {
   hint: {
-    /** Replays needed for each next level; cumulative thresholds 5/8/11/14 with the default. */
+    /**
+     * Replays (and, separately, wrong checks) needed for each next level; cumulative thresholds
+     * 2/4/6/8 with the default (#20261223-102117; was 5/8/11/14).
+     */
     replaysPerLevel: [number, number, number, number];
   };
   score: { replayPenalty: number; revealPenalty: number; min: number };
@@ -16,7 +19,7 @@ export interface GradingConfig {
 }
 
 export const defaultGradingConfig: GradingConfig = Object.freeze({
-  hint: { replaysPerLevel: [5, 3, 3, 3] },
+  hint: { replaysPerLevel: [2, 2, 2, 2] },
   score: { replayPenalty: 3, revealPenalty: 10, min: 10 },
   nearMiss: { minWordLen: 3, shortWordMaxLen: 5, shortMaxDistance: 1, longMaxDistance: 2 },
 }) as GradingConfig;

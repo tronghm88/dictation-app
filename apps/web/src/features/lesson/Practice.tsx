@@ -248,10 +248,12 @@ export function Practice(props: PracticeProps) {
     }
     const outcome = attempt.check(text);
     if (outcome === 'empty') setNotice('empty');
-    else if (outcome === 'incorrect') {
+    else if (outcome === 'incorrect' || outcome === 'hint') {
       setNotice('incorrect');
       setHintText(text);
       setStale(false);
+      // A wrong check opened a new level (#20261223-102117): "Đã mở thêm gợi ý" as after a replay.
+      if (outcome === 'hint') setUnlocked((n) => n + 1);
     } else setNotice(null);
   }
 
