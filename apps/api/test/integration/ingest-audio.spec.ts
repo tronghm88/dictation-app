@@ -397,15 +397,16 @@ describe('ingest audio lessons (spec 002 US1, folder import into the library)', 
       expect(store.calls).toHaveLength(0);
     });
 
-    describe('category (fast 20261216-212457)', () => {
+    describe('category (fast 20261216-212457, changed by spec 006 R1)', () => {
       const categories = () => prisma.libraryCategory.findMany({ orderBy: { position: 'asc' } });
       const categoryOf = async (videoId: string) =>
         (await prisma.video.findUniqueOrThrow({ where: { id: videoId } })).categoryId;
 
-      it('creates a new category once, last in the list, with one audit row; both lessons have it', async () => {
+      it('creates a new category once with createCategory, last in the list, with one audit row; both lessons have it', async () => {
         const d = await libraryDevice();
         await prisma.libraryCategory.create({ data: { id: uuidv7(), name: 'Travel', position: 4 } });
-        const a = await put(d.token, SHA, lessonBody(await uploaded(d.token), { category: ' Business ' }));
+        const a = await put(d.token, SHA, lessonBody(await uploaded(d.token), { category: ' Business ', createCategory: true }));
+        // the second lesson finds the category by name (letter case ignored), no create flag needed
         const b = await put(d.token, SHA2, lessonBody(await uploaded(d.token, 1000, SHA2), { category: 'business' }));
         expect([a.status, b.status]).toEqual([201, 201]);
 
@@ -429,8 +430,8 @@ describe('ingest audio lessons (spec 002 US1, folder import into the library)', 
         const k1 = await uploaded(d.token);
         const k2 = await uploaded(d.token, 1000, SHA2);
         const [a, b] = await Promise.all([
-          put(d.token, SHA, lessonBody(k1, { category: 'Business' })),
-          put(d.token, SHA2, lessonBody(k2, { category: 'Business' })),
+          put(d.token, SHA, lessonBody(k1, { category: 'Business', createCategory: true })),
+          put(d.token, SHA2, lessonBody(k2, { category: 'Business', createCategory: true })),
         ]);
         expect([a.status, b.status]).toEqual([201, 201]);
         expect(await categories()).toHaveLength(1);
@@ -442,7 +443,7 @@ describe('ingest audio lessons (spec 002 US1, folder import into the library)', 
         const key = await uploaded(d.token);
         const first = await put(d.token, SHA, lessonBody(key));
         expect(await categoryOf(first.body.videoId)).toBeNull();
-        const again = await put(d.token, SHA, lessonBody(key, { category: 'Business' }));
+        const again = await put(d.token, SHA, lessonBody(key, { category: 'Business', createCategory: true }));
         expect(again.body).toEqual({ videoId: first.body.videoId, created: false });
         expect(await categoryOf(first.body.videoId)).toBeNull();
         expect(await categories()).toHaveLength(0);
@@ -455,9 +456,44 @@ describe('ingest audio lessons (spec 002 US1, folder import into the library)', 
           expect((await put(d.token, SHA, lessonBody(key, { category }))).status).toBe(422);
         }
         store.objects.delete(key);
-        const missing = await put(d.token, SHA, lessonBody(key, { category: 'Business' }));
+        const missing = await put(d.token, SHA, lessonBody(key, { category: 'Business', createCategory: true }));
         expect(missing.body.code).toBe('audio_not_uploaded');
         expect(await categories()).toHaveLength(0);
+      });
+
+      it('stores the lesson in the category given by categoryId (spec 006 R1)', async () => {
+        const d = await libraryDevice();
+        const travel = uuidv7();
+        await prisma.libraryCategory.create({ data: { id: travel, name: 'Travel', position: 1 } });
+        const res = await put(d.token, SHA, lessonBody(await uploaded(d.token), { categoryId: travel }));
+        expect(res.status).toBe(201);
+        expect(await categoryOf(res.body.videoId)).toBe(travel);
+      });
+
+      it('an unknown categoryId → 404 category_not_found; nothing is stored', async () => {
+        const d = await libraryDevice();
+        const res = await put(d.token, SHA, lessonBody(await uploaded(d.token), { categoryId: uuidv7() }));
+        expect(res.status).toBe(404);
+        expect(res.body.code).toBe('category_not_found');
+        expect(await prisma.video.count()).toBe(0);
+      });
+
+      it('an unknown name without createCategory → 404 category_not_found; no category is created', async () => {
+        const d = await libraryDevice();
+        await prisma.libraryCategory.create({ data: { id: uuidv7(), name: 'Business', position: 1 } });
+        const res = await put(d.token, SHA, lessonBody(await uploaded(d.token), { category: 'Bussiness' }));
+        expect(res.status).toBe(404);
+        expect(res.body.code).toBe('category_not_found');
+        expect(await categories()).toHaveLength(1);
+        expect(await prisma.video.count()).toBe(0);
+      });
+
+      it('categoryId together with category → 422', async () => {
+        const d = await libraryDevice();
+        const travel = uuidv7();
+        await prisma.libraryCategory.create({ data: { id: travel, name: 'Travel', position: 1 } });
+        const res = await put(d.token, SHA, lessonBody(await uploaded(d.token), { categoryId: travel, category: 'Travel' }));
+        expect(res.status).toBe(422);
       });
     });
 

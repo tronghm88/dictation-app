@@ -8,6 +8,7 @@ import { PrismaService } from '../common/db/prisma.service';
 import { userScoped } from '../common/db/user-scoped';
 import { CLOCK, type Clock } from '../common/time/clock';
 import { quotaDayDate } from '../common/time/quota-day';
+import { claimNextPlaylistVideo } from '../playlist-imports/playlist-queue';
 import { JobStatusService } from './job-status.service';
 
 /**
@@ -21,6 +22,20 @@ export class DailyCapReached extends Error {
   }
 }
 
+/**
+ * Today's `PLAYLIST_DAILY_BUDGET` was used up by a parallel claim (spec 006 research R4). Rolls the
+ * claim back; `claim` answers "no job".
+ */
+class PlaylistBudgetReached extends Error {
+  constructor() {
+    super("Today's playlist budget is used up");
+    this.name = 'PlaylistBudgetReached';
+  }
+}
+
+/** Job types that contact YouTube; not handed out during a device cool-down (spec 006 research R6). */
+const YOUTUBE_JOB_TYPES: ReadonlySet<JobType> = new Set<JobType>(['transcribe', 'list_youtube_source']);
+
 export interface JobRow {
   id: string;
   userId: string;
@@ -31,6 +46,9 @@ export interface JobRow {
   error: string | null;
   deviceId: string | null;
 }
+
+/** A claimed row with its playlist item (spec 006); `toRow` drops it. */
+type ClaimedRow = JobRow & { playlistItemId: string | null };
 
 /** At most this many sentences per `enrich_sentences` job; the rest wait for the next job (spec 005 R7). */
 export const ENRICH_MAX_SENTENCES = 500;
@@ -79,55 +97,107 @@ export class JobsService {
    * error, or restarted), that job is returned again: a device never holds two jobs, and the
    * attempt is not counted twice. `locked_at` is not refreshed, so the reaper still bounds it.
    * A new claim counts toward today's worker cap; when it is full, throws `DailyCapReached`.
+   *
+   * spec 006 (research R4, R6):
+   * - While the device's YouTube cool-down is active, `transcribe` and `list_youtube_source` are
+   *   removed from the requested types.
+   * - Playlist jobs (`playlist_item_id` set) come after single jobs, and only a `serves_library`
+   *   device gets them or `list_youtube_source` jobs.
+   * - When nothing is queued, a `serves_library` device asking for `transcribe` gets the next
+   *   playlist video, made in this transaction (`claimNextPlaylistVideo`).
+   * - Every claim of a playlist job also counts in `playlist_claimed`, which never passes
+   *   `PLAYLIST_DAILY_BUDGET`; a full budget answers "no job" (not the cap header).
    */
-  async claim(device: ClaimingDevice, types: JobType[]): Promise<JobRow | null> {
-    return this.prisma.$transaction(async (tx) => {
-      // One claim at a time per device, so two parallel retries cannot take two jobs.
-      await tx.$queryRaw`SELECT id FROM devices WHERE id = ${device.id}::uuid FOR UPDATE`;
+  async claim(device: ClaimingDevice, requested: JobType[]): Promise<JobRow | null> {
+    try {
+      return await this.prisma.$transaction((tx) => this.claimIn(tx, device, requested));
+    } catch (err) {
+      if (err instanceof PlaylistBudgetReached) return null;
+      throw err;
+    }
+  }
 
-      // By device, not by owner: a shared device may hold a job of another learner.
-      const held = await tx.job.findFirst({
-        where: { deviceId: device.id, status: 'processing', type: { in: types } },
-        orderBy: { lockedAt: 'desc' },
-      });
-      if (held) return toRow(held);
+  private async claimIn(tx: Prisma.TransactionClient, device: ClaimingDevice, requested: JobType[]): Promise<JobRow | null> {
+    // One claim at a time per device, so two parallel retries cannot take two jobs.
+    const [locked] = await tx.$queryRaw<Array<{ cooldownUntil: Date | null }>>`
+      SELECT youtube_cooldown_until AS "cooldownUntil" FROM devices WHERE id = ${device.id}::uuid FOR UPDATE`;
+    const now = this.clock.now();
+    const cooling = !!locked?.cooldownUntil && locked.cooldownUntil > now;
+    const types = cooling ? requested.filter((t) => !YOUTUBE_JOB_TYPES.has(t)) : requested;
+    if (types.length === 0) return null;
 
-      const shared = device.isShared && this.config.sharedWorker.enabled;
-      const owner = shared
-        ? Prisma.empty
-        : device.servesLibrary
-          ? Prisma.sql`AND j.user_id IN (${device.userId}::uuid, ${await libraryAccountId(this.prisma)}::uuid)`
-          : Prisma.sql`AND j.user_id = ${device.userId}::uuid`;
-
-      const rows = await tx.$queryRaw<JobRow[]>`
-        UPDATE jobs
-        SET status = 'processing', locked_at = now(), device_id = ${device.id}::uuid,
-            attempts = attempts + 1, updated_at = now()
-        WHERE id = (
-          SELECT j.id FROM jobs j
-          JOIN users u ON u.id = j.user_id AND u.status = 'active'
-          WHERE j.status = 'queued' AND j.type = ANY(${types}::job_type[]) ${owner}
-          ORDER BY j.created_at, j.id
-          FOR UPDATE OF j SKIP LOCKED
-          LIMIT 1
-        )
-        RETURNING id::text, user_id::text AS "userId", type::text, ref_id::text AS "refId",
-                  status::text, attempts, error, device_id::text AS "deviceId"`;
-      const job = rows[0];
-      if (!job) return null;
-      // spec 004 research R7: every claim counts toward today's cap (all devices, all accounts,
-      // retries too). The conditional upsert is serialised on the day row; no row back = full,
-      // and throwing rolls the claim back.
-      const day = quotaDayDate(this.clock.now(), this.config.quota.timeZone);
-      const counted = await tx.$queryRaw<Array<{ claimed: number }>>`
-        INSERT INTO worker_day_counts (day, claimed) VALUES (${day}::date, 1)
-        ON CONFLICT (day) DO UPDATE SET claimed = worker_day_counts.claimed + 1
-        WHERE worker_day_counts.claimed < ${this.config.worker.dailyJobCap}
-        RETURNING claimed`;
-      if (counted.length === 0) throw new DailyCapReached();
-      await this.status.syncVideo(tx, job);
-      return job;
+    // By device, not by owner: a shared device may hold a job of another learner.
+    const held = await tx.job.findFirst({
+      where: { deviceId: device.id, status: 'processing', type: { in: types } },
+      orderBy: { lockedAt: 'desc' },
     });
+    if (held) return toRow(held);
+
+    const libraryId = device.servesLibrary ? await libraryAccountId(this.prisma) : null;
+    const shared = device.isShared && this.config.sharedWorker.enabled;
+    const owner = shared
+      ? Prisma.empty
+      : libraryId
+        ? Prisma.sql`AND j.user_id IN (${device.userId}::uuid, ${libraryId}::uuid)`
+        : Prisma.sql`AND j.user_id = ${device.userId}::uuid`;
+
+    const day = quotaDayDate(now, this.config.quota.timeZone);
+    const budget = this.config.playlist.dailyBudget;
+    let playlistOpen = false;
+    if (libraryId && budget > 0) {
+      const [row] = await tx.$queryRaw<Array<{ used: number }>>`
+        SELECT playlist_claimed AS used FROM worker_day_counts WHERE day = ${day}::date`;
+      playlistOpen = (row?.used ?? 0) < budget;
+    }
+    // playlist and listing jobs only for a library device; playlist jobs only while budget is left
+    const playlistJobs = playlistOpen ? Prisma.empty : Prisma.sql`AND j.playlist_item_id IS NULL`;
+    const listingJobs = libraryId ? Prisma.empty : Prisma.sql`AND j.type <> 'list_youtube_source'`;
+
+    const rows = await tx.$queryRaw<ClaimedRow[]>`
+      UPDATE jobs
+      SET status = 'processing', locked_at = now(), device_id = ${device.id}::uuid,
+          attempts = attempts + 1, updated_at = now()
+      WHERE id = (
+        SELECT j.id FROM jobs j
+        JOIN users u ON u.id = j.user_id AND u.status = 'active'
+        WHERE j.status = 'queued' AND j.type = ANY(${types}::job_type[]) ${owner} ${playlistJobs} ${listingJobs}
+        ORDER BY (j.playlist_item_id IS NOT NULL), j.created_at, j.id
+        FOR UPDATE OF j SKIP LOCKED
+        LIMIT 1
+      )
+      RETURNING id::text, user_id::text AS "userId", type::text, ref_id::text AS "refId",
+                status::text, attempts, error, device_id::text AS "deviceId",
+                playlist_item_id::text AS "playlistItemId"`;
+    let job: ClaimedRow | null = rows[0] ?? null;
+    // Only a 006 worker (it asks for `list_youtube_source`) reports `youtube_limited` and so starts a
+    // cool-down; an older worker gets no playlist video (security review L1, FR-029).
+    if (!job && libraryId && playlistOpen && types.includes('transcribe') && types.includes('list_youtube_source')) {
+      job = await claimNextPlaylistVideo(tx, device.id, libraryId);
+    }
+    if (!job) return null;
+
+    // spec 004 research R7: every claim counts toward today's cap (all devices, all accounts,
+    // retries too). spec 006 R4: a playlist job also counts toward the playlist budget. The
+    // conditional upsert is serialised on the day row; no row back = full, and throwing rolls
+    // the claim back.
+    const playlist = job.playlistItemId != null;
+    const counted = await tx.$queryRaw<Array<{ claimed: number }>>`
+      INSERT INTO worker_day_counts (day, claimed, playlist_claimed) VALUES (${day}::date, 1, ${playlist ? 1 : 0})
+      ON CONFLICT (day) DO UPDATE
+      SET claimed = worker_day_counts.claimed + 1,
+          playlist_claimed = worker_day_counts.playlist_claimed + ${playlist ? 1 : 0}
+      WHERE worker_day_counts.claimed < ${this.config.worker.dailyJobCap}
+        AND (${!playlist}::boolean OR worker_day_counts.playlist_claimed < ${budget})
+      RETURNING claimed`;
+    if (counted.length === 0) {
+      const [full] = await tx.$queryRaw<Array<{ claimed: number }>>`
+        SELECT claimed FROM worker_day_counts WHERE day = ${day}::date`;
+      if (!playlist || (full?.claimed ?? 0) >= this.config.worker.dailyJobCap) throw new DailyCapReached();
+      throw new PlaylistBudgetReached();
+    }
+    const claimed = toRow(job);
+    await this.status.syncVideo(tx, claimed);
+    return claimed;
   }
 
   /**
@@ -168,6 +238,22 @@ export class JobsService {
       data: { status, error, errorCode, lockedAt: null, stage: null },
     });
     const next = { ...job, status, error };
+    await this.status.syncVideo(tx, next);
+    return next;
+  }
+
+  /**
+   * The worker gave the job back without a real failure (spec 006 research R2, R6): it was stopped
+   * (`worker_stopped`) or YouTube limited the machine (`youtube_limited`). The job goes back to
+   * the queue and the attempt of this claim is not counted, so it can never fail for good this way.
+   */
+  async requeueUncounted(tx: Prisma.TransactionClient, job: JobRow, error: string, errorCode: string): Promise<JobRow> {
+    const attempts = Math.max(0, job.attempts - 1);
+    await userScoped(tx.job, job.userId).updateMany({
+      where: { id: job.id, status: 'processing' },
+      data: { status: 'queued', attempts, error, errorCode, lockedAt: null, stage: null },
+    });
+    const next = { ...job, status: 'queued' as JobStatus, attempts, error };
     await this.status.syncVideo(tx, next);
     return next;
   }

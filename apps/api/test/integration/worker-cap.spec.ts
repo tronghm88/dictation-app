@@ -100,7 +100,7 @@ describe('worker daily job cap (spec 004 US2)', () => {
   });
 
   it('a retried job counts again; a repeated next for a held job does not', async () => {
-    app = await createTestApp({ WORKER_DAILY_JOB_CAP: '2' }, { clock });
+    app = await createTestApp({ WORKER_DAILY_JOB_CAP: '2', PLAYLIST_DAILY_BUDGET: '2' }, { clock });
     const user = await createUser();
     const device = await createDeviceToken(user.id);
     const [jobId] = await queueJobs([user.id], 1);
@@ -132,7 +132,7 @@ describe('worker daily job cap (spec 004 US2)', () => {
   });
 
   it('parallel claims from 10 devices with cap 5 → exactly 5 jobs claimed', async () => {
-    app = await createTestApp({ SHARED_WORKER_ENABLED: 'true', WORKER_DAILY_JOB_CAP: '5' }, { clock });
+    app = await createTestApp({ SHARED_WORKER_ENABLED: 'true', WORKER_DAILY_JOB_CAP: '5', PLAYLIST_DAILY_BUDGET: '5' }, { clock });
     const devices = [];
     for (let i = 0; i < 10; i += 1) devices.push(await sharedDevice());
     await queueJobs(

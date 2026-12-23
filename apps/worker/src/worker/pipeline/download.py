@@ -24,25 +24,43 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
-from worker.pipeline.errors import PipelineError
+from worker.pipeline.errors import FailCode, PipelineError
 from worker.pipeline.scrub import scrub_paths
+from worker.pipeline.youtube_limit import is_youtube_limited
 
 YOUTUBE_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
 
-# yt-dlp `availability` values that will not change by retrying
-NON_RETRYABLE_AVAILABILITY = frozenset({"private", "premium_only", "subscriber_only", "needs_auth"})
+# yt-dlp `availability` values that will not change by retrying, with their code (spec 006)
+NON_RETRYABLE_AVAILABILITY: dict[str, FailCode] = {
+    "private": "video_unavailable",
+    "needs_auth": "video_unavailable",
+    "premium_only": "members_only",
+    "subscriber_only": "members_only",
+}
 
-# yt-dlp error messages for videos that will not become available by retrying.
-# Note: "Sign in to confirm you're not a bot" is NOT here: it is a temporary block (retryable).
-NON_RETRYABLE_MESSAGES = (
-    re.compile(r"private video", re.I),
-    re.compile(r"video unavailable", re.I),
-    re.compile(r"has been removed", re.I),
-    re.compile(r"members[- ]only", re.I),
-    re.compile(r"confirm your age", re.I),
-    re.compile(r"embedding .*disabled|playback on other websites has been disabled", re.I),
-    re.compile(r"not available in your country", re.I),
+# yt-dlp error messages for videos that will not become available by retrying, with the code
+# sent to the api (spec 006 T057). YouTube limit texts are in `youtube_limit.py` (retryable).
+NON_RETRYABLE_MESSAGES: tuple[tuple[re.Pattern[str], FailCode], ...] = (
+    (re.compile(r"private video", re.I), "video_unavailable"),
+    (re.compile(r"video unavailable", re.I), "video_unavailable"),
+    (re.compile(r"has been removed", re.I), "video_unavailable"),
+    (re.compile(r"members[- ]only", re.I), "members_only"),
+    (re.compile(r"confirm your age", re.I), "age_restricted"),
+    (
+        re.compile(r"embedding .*disabled|playback on other websites has been disabled", re.I),
+        "not_embeddable",
+    ),
+    (re.compile(r"not (made this video )?available in your country", re.I), "geo_blocked"),
 )
+
+
+def lasting_failure_code(stderr: str | None) -> FailCode | None:
+    """The code of a failure that will not pass on a new try, or None."""
+    for pattern, code in NON_RETRYABLE_MESSAGES:
+        if pattern.search(stderr or ""):
+            return code
+    return None
+
 
 MAX_ERROR_DETAIL = 500
 MAX_LOGGED_STDERR = 4000
@@ -192,10 +210,17 @@ class YtDlpDownloader:
             raise PipelineError("yt-dlp returned metadata that is not JSON", retryable=True) from exc
         if not isinstance(info, dict):
             raise PipelineError("yt-dlp returned unexpected metadata", retryable=True)
-        if info.get("availability") in NON_RETRYABLE_AVAILABILITY:
-            raise PipelineError(f"video is not public ({info['availability']})", retryable=False)
+        availability = info.get("availability")
+        if isinstance(availability, str) and availability in NON_RETRYABLE_AVAILABILITY:
+            raise PipelineError(
+                f"video is not public ({availability})",
+                retryable=False,
+                code=NON_RETRYABLE_AVAILABILITY[availability],
+            )
         if info.get("playable_in_embed") is False:
-            raise PipelineError("video cannot be embedded on other websites", retryable=False)
+            raise PipelineError(
+                "video cannot be embedded on other websites", retryable=False, code="not_embeddable"
+            )
         title = info.get("title")
         duration = info.get("duration")
         return (
@@ -214,10 +239,20 @@ class YtDlpDownloader:
             # The full text stays in the local log; the error (sent to the api as `lastError`)
             # has no local paths (work folder, the operator's user name).
             log.debug("%s stderr: %s", step, (result.stderr or "")[-MAX_LOGGED_STDERR:])
-            detail = _last_error_line(result.stderr, args)
-            retryable = not any(p.search(result.stderr or "") for p in NON_RETRYABLE_MESSAGES)
-            raise PipelineError(f"{step} failed: {detail}", retryable=retryable)
+            raise command_error(step, result.stderr, args)
         return result
+
+
+def command_error(step: str, stderr: str | None, args: Sequence[str]) -> PipelineError:
+    """The error for a failed yt-dlp call: `youtube_limited` (retryable), a lasting code
+    (final), or a plain retryable error."""
+    detail = f"{step} failed: {_last_error_line(stderr, args)}"
+    if is_youtube_limited(stderr):
+        return PipelineError(detail, retryable=True, code="youtube_limited")
+    code = lasting_failure_code(stderr)
+    if code is not None:
+        return PipelineError(detail, retryable=False, code=code)
+    return PipelineError(detail, retryable=True)
 
 
 def _last_error_line(stderr: str | None, args: Sequence[str] = ()) -> str:

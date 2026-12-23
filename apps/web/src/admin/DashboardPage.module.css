@@ -1,0 +1,22 @@
+/*
+ * Dashboard page (spec 006 research R9; design-system/dictation-admin/MASTER.md §5 Alert).
+ * Banners use the shared .alert-* classes; only the spacing lives here. Tokens only.
+ */
+
+.banners {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 880px;
+}
+
+.banners > :global(.alert-error),
+.banners > :global(.alert-warning) {
+  margin: 0;
+}
+
+.link {
+  color: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+}

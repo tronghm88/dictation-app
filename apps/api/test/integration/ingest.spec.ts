@@ -474,6 +474,38 @@ describe('ingest API (US1)', () => {
       expect((await testPrisma().job.findUniqueOrThrow({ where: { id: jobId } })).status).toBe('done');
     });
 
+    it('worker_stopped (spec 006 T025): job back to queued, the attempt is not counted, 204; repeating is a no-op', async () => {
+      const { device, videoId } = await setup();
+      const jobId = await claim(device.token);
+      await testPrisma().job.update({ where: { id: jobId }, data: { stage: 'transcribing' } });
+      const body = { error: 'The worker was stopped', retryable: true, code: 'worker_stopped' };
+      const res = await fail(device.token, jobId, body);
+      expect(res.status).toBe(204);
+      expect(await testPrisma().job.findUniqueOrThrow({ where: { id: jobId } })).toMatchObject({
+        status: 'queued',
+        attempts: 0,
+        stage: null,
+        lockedAt: null,
+        errorCode: 'worker_stopped',
+      });
+      expect((await testPrisma().video.findUniqueOrThrow({ where: { id: videoId } })).status).toBe('queued');
+      expect((await fail(device.token, jobId, body)).status).toBe(204);
+      expect((await testPrisma().job.findUniqueOrThrow({ where: { id: jobId } })).attempts).toBe(0);
+      expect((await next(device.token)).body).toMatchObject({ jobId, attempt: 1 });
+    });
+
+    it('worker_stopped on the last attempt still goes back to the queue (it is not a failure)', async () => {
+      const { device } = await setup();
+      const jobId = await claim(device.token);
+      await testPrisma().job.update({ where: { id: jobId }, data: { attempts: SERVER_DEFAULTS.jobs.maxAttempts } });
+      const res = await fail(device.token, jobId, { error: 'stopped', retryable: true, code: 'worker_stopped' });
+      expect(res.status).toBe(204);
+      expect(await testPrisma().job.findUniqueOrThrow({ where: { id: jobId } })).toMatchObject({
+        status: 'queued',
+        attempts: SERVER_DEFAULTS.jobs.maxAttempts - 1,
+      });
+    });
+
     it.each([
       ['missing retryable', { error: 'x' }],
       ['empty error', { error: '', retryable: true }],

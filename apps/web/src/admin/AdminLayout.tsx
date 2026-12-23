@@ -11,8 +11,10 @@ const SIDEBAR_KEY = 'dictation.admin.sidebar';
 const EDITOR_PATH = /^\/admin\/library\/[^/]+\/edit\/?$/;
 
 const LINKS: { to: string; label: string; icon: IconName }[] = [
+  { to: '/admin/dashboard', label: 'Tổng quan', icon: 'home' },
   { to: '/admin/users', label: 'Người dùng', icon: 'users' },
   { to: '/admin/library', label: 'Thư viện', icon: 'book' },
+  { to: '/admin/imports', label: 'Nhập từ YouTube', icon: 'listVideo' },
   { to: '/admin/suggestions', label: 'Đề xuất', icon: 'bulb' },
   { to: '/admin/categories', label: 'Chủ đề', icon: 'tag' },
   { to: '/admin/reports', label: 'Báo lỗi bài học', icon: 'flag' },

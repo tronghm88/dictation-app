@@ -86,6 +86,14 @@ describe('audit detail builders (spec 005 T025, data-model §7, research R11)', 
     expect(detail).toEqual({ videoId: 'v1', changes: { tags: [[], ['news']] } });
   });
 
+  it('playlist_import_* hold the import id, the source and the category (spec 006 T013)', () => {
+    const source = { importId: 'i1', sourceKind: 'channel' as const, sourceId: '@example', categoryId: 'c1' };
+    expect(auditDetail.playlistImport(source)).toEqual(source);
+    // only the known fields are kept
+    const withTitle = { ...source, title: 'Some list title' } as unknown as typeof source;
+    expect(auditDetail.playlistImport(withTitle)).toEqual(source);
+  });
+
   it('timeline_save holds ids, versions and the summary counts only', () => {
     expect(auditDetail.timelineSave('v1', 3, 4, summary)).toEqual({
       videoId: 'v1',

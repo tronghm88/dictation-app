@@ -1,5 +1,3 @@
 {
-  "feature_directory": "specs/fast/20261220-192028-admin-design-system",
-  "branch": "fast/20261220-192028-admin-design-system",
-  "kind": "fast"
+  "feature_directory": "specs/006-worker-continuous-import"
 }

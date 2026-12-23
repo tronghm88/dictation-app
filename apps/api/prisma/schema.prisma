@@ -69,6 +69,13 @@ enum AuditKind {
   timeline_save
   timeline_restore
   report_status_set
+  // spec 006 (data-model §1)
+  playlist_import_create
+  playlist_import_confirm
+  playlist_import_pause
+  playlist_import_resume
+  playlist_import_cancel
+  playlist_import_delete
 
   @@map("audit_kind")
 }
@@ -89,6 +96,8 @@ enum LessonOrigin {
   folder_import
   suggestion
   moved
+  /// spec 006: made by a playlist or channel import
+  admin_playlist
 
   @@map("lesson_origin")
 }
@@ -137,8 +146,44 @@ enum JobType {
   estimate_level
   /// spec 005: translations and vocabulary of sentences saved by the lesson editor (research R7)
   enrich_sentences
+  /// spec 006: list a YouTube playlist or channel for a playlist import (research R3)
+  list_youtube_source
 
   @@map("job_type")
+}
+
+/// spec 006 data-model §1
+enum PlaylistSourceKind {
+  playlist
+  channel
+
+  @@map("playlist_source_kind")
+}
+
+/// spec 006 data-model §5
+enum PlaylistImportState {
+  listing
+  list_failed
+  awaiting_confirmation
+  queued
+  running
+  paused
+  done
+  cancelled
+
+  @@map("playlist_import_state")
+}
+
+/// spec 006 data-model §5
+enum PlaylistItemState {
+  waiting
+  processing
+  ready
+  failed
+  left_out
+  dropped
+
+  @@map("playlist_item_state")
 }
 
 enum JobStatus {
@@ -243,8 +288,8 @@ model User {
   refreshTokens      RefreshToken[]
   devices            Device[]
   deviceAuthRequests DeviceAuthRequest[]
-  videos             Video[]             @relation("VideoOwner")
-  movedVideos        Video[]             @relation("VideoMovedFrom")
+  videos             Video[]              @relation("VideoOwner")
+  movedVideos        Video[]              @relation("VideoMovedFrom")
   jobs               Job[]
   segmentReports     SegmentReport[]
   practiceSessions   PracticeSession[]
@@ -255,6 +300,8 @@ model User {
   lessonCompletions  LessonCompletion[]
   dailyActivity      DailyActivity[]
   reports            Report[]
+  playlistImports    PlaylistImport[]
+  playlistItems      PlaylistImportItem[]
 
   @@index([status, createdAt(sort: Desc)])
   @@map("users")
@@ -277,18 +324,22 @@ model RefreshToken {
 
 /// Registered workers. Token scope is `ingest` only; only the SHA-256 hash is stored.
 model Device {
-  id            String    @id @db.Uuid
-  userId        String    @map("user_id") @db.Uuid
-  name          String
-  tokenHash     String    @unique @map("token_hash")
-  lastSeenAt    DateTime? @map("last_seen_at") @db.Timestamptz(6)
-  revokedAt     DateTime? @map("revoked_at") @db.Timestamptz(6)
-  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  id                    String     @id @db.Uuid
+  userId                String     @map("user_id") @db.Uuid
+  name                  String
+  tokenHash             String     @unique @map("token_hash")
+  lastSeenAt            DateTime?  @map("last_seen_at") @db.Timestamptz(6)
+  revokedAt             DateTime?  @map("revoked_at") @db.Timestamptz(6)
+  createdAt             DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
   /// Set by `device:share` (spec 003 R8); effective only when SHARED_WORKER_ENABLED=true.
-  isShared      Boolean   @default(false) @map("is_shared")
+  isShared              Boolean    @default(false) @map("is_shared")
   /// Set by `device:library` (spec 004 research R11): may push folder imports to the library and
   /// claim library jobs.
-  servesLibrary Boolean   @default(false) @map("serves_library")
+  servesLibrary         Boolean    @default(false) @map("serves_library")
+  /// spec 006 research R6: no YouTube job is handed out to this device until then
+  youtubeCooldownUntil  DateTime?  @map("youtube_cooldown_until") @db.Timestamptz(6)
+  /// spec 006 research R6: cool-down starts of the last 7 days (doubling rule)
+  youtubeCooldownStarts DateTime[] @default([]) @map("youtube_cooldown_starts") @db.Timestamptz(6)
 
   user User  @relation(fields: [userId], references: [id], onDelete: Cascade)
   jobs Job[]
@@ -366,20 +417,21 @@ model Video {
   /// Last info save; conflict check of the editor's info section
   infoUpdatedAt          DateTime?    @map("info_updated_at") @db.Timestamptz(6)
 
-  user             User                @relation("VideoOwner", fields: [userId], references: [id], onDelete: Cascade)
-  movedFrom        User?               @relation("VideoMovedFrom", fields: [movedFromUserId], references: [id], onDelete: SetNull)
-  category         LibraryCategory?    @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  user             User                 @relation("VideoOwner", fields: [userId], references: [id], onDelete: Cascade)
+  movedFrom        User?                @relation("VideoMovedFrom", fields: [movedFromUserId], references: [id], onDelete: SetNull)
+  category         LibraryCategory?     @relation(fields: [categoryId], references: [id], onDelete: Restrict)
   words            VideoWords?
   segments         Segment[]
   practiceSessions PracticeSession[]
   lessonProgress   LessonProgress[]
   quotaUses        LessonQuotaUse[]
-  suggestions      LibrarySuggestion[] @relation("SuggestedVideo")
-  suggestionCopies LibrarySuggestion[] @relation("SuggestionCopy")
+  suggestions      LibrarySuggestion[]  @relation("SuggestedVideo")
+  suggestionCopies LibrarySuggestion[]  @relation("SuggestionCopy")
   levelEstimates   LevelEstimate[]
   completions      LessonCompletion[]
   segmentReports   SegmentReport[]
   timelineVersions TimelineVersion[]
+  playlistItems    PlaylistImportItem[]
 
   @@unique([userId, youtubeId])
   @@unique([userId, audioSha256])
@@ -392,24 +444,28 @@ model Video {
 
 /// The work queue (AD-03, research R6). `ref_id` is `videos.id` for transcribe jobs.
 model Job {
-  id        String    @id @db.Uuid
-  userId    String    @map("user_id") @db.Uuid
-  type      JobType
-  refId     String    @map("ref_id") @db.Uuid
-  status    JobStatus @default(queued)
-  attempts  Int       @default(0)
-  error     String?
-  lockedAt  DateTime? @map("locked_at") @db.Timestamptz(6)
-  deviceId  String?   @map("device_id") @db.Uuid
-  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  id             String    @id @db.Uuid
+  userId         String    @map("user_id") @db.Uuid
+  type           JobType
+  refId          String    @map("ref_id") @db.Uuid
+  status         JobStatus @default(queued)
+  attempts       Int       @default(0)
+  error          String?
+  lockedAt       DateTime? @map("locked_at") @db.Timestamptz(6)
+  deviceId       String?   @map("device_id") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
   /// spec 004 research R8: worker stage (checking, downloading, …); cleared when done/failed
-  stage     String?
+  stage          String?
   /// spec 004: machine code from `POST fail` (too_long, not_audio, no_speech, not_english, …)
-  errorCode String?   @map("error_code")
+  errorCode      String?   @map("error_code")
+  /// spec 006 research R4: set on `transcribe` jobs made by a playlist import; claimed after
+  /// single jobs
+  playlistItemId String?   @map("playlist_item_id") @db.Uuid
 
-  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
-  device Device? @relation(fields: [deviceId], references: [id], onDelete: SetNull)
+  user         User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  device       Device?             @relation(fields: [deviceId], references: [id], onDelete: SetNull)
+  playlistItem PlaylistImportItem? @relation(fields: [playlistItemId], references: [id], onDelete: SetNull)
 
   @@index([userId, status, type, createdAt])
   /// Shared-worker claim across all accounts (spec 003 R8).
@@ -750,8 +806,10 @@ model LessonQuotaUse {
 
 /// Global daily claim counter of all workers (spec 004 research R7). System table, no content.
 model WorkerDayCount {
-  day     DateTime @id @db.Date
-  claimed Int
+  day             DateTime @id @db.Date
+  claimed         Int
+  /// spec 006 research R4: claims of jobs with `playlist_item_id` this day
+  playlistClaimed Int      @default(0) @map("playlist_claimed")
 
   @@map("worker_day_counts")
 }
@@ -764,9 +822,75 @@ model LibraryCategory {
   position  Int
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  videos Video[]
+  videos          Video[]
+  playlistImports PlaylistImport[]
 
   @@map("library_categories")
+}
+
+/// A playlist or channel import (spec 006 data-model §2). Owned by the library account. Partial
+/// unique index (source_kind, source_id) WHERE state is active: migration playlist_import.
+model PlaylistImport {
+  id               String              @id @db.Uuid
+  /// always the library account
+  userId           String              @map("user_id") @db.Uuid
+  sourceKind       PlaylistSourceKind  @map("source_kind")
+  /// canonical id (research R8)
+  sourceId         String              @map("source_id")
+  /// canonical URL built by the api
+  sourceUrl        String              @map("source_url")
+  /// from the listing, ≤ 300 chars
+  title            String?
+  /// NULL only for a finished import whose category was removed (check playlist_imports_category_check)
+  categoryId       String?             @map("category_id") @db.Uuid
+  state            PlaylistImportState @default(listing)
+  listError        String?             @map("list_error")
+  foundCount       Int                 @default(0) @map("found_count")
+  truncated        Boolean             @default(false)
+  /// no foreign key (like audit rows)
+  createdByAdminId String              @map("created_by_admin_id") @db.Uuid
+  createdAt        DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  /// sets the queue order
+  confirmedAt      DateTime?           @map("confirmed_at") @db.Timestamptz(6)
+  finishedAt       DateTime?           @map("finished_at") @db.Timestamptz(6)
+  /// last time the admin opened it (Dashboard warning rule)
+  failuresSeenAt   DateTime?           @map("failures_seen_at") @db.Timestamptz(6)
+
+  user     User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category LibraryCategory?     @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  items    PlaylistImportItem[]
+
+  @@index([state, confirmedAt])
+  @@map("playlist_imports")
+}
+
+/// One video of a playlist import (spec 006 data-model §3).
+model PlaylistImportItem {
+  id         String            @id @db.Uuid
+  /// library account
+  userId     String            @map("user_id") @db.Uuid
+  importId   String            @map("import_id") @db.Uuid
+  /// order in the list, 0-based
+  position   Int
+  youtubeId  String            @map("youtube_id")
+  title      String?
+  durationS  Float?            @map("duration_s")
+  state      PlaylistItemState
+  reasonCode String?           @map("reason_code")
+  /// job error for `failed`, ≤ 500 chars
+  reason     String?
+  videoId    String?           @map("video_id") @db.Uuid
+  startedAt  DateTime?         @map("started_at") @db.Timestamptz(6)
+  finishedAt DateTime?         @map("finished_at") @db.Timestamptz(6)
+
+  user   User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  import PlaylistImport @relation(fields: [importId], references: [id], onDelete: Cascade)
+  video  Video?         @relation(fields: [videoId], references: [id], onDelete: SetNull)
+  jobs   Job[]
+
+  @@unique([importId, youtubeId])
+  @@index([importId, state, position])
+  @@map("playlist_import_items")
 }
 
 /// A learner's suggestion to copy one of their lessons into the library (spec 004 research R4).

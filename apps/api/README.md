@@ -46,6 +46,11 @@ zone) stops the start-up with the variable name.
 | `LESSON_DAILY_QUOTA_DEFAULT` | no | `1` | new lessons one learner may add per quota day (YouTube link or audio file); min `0`. The admin can set another value per learner |
 | `QUOTA_TIME_ZONE` | no | `Asia/Ho_Chi_Minh` | IANA time zone name; the quota day and the worker cap day start at 00:00 in this zone |
 | `WORKER_DAILY_JOB_CAP` | no | `50` | jobs all workers together may claim per quota day (every claim counts, also a retry); then `GET /api/ingest/jobs/next` answers `204` with `X-Daily-Cap-Reached: 1`. min `1` |
+| `PLAYLIST_DAILY_BUDGET` | no | `10` | playlist videos all imports together may start per quota day (spec 006 FR-026); only slots no single job needs are used; at most `WORKER_DAILY_JOB_CAP` (start-up fails otherwise). min `0` (`0` pauses every import) |
+| `PLAYLIST_MAX_ITEMS` | no | `200` | videos read from one playlist or channel (a channel: the newest; a playlist: the first in its own order). `1`–`500` |
+| `YOUTUBE_COOLDOWN_HOURS` | no | `24` | first cool-down of a device after YouTube limits it; doubled for each earlier cool-down in 7 days. `1`–`168` |
+| `YOUTUBE_COOLDOWN_MAX_DAYS` | no | `7` | longest cool-down. `1`–`30` |
+| `WORKER_OFFLINE_WARN_MIN` | no | `30` | Dashboard banner "Worker mất liên lạc" when no library worker called the api for this many minutes. `5`–`1440` |
 | `YOUTUBE_MAX_DURATION_MIN` | no | `30` | longest YouTube video for a learner lesson (minutes); sent to the worker in the job payload; min `1` |
 | `LEARNER_AUDIO_MAX_MB` | no | `50` | largest audio file a learner may upload (`POST /api/videos/audio`); bigger → `413 file_too_large`. Set nginx `client_max_body_size` to this + 1 MB (see [docs/trust-proxy.md](../../docs/trust-proxy.md)); min `1` |
 | `LEARNER_UPLOAD_MAX_CONCURRENT` | no | `4` | uploads in progress at the same time, for all learners together; more → `503 upload_busy` with `Retry-After: 60`. One learner can always have only 1 (`409 upload_in_progress`). The counter is in memory, so the api must run as one process; min `1` |

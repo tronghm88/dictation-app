@@ -103,3 +103,44 @@ def test_generated_models_are_up_to_date():
         check=False,
     )
     assert result.returncode == 0, result.stderr
+
+
+# ---- 006 T011: listing result, categories and the fail answer ------------------------------
+
+
+def test_list_youtube_source_result_validates_and_rejects_bad_items():
+    from worker.models.ingest import ListYoutubeSourceResult
+
+    item = {
+        "youtubeId": "dQw4w9WgXcQ",
+        "title": "A",
+        "durationS": 213,
+        "liveStatus": None,
+        "availability": "public",
+    }
+    ok = ListYoutubeSourceResult.model_validate({"title": "List", "truncated": False, "items": [item]})
+    assert ok.items[0].youtubeId == "dQw4w9WgXcQ"
+    for bad in ({**item, "youtubeId": "short"}, {**item, "durationS": 90000}, {**item, "extra": 1}):
+        with pytest.raises(ValidationError):
+            ListYoutubeSourceResult.model_validate({"title": None, "truncated": False, "items": [bad]})
+
+
+def test_library_categories_and_fail_answer_parse():
+    from worker.models.ingest import JobFailResponse, LibraryCategoriesResponse
+
+    cats = LibraryCategoriesResponse.model_validate(
+        {
+            "items": [
+                {
+                    "id": "0193a4c2-0000-7000-8000-000000000001",
+                    "name": "Travel",
+                    "position": 1,
+                    "lessonCount": 0,
+                }
+            ]
+        }
+    )
+    assert cats.items[0].name == "Travel"
+    assert (
+        JobFailResponse.model_validate({"cooldownUntil": "2026-12-24T09:12:00Z"}).cooldownUntil.year == 2026
+    )

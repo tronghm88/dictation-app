@@ -25,6 +25,7 @@ from worker.pipeline.download import Downloader
 from worker.pipeline.errors import PipelineError
 from worker.pipeline.level import estimate_level
 from worker.pipeline.level_metrics import compute_metrics
+from worker.pipeline.list_source import Lister
 from worker.pipeline.phrases import PhraseAnalyzer
 from worker.pipeline.proper_nouns import ProperNounExtractor, extract_all
 from worker.pipeline.segment import split_sentences, tight_boundaries
@@ -51,6 +52,8 @@ class PipelineSteps:
     phrases: PhraseAnalyzer | None = None
     # ffprobe / ffmpeg for audio files (spec 002); None when only YouTube jobs run
     converter: Converter | None = None
+    # yt-dlp flat listing of a playlist or channel (spec 006 R3); None: listing jobs fail retryable
+    lister: Lister | None = None
 
 
 StageHook = Callable[[str], None]

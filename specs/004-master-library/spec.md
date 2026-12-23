@@ -556,11 +556,14 @@ the learner sees "Estimated level" on their own lesson.
   library lessons that are waiting, being prepared or failed, and their queue position or error,
   MUST NOT be shown to learners. A learner's own lessons are shown in every status.
   *(added 2026-12-14, #20261214-203557)*
-- **FR-038e**: The folder import MUST accept an optional category name for the lessons it adds.
-  The name is 1 to 60 characters, compared without letter case and spaces at both ends. An
-  unknown category MUST be created at the end of the list together with the first stored lesson,
+- **FR-038e**: The folder import MUST accept a category for the lessons it adds, by id or by
+  name. The name is 1 to 60 characters, compared without letter case and spaces at both ends. An
+  unknown name MUST be refused before the first file unless the operator explicitly chose to
+  create it; then it MUST be created at the end of the list together with the first stored lesson,
   and saved in the audit log; a run that adds no lesson MUST NOT create one. Lessons that are
-  already in the library MUST NOT be changed. *(added 2026-12-16, #20261216-212457)*
+  already in the library MUST NOT be changed. *(added 2026-12-16, #20261216-212457; changed
+  2026-12-23 by spec 006 FR-004: was "an unknown category MUST be created"; the category list,
+  the picker and the refusal of an unattended run with no category are in spec 006 Story 1)*
 - **FR-038f**: The admin MUST be able to select several library lessons of the shown page (YouTube
   and audio together, or all of them) and set one existing category, or none, for all of them in
   one step. The change MUST be all or nothing, MUST NOT change levels or tags, and MUST be saved

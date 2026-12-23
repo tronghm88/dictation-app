@@ -147,6 +147,11 @@ export class AdminCategoriesService {
    * `lessonCount`. Removed library lessons do not count: their category (and that of any row no
    * longer owned by the library) is cleared in the same transaction (the foreign key is ON DELETE
    * RESTRICT).
+   * spec 006 (FR-020): also refused with `409 category_in_use_by_import` and `importId` while an
+   * import that is not finished (`listing`, `awaiting_confirmation`, `queued`, `running`,
+   * `paused`) uses the category. Finished imports of this category (`done`, `cancelled`,
+   * `list_failed`) stay as history: the foreign key is ON DELETE SET NULL, so their category
+   * becomes empty (a database check keeps it set on every import that is not finished).
    */
   async remove(id: string, actor: Actor): Promise<void> {
     if (!UUID.test(id)) throw notFound();
@@ -161,6 +166,17 @@ export class AdminCategoriesService {
           code: 'category_in_use',
           detail: `${lessonCount} lessons use this category. Move them first.`,
           lessonCount,
+        });
+      }
+      const [unfinished] = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT id::text FROM playlist_imports
+        WHERE category_id = ${id}::uuid AND state IN ('listing', 'awaiting_confirmation', 'queued', 'running', 'paused')
+        ORDER BY created_at LIMIT 1`;
+      if (unfinished) {
+        throw new ProblemException(409, {
+          code: 'category_in_use_by_import',
+          detail: 'A playlist import that is not finished uses this category.',
+          importId: unfinished.id,
         });
       }
       // removed library lessons (and any row no longer in the library) must not block the delete

@@ -9,3 +9,6 @@ export { LibraryLessonPage } from './LibraryLessonPage';
 export { CategoriesPage } from './CategoriesPage';
 export { SuggestionsPage } from './SuggestionsPage';
 export { SuggestionPage } from './SuggestionPage';
+export { DashboardPage } from './DashboardPage';
+export { ImportsPage } from './ImportsPage';
+export { ImportPage } from './ImportPage';

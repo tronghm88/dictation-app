@@ -153,6 +153,78 @@ describe('admin categories (spec 004 US6)', () => {
     expect(audit[0]!.detail).toEqual({ categoryId: unused });
   });
 
+  it('spec 006 T065: refused with category_in_use_by_import while an unfinished import uses it; allowed after it is finished', async () => {
+    const id = (await add('Playlist topic')).body.id as string;
+    const userId = await libraryAccountIdForTest();
+    const importId = uuidv7();
+    await prisma.playlistImport.create({
+      data: {
+        id: importId,
+        userId,
+        sourceKind: 'playlist',
+        sourceId: 'PLabcdefghijklmnop',
+        sourceUrl: 'https://www.youtube.com/playlist?list=PLabcdefghijklmnop',
+        categoryId: id,
+        state: 'listing',
+        createdByAdminId: uuidv7(),
+      },
+    });
+    for (const state of ['listing', 'awaiting_confirmation', 'queued', 'running', 'paused'] as const) {
+      await prisma.playlistImport.update({ where: { id: importId }, data: { state } });
+      const res = await send('delete', `/categories/${id}`);
+      expect([state, res.status]).toEqual([state, 409]);
+      expectMatchesContract(res, 'DELETE', '/admin/categories/{id}');
+      expect(res.body).toMatchObject({ code: 'category_in_use_by_import', importId });
+    }
+    for (const state of ['done', 'cancelled', 'list_failed'] as const) {
+      const other = (await add(`Finished ${state}`)).body.id as string;
+      const finishedId = uuidv7();
+      await prisma.playlistImport.create({
+        data: {
+          id: finishedId,
+          userId,
+          sourceKind: 'channel',
+          sourceId: `@finished_${state}`,
+          sourceUrl: `https://www.youtube.com/@finished_${state}/videos`,
+          categoryId: other,
+          state,
+          createdByAdminId: uuidv7(),
+        },
+      });
+      expect([state, (await send('delete', `/categories/${other}`)).status]).toEqual([state, 204]);
+      expect(await prisma.libraryCategory.count({ where: { id: other } })).toBe(0);
+      // the finished import stays as history, without its category
+      const kept = await prisma.playlistImport.findUnique({ where: { id: finishedId } });
+      expect([state, kept?.categoryId]).toEqual([state, null]);
+    }
+    expect(await prisma.libraryCategory.count({ where: { id } })).toBe(1);
+    const list = await http().get('/api/admin/playlist-imports').set('Cookie', cookie);
+    expect(list.status).toBe(200);
+    expectMatchesContract(list, 'GET', '/admin/playlist-imports');
+    const withoutCategory = (list.body.items as Array<{ category: unknown }>).filter((i) => i.category === null);
+    expect(withoutCategory).toHaveLength(3);
+  });
+
+  it('spec 006: an import that is not finished can never lose its category (database check)', async () => {
+    const id = (await add('Checked topic')).body.id as string;
+    const importId = uuidv7();
+    await prisma.playlistImport.create({
+      data: {
+        id: importId,
+        userId: await libraryAccountIdForTest(),
+        sourceKind: 'playlist',
+        sourceId: 'PLcheckedcheckedcheck',
+        sourceUrl: 'https://www.youtube.com/playlist?list=PLcheckedcheckedcheck',
+        categoryId: id,
+        state: 'queued',
+        createdByAdminId: uuidv7(),
+      },
+    });
+    await expect(prisma.playlistImport.update({ where: { id: importId }, data: { categoryId: null } })).rejects.toThrow();
+    await expect(prisma.libraryCategory.delete({ where: { id } })).rejects.toThrow();
+    expect((await prisma.playlistImport.findUnique({ where: { id: importId } }))?.categoryId).toBe(id);
+  });
+
   it('needs the admin session and the Origin check for changes', async () => {
     expect((await http().get('/api/admin/categories')).status).toBe(401);
     const noOrigin = await http().post('/api/admin/categories').set('Cookie', cookie).send({ name: 'X' });

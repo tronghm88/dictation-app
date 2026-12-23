@@ -5,7 +5,7 @@ pulls jobs from the api, runs every AI step locally, posts the result and delete
 never writes to the database and needs no inbound port (constitution Principles I and VI;
 `specs/001-youtube-dictation-system/contracts/ingest-api.md`).
 
-Job types (`worker run-once`):
+Job types (`worker run-once` and `worker serve`):
 
 | Job | Made by | What the worker does |
 |---|---|---|
@@ -13,6 +13,19 @@ Job types (`worker run-once`):
 | `transcribe_audio` | a learner's audio upload (spec 002 US5) | download the uploaded file from the presigned link → `ffprobe` length check → language check → lesson pipeline → playback M4A → upload → `POST result` with `audioKey` |
 | `estimate_level` | the admin asks for a new level estimate (spec 004 FR-044) | level prompt only, on the sentences in the payload → `POST result` with the estimate; no valid answer → `POST fail` (not retryable) |
 | `enrich_sentences` | a moderator saves edited sentences (spec 005 R7) | translation and vocabulary steps on the sentence texts in the payload only → `POST result` with `{ sentences: [{ segmentId, translationVi, vocab }] }`; invalid payload → `POST fail` (not retryable) |
+| `list_youtube_source` | the admin starts a playlist or channel import (spec 006 Story 3) | one flat `yt-dlp --flat-playlist` call (list pages only, `--sleep-requests` between them, no video page) on a URL built from the checked payload → `POST result` with `{ title, items, truncated }`; a list that is gone or private → `POST fail` `list_not_found` |
+
+YouTube limits (spec 006 research R6): when yt-dlp
+says YouTube limits this machine (HTTP 429, "confirm you're not a bot", rate-limited, captcha),
+the job is given back with code `youtube_limited` (the attempt is not counted). The api answers
+with the end of a cool-down for this machine (24 hours, doubled for each earlier one in 7 days,
+at most 7 days), kept in `state.json`. Until then the worker asks only for `transcribe_audio`,
+`estimate_level` and `enrich_sentences`. `worker status` shows it. The worker never uses proxies,
+other IPs or account cookies to get around a limit.
+
+Playlist videos come to the worker as normal `transcribe` jobs; the api makes them only when no
+other job waits, and at most `PLAYLIST_DAILY_BUDGET` a day. Only a worker that asks for
+`list_youtube_source` (this version or later) gets them: update the worker before the first import.
 
 `worker import-audio <folder>` adds the audio files of a folder to the master library (see
 [Import an audio folder](#import-an-audio-folder)).
@@ -105,6 +118,8 @@ All settings are in `~/Library/Application Support/dictation-worker/config.json`
 | `asr.lowConfidenceScore` | 0.3 | words below it are shown faded (F-17). Measured in spike T012 (`spikes/asr_align.md`). |
 | `asr.tailMinMeanScore` | 0.3 | a trailing sentence whose mean word score is below it is dropped as a Whisper hallucination (`pipeline/tail.py`). `0` turns the rule off. |
 | `ytDlpPath` / `ffmpegPath` / `ffprobePath` | `yt-dlp` / `ffmpeg` / `ffprobe` | looked up on `PATH`. |
+| `serve.pollMinS` / `serve.pollMaxS` | 60 / 120 | `worker serve` idle wait: the shortest and the longest (10–3600; keep `pollMaxS` ≤ 120 so a new job starts within 2 minutes). |
+| `listSleepRequestsS` | 2 | seconds between YouTube page requests while listing a playlist or channel (0.5–30). |
 | `downloadTimeoutS` | 1800 | per yt-dlp / ffmpeg / ffprobe call. |
 | `audioExtensions` | `.mp3 .m4a .wav .aac .ogg .flac` | files `import-audio` takes (case-insensitive); other files are skipped. |
 | `audioBitrateKbps` | 64 | playback copy (AAC in M4A, spec 002 R4); 16–320. |
@@ -154,14 +169,29 @@ cap counts the jobs of all workers, so the lower of the two limits applies.
 (spec 002 US1, spec 004 R11; contract `specs/002-audio-file-dictation/contracts/import-audio-cli.md`).
 
 ```bash
-uv run worker import-audio "<folder>" --dry-run   # list what would be imported, skipped or rejected
-uv run worker import-audio "<folder>"             # transcribe, upload and add the lessons
-uv run worker import-audio "<folder>" --category "Business"   # the same, in this library category
+uv run worker categories                                       # list the library categories and their ids
+uv run worker import-audio "<folder>" --dry-run                # what would be imported, skipped or rejected
+uv run worker import-audio "<folder>" --category-id <uuid>     # transcribe, upload and add the lessons
+uv run worker import-audio "<folder>" --category "Business"    # the same, by category name
+uv run worker import-audio "<folder>" --category "Podcasts" --create-category   # a new category
 ```
 
-`--category` is optional. The name is 1 to 60 characters and letter case does not matter. A new
-category is created with the first lesson that is stored. Files that are already imported keep
-their category; change it on the admin library page. Update the api before you use this option.
+Every import needs a category (spec 006 Story 1):
+
+- `--category-id <uuid>`: an id from `worker categories`. An unknown id stops the import before the
+  first file (exit `2`).
+- `--category NAME`: letter case and spaces at both ends do not matter. A name that does not exist
+  stops the import (exit `2`) and shows close names, for example `Did you mean: Business?`.
+- `--category NAME --create-category`: creates the category with the first lesson that is stored.
+  An existing name is used as it is.
+- No option, at a terminal: the worker shows the numbered list (`0. Không có chủ đề` = no
+  category) and asks `Chọn chủ đề (số):`.
+- No option and no terminal (launchd, a script): the import stops before the first file with
+  `Choose a category for this import (--category-id or --category).` (exit `2`); nothing changes.
+
+`--dry-run` checks the category too and prints `Category: "Travel" (<id>)`. Files that are already
+imported keep their category; change it on the admin library page. The api must be at spec 006 or
+newer.
 
 Before the first import, the operator must let this device serve the library, on the server:
 
@@ -218,10 +248,36 @@ Exit codes:
 
 "Storage full" is not a stop: that file fails and the run goes on.
 
-## Scheduling with launchd
+## Always-on mode with launchd (spec 006 Story 2)
 
-The template is `infra/launchd/com.dictation.worker.plist` (`RunAtLoad`, `StartInterval=3600`).
-launchd does not expand `~`, so fill in the absolute paths when you install it:
+`worker serve` runs all the time and takes a new job within about 2 minutes. Between jobs it
+asks the api every `serve.pollMinS` seconds (60), and after each empty answer it waits twice as
+long, up to `serve.pollMaxS` (120). It keeps every limit: `dailyVideoLimit`, the api's daily cap,
+and the random wait before a YouTube download. When a limit is reached, the api cannot be reached,
+or the device token is rejected, it writes one log line and keeps waiting; it never ends by
+itself.
+
+```bash
+uv run worker serve    # normally started by launchd only; Ctrl-C stops it
+uv run worker status   # running or stopped, the current job, today's count, YouTube cool-down
+```
+
+`worker status` reads only local files (`status.json`, `serve.lock`), so it works when the api is
+down. Exit `0` running, `3` stopped. A second `worker serve` exits `5`.
+
+- A stop (`launchctl bootout`, `kickstart -k`, Ctrl-C) while a job runs gives the job back to the
+  api (`worker_stopped`; the attempt is not counted) and deletes its work folder.
+- More than 5 starts in 10 minutes (a crash loop) make the next start wait before its first job
+  (2 minutes, then longer, at most 30 minutes); the log says why.
+- `worker import-audio` and `worker run-once` can run while `serve` runs: `serve` takes the run
+  lock only for one job at a time, and skips its cycles while the other run holds it ("waiting
+  for another worker run").
+- `worker run-once` stays for manual tests.
+
+The template is `infra/launchd/com.dictation.worker.plist` (`RunAtLoad`, `KeepAlive`,
+`ThrottleInterval=60`, `ExitTimeOut=120`). launchd does not expand `~`, so fill in the absolute
+paths when you install it. To move from the old hourly template, run the same steps; `bootout`
+first removes the old agent:
 
 ```bash
 WORKER_DIR="$(cd apps/worker && pwd)"
@@ -229,13 +285,15 @@ mkdir -p ~/Library/Logs/dictation-worker ~/Library/LaunchAgents
 sed -e "s|__WORKER_DIR__|$WORKER_DIR|g" -e "s|__HOME__|$HOME|g" \
   infra/launchd/com.dictation.worker.plist > ~/Library/LaunchAgents/com.dictation.worker.plist
 plutil -lint ~/Library/LaunchAgents/com.dictation.worker.plist
+launchctl bootout gui/$(id -u)/com.dictation.worker 2>/dev/null || true
 launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.dictation.worker.plist
+uv run worker status
 ```
 
 Useful commands:
 
 ```bash
-launchctl kickstart -k gui/$(id -u)/com.dictation.worker   # run now (after a deploy)
+launchctl kickstart -k gui/$(id -u)/com.dictation.worker   # restart (after a deploy)
 launchctl print gui/$(id -u)/com.dictation.worker          # status, last exit code
 launchctl bootout gui/$(id -u)/com.dictation.worker        # uninstall
 ```
@@ -244,11 +302,29 @@ Notes:
 
 - It is a LaunchAgent (user session), so it can read the Keychain. The first run may show a
   Keychain prompt for `.venv/bin/python`; choose "Always Allow".
-- Turn on "Prevent automatic sleeping" on the Mac mini; launchd runs a missed interval after
-  wake-up (PRD §7).
-- Only one run works at a time (a file lock in the settings folder); the daily counter is in
+- Turn on "Prevent automatic sleeping" on the Mac mini. After sleep the loop goes on by itself.
+- Only one job runs at a time (a file lock in the settings folder); the daily counter is in
   `state.json` in the same folder and resets on a new local day. A claimed job counts even when
   it fails, because it may already have contacted YouTube.
+
+## YouTube policy for operators (spec 006)
+
+The library worker contacts YouTube from the home IP. To keep that IP from being blocked:
+
+- Start small: `WORKER_DAILY_JOB_CAP` 20 and `PLAYLIST_DAILY_BUDGET` 10 on the api, and
+  `dailyVideoLimit` 20 here. Raise them slowly, only after some weeks without a cool-down.
+- Keep `randomDelayMaxS` (random wait before each download) and `listSleepRequestsS` (wait between
+  list pages) at their defaults or higher.
+- One worker per home network. Do not run a second machine on the same IP to go faster.
+- Never use proxies, VPNs or other IPs, cookies of a signed-in YouTube account, or a changed user
+  agent to get around a limit. The worker has no option for these, and none should be added.
+- When YouTube limits the machine, the worker stops YouTube jobs by itself (cool-down: 24 hours,
+  doubled for each earlier one in 7 days, at most 7 days). Audio uploads and editor jobs go on.
+  The admin Dashboard page shows a banner until it ends. Do not restart or reinstall the worker to
+  end it early: the api keeps the cool-down.
+- Many cool-downs in a few weeks mean the caps are too high: lower them.
+- The right to use each playlist's content is an open legal item (spec 006 FR-034); decide it
+  before the library is opened beyond the private group.
 
 ## Logs
 

@@ -71,14 +71,28 @@ class JobsNextRequest(BaseModel):
         extra="forbid",
     )
     types: Annotated[
-        list[Literal["transcribe", "transcribe_audio", "estimate_level", "enrich_sentences"]],
+        list[
+            Literal[
+                "transcribe",
+                "transcribe_audio",
+                "estimate_level",
+                "enrich_sentences",
+                "list_youtube_source",
+            ]
+        ],
         Field(min_length=1),
     ]
 
 
 class JobEnvelope(BaseModel):
     jobId: UUID
-    type: Literal["transcribe", "transcribe_audio", "estimate_level", "enrich_sentences"]
+    type: Literal[
+        "transcribe",
+        "transcribe_audio",
+        "estimate_level",
+        "enrich_sentences",
+        "list_youtube_source",
+    ]
     attempt: Annotated[int, Field(ge=1)]
     payload: dict[str, Any]
 
@@ -97,9 +111,18 @@ class JobFail(BaseModel):
             "not_english",
             "download_failed",
             "other",
+            "video_unavailable",
+            "members_only",
+            "age_restricted",
+            "not_embeddable",
+            "geo_blocked",
+            "invalid_payload",
+            "list_not_found",
+            "youtube_limited",
+            "worker_stopped",
         ]
         | None,
-        Field(description="too_long, not_audio, no_speech, not_english: final, no retry (004 R6)"),
+        Field(description="Final codes: no retry. youtube_limited, worker_stopped: not counted (006)"),
     ] = None
 
 
@@ -331,6 +354,69 @@ class EnrichSentencesResult(BaseModel):
     sentences: Annotated[list[Sentence1], Field(max_length=500)]
 
 
+class JobFailResponse(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    cooldownUntil: AwareDatetime
+
+
+class LibraryCategory(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: UUID
+    name: Annotated[str, Field(max_length=60, min_length=1)]
+    position: int
+    lessonCount: Annotated[
+        int,
+        Field(description="library lessons in this category that are not removed", ge=0),
+    ]
+
+
+class LibraryCategoriesResponse(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    items: list[LibraryCategory]
+
+
+class ListYoutubeSourcePayload(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    sourceKind: Literal["playlist", "channel"]
+    sourceId: Annotated[
+        str,
+        Field(
+            description="Canonical playlist id or channel path (spec 006 research R8)",
+            max_length=110,
+            min_length=1,
+        ),
+    ]
+    maxItems: Annotated[int, Field(ge=1, le=500)]
+
+
+class ListYoutubeSourceItem(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    youtubeId: Annotated[str, Field(pattern="^[A-Za-z0-9_-]{11}$")]
+    title: Annotated[str | None, Field(max_length=300)]
+    durationS: Annotated[float | None, Field(ge=0.0, le=86400.0)]
+    liveStatus: Literal["not_live", "is_live", "is_upcoming", "was_live", "post_live"] | None
+    availability: Annotated[str | None, Field(max_length=40)]
+
+
+class ListYoutubeSourceResult(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    title: Annotated[str | None, Field(max_length=300)]
+    truncated: bool
+    items: Annotated[list[ListYoutubeSourceItem], Field(max_length=500)]
+
+
 class TranscribeResult(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -363,12 +449,22 @@ class AudioLessonIn(BaseModel):
     title: Annotated[str, Field(max_length=200, min_length=1)]
     sourceName: Annotated[str, Field(max_length=255, min_length=1)]
     audioKey: AudioKey
+    categoryId: Annotated[
+        UUID | None,
+        Field(description="Library category id (spec 006 R1); unknown → 404"),
+    ] = None
     category: Annotated[
         str | None,
         Field(
-            description="Library category name (--category); letter case ignored, created when new",
+            description="Category name; a new name needs createCategory (spec 006 R1)",
             max_length=60,
             min_length=1,
         ),
     ] = None
+    createCategory: Annotated[
+        bool,
+        Field(
+            description="Create `category` when no category has that name (--create-category; spec 006 R1)"
+        ),
+    ] = False
     result: TranscribeResult

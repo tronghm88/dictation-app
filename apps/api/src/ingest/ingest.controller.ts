@@ -4,7 +4,7 @@ import { ProblemException } from '../common/http/problem';
 import { IngestDeviceGuard, type IngestRequest } from '../devices/ingest-device.guard';
 import { type ClaimingDevice, DailyCapReached } from '../jobs/jobs.service';
 import { IngestRateLimitGuard } from './ingest-rate-limit.guard';
-import { type JobAudioUploadUrl, type JobEnvelope, IngestService } from './ingest.service';
+import { type JobAudioUploadUrl, type JobEnvelope, type JobFailResponse, IngestService } from './ingest.service';
 
 /** Sent with `204` when today's worker job cap is used up (spec 004 research R7). */
 export const DAILY_CAP_HEADER = 'X-Daily-Cap-Reached';
@@ -59,9 +59,16 @@ export class IngestController {
     await this.ingest.result(deviceOf(req), jobId, body);
   }
 
+  /** 204; spec 006 research R6: `200 { cooldownUntil }` for code `youtube_limited`. */
   @Post(':jobId/fail')
-  @HttpCode(204)
-  async fail(@Req() req: IngestRequest, @Param('jobId') jobId: string, @Body() body: unknown): Promise<void> {
-    await this.ingest.fail(deviceOf(req), jobId, body);
+  async fail(
+    @Req() req: IngestRequest,
+    @Param('jobId') jobId: string,
+    @Body() body: unknown,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<JobFailResponse | undefined> {
+    const answer = await this.ingest.fail(deviceOf(req), jobId, body);
+    res.status(answer ? 200 : 204);
+    return answer ?? undefined;
   }
 }

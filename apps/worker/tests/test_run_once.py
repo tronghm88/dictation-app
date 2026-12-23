@@ -46,16 +46,21 @@ class FakeClient:
         self.fails: list[tuple[str, str, bool]] = []
         self.fail_codes: list[str | None] = []
         self.stages: list[tuple[str, str]] = []
+        self.types_asked: list[list[str]] = []
+        self.cooldown_answer = None  # what post_fail returns (spec 006 cool-down)
+        self.list_results: list = []
 
     def next_job(self, types):
-        assert list(types) == ["transcribe", "transcribe_audio", "estimate_level", "enrich_sentences"]
+        self.types_asked.append(list(types))
         self.next_calls += 1
         if self.cap_after is not None and self.handed_out >= self.cap_after:
             raise DailyCapReached("cap", 204)
-        if not self.jobs:
+        # like the api: only a job of a type that was asked for
+        index = next((i for i, j in enumerate(self.jobs) if j.get("type", "transcribe") in types), None)
+        if index is None:
             return None
         self.handed_out += 1
-        return JobEnvelope.model_validate(self.jobs.pop(0))
+        return JobEnvelope.model_validate(self.jobs.pop(index))
 
     def post_result(self, job_id, result):
         if self.result_error:
@@ -70,6 +75,10 @@ class FakeClient:
     def post_fail(self, job_id, error, retryable, code=None):
         self.fails.append((job_id, error, retryable))
         self.fail_codes.append(code)
+        return self.cooldown_answer if code == "youtube_limited" else None
+
+    def post_list_result(self, job_id, result):
+        self.list_results.append((job_id, result))
 
     def post_stage(self, job_id, stage):
         self.stages.append((job_id, stage))
@@ -826,3 +835,103 @@ def test_estimate_level_job_with_an_invalid_payload_fails_without_retry(tmp_path
     assert h.steps.llm.level_prompts == []
     assert h.client.fails[0][1] == "invalid estimate_level job payload"
     assert h.client.fails[0][2] is False
+
+
+# ---- spec 006: job types, listing job, YouTube cool-down (T048, T059) --------------------
+
+ALL_TYPES = ["transcribe", "transcribe_audio", "estimate_level", "enrich_sentences", "list_youtube_source"]
+NO_YOUTUBE = ["transcribe_audio", "estimate_level", "enrich_sentences"]
+
+
+def test_asks_for_every_job_type_including_the_listing(tmp_path):
+    h = Harness(tmp_path)
+    h.runner().run_once()
+    assert h.client.types_asked[0] == ALL_TYPES
+
+
+def list_job(payload=None):
+    return {
+        "jobId": "0193a4c2-0000-7000-8000-0000000000f1",
+        "type": "list_youtube_source",
+        "attempt": 1,
+        "payload": payload or {"sourceKind": "playlist", "sourceId": "PLabcdefghijKLMNOP", "maxItems": 5},
+    }
+
+
+class FakeLister:
+    def __init__(self, error=None):
+        self.error = error
+        self.payloads = []
+
+    def list_source(self, payload):
+        from worker.models.ingest import ListYoutubeSourceResult
+
+        self.payloads.append(payload)
+        if self.error:
+            raise self.error
+        return ListYoutubeSourceResult(title="A list", truncated=False, items=[])
+
+
+def test_a_listing_job_posts_the_list_result(tmp_path):
+    h = Harness(tmp_path, jobs=[list_job()], limit=5)
+    h.steps.lister = FakeLister()
+    h.runner(delay=False).run_once()
+    assert len(h.client.list_results) == 1 and h.client.fails == []
+    assert h.steps.lister.payloads[0]["sourceKind"] == "playlist"
+
+
+def test_a_listing_job_without_a_lister_fails_retryable(tmp_path):
+    h = Harness(tmp_path, jobs=[list_job()], limit=5)
+    h.runner(delay=False).run_once()
+    assert h.client.fails[0][2] is True
+
+
+def limited():
+    return PipelineError("HTTP Error 429", retryable=True, code="youtube_limited")
+
+
+def test_youtube_limited_stores_the_cooldown_and_asks_only_for_other_types(tmp_path):
+    from datetime import UTC, datetime, timedelta
+
+    h = Harness(tmp_path, jobs=[job(), job()], limit=5, download_error=limited())
+    until = datetime.now(UTC) + timedelta(hours=24)
+    h.client.cooldown_answer = until
+    h.runner(delay=False).run_once()
+    assert h.client.fail_codes == ["youtube_limited"]
+    assert h.client.types_asked == [ALL_TYPES, NO_YOUTUBE]
+    state = json.loads((tmp_path / "state" / "state.json").read_text(encoding="utf-8"))
+    assert state["cooldownUntil"] == until.isoformat().replace("+00:00", "Z")
+    # the daily counter keeps working next to it
+    assert state["transcribeJobs"] == 1
+
+    # a new run-once still honours it
+    h.client.jobs = [job()]
+    h.client.types_asked.clear()
+    h.runner(delay=False).run_once()
+    assert h.client.types_asked[0] == NO_YOUTUBE
+
+
+def test_an_ended_cooldown_asks_for_everything_again(tmp_path):
+    from datetime import UTC, datetime, timedelta
+
+    h = Harness(tmp_path, jobs=[], limit=5)
+    state = tmp_path / "state"
+    state.mkdir()
+    ended = (datetime.now(UTC) - timedelta(minutes=1)).isoformat().replace("+00:00", "Z")
+    (state / "state.json").write_text(json.dumps({"cooldownUntil": ended}), encoding="utf-8")
+    runner = h.runner(delay=False)
+    runner.run_once()
+    assert h.client.types_asked[0] == ALL_TYPES
+    assert runner.cooldown_until() is None
+
+
+def test_run_cycle_honours_the_cooldown_and_reports_it(tmp_path):
+    from datetime import UTC, datetime, timedelta
+
+    h = Harness(tmp_path, jobs=[job()], limit=5, download_error=limited())
+    h.client.cooldown_answer = datetime.now(UTC) + timedelta(hours=1)
+    runner = h.runner(delay=False)
+    runner.run_cycle()
+    runner.run_cycle()
+    assert h.client.types_asked == [ALL_TYPES, NO_YOUTUBE]
+    assert runner.cooldown_until() == h.client.cooldown_answer

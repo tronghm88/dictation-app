@@ -1,9 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
-  Dictation home worker: LaunchAgent (research R13, PRD §7 "Lịch chạy và chịu lỗi").
-  Runs `worker run-once` at login and then every hour. Each run checks the daily limit N,
-  so most runs exit at once.
+  Dictation home worker: LaunchAgent (research R13, PRD §7 "Lịch chạy và chịu lỗi"; spec 006
+  research R2). Runs `worker serve` at login and keeps it running: launchd starts it again after
+  a crash, at most once a minute (ThrottleInterval). On stop (bootout, kickstart -k) the worker
+  gets SIGTERM and has ExitTimeOut seconds to give the current job back.
 
   Template: replace __WORKER_DIR__ (absolute path of apps/worker) and __HOME__ (your home
   folder) before installing. launchd does not expand "~" or "$HOME". See apps/worker/README.md.
@@ -19,7 +20,7 @@
   <key>ProgramArguments</key>
   <array>
     <string>__WORKER_DIR__/.venv/bin/worker</string>
-    <string>run-once</string>
+    <string>serve</string>
   </array>
 
   <key>WorkingDirectory</key>
@@ -35,8 +36,14 @@
   <key>RunAtLoad</key>
   <true/>
 
-  <key>StartInterval</key>
-  <integer>3600</integer>
+  <key>KeepAlive</key>
+  <true/>
+
+  <key>ThrottleInterval</key>
+  <integer>60</integer>
+
+  <key>ExitTimeOut</key>
+  <integer>120</integer>
 
   <!-- Only output that escapes the app logger (for example a crash at start-up) lands here.
        The worker's own log is one file per day in the same folder: worker-YYYY-MM-DD.log -->

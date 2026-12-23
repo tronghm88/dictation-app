@@ -170,6 +170,9 @@ test('sign up, approval, sign-in and disable', async ({ browser }) => {
   await admin.getByLabel('Email').fill('admin@example.com');
   await admin.getByLabel('Mật khẩu').fill('admin password 1');
   await admin.getByRole('button', { name: 'Đăng nhập' }).click();
+  // spec 006: sign-in lands on the Dashboard page; the users page is one click away
+  await expect(admin).toHaveURL(/\/admin\/dashboard$/);
+  await admin.getByRole('navigation', { name: 'Quản trị' }).getByRole('link', { name: 'Người dùng' }).click();
   await expect(admin.getByRole('heading', { name: 'Quản lý người dùng' })).toBeVisible();
   await expect(admin.getByText('Đang chờ duyệt: 1')).toBeVisible();
   await admin.getByRole('button', { name: 'Duyệt anna@example.com' }).click();
@@ -243,6 +246,9 @@ test('@fast-20261219-113633 sign up with a name; the admin finds it by name; the
   await admin.getByLabel('Email').fill('admin@example.com');
   await admin.getByLabel('Mật khẩu').fill('admin password 1');
   await admin.getByRole('button', { name: 'Đăng nhập' }).click();
+  // spec 006: sign-in lands on the Dashboard page; the users page is one click away
+  await expect(admin).toHaveURL(/\/admin\/dashboard$/);
+  await admin.getByRole('navigation', { name: 'Quản trị' }).getByRole('link', { name: 'Người dùng' }).click();
   await expect(admin.getByRole('columnheader', { name: 'Tên' })).toBeVisible();
   await admin.getByLabel('Tìm email hoặc tên').fill('WIND');
   await expect(admin.getByRole('row', { name: /other@example\.com/ })).toHaveCount(0);

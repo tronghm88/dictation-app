@@ -1,4 +1,5 @@
-"""Command line entry point: `worker register`, `worker run-once`, `worker import-audio`."""
+"""Command line entry point: `worker register`, `worker run-once`, `worker import-audio`,
+`worker categories`, `worker serve`, `worker status` (spec 006)."""
 
 from __future__ import annotations
 
@@ -7,6 +8,7 @@ import logging
 import sys
 import time
 import unicodedata
+import uuid
 from collections.abc import Callable
 from pathlib import Path
 
@@ -16,6 +18,7 @@ from worker.api_client import (
     ApiClient,
     ApiError,
     DeviceCodeExpired,
+    Forbidden,
     KeychainTokenStore,
     NotRegistered,
     TokenStore,
@@ -30,7 +33,7 @@ from worker.config import (
     load_worker_config,
     save_api_url,
 )
-from worker.importer import Importer, clean_text
+from worker.importer import NOT_LIBRARY_DEVICE, NOT_LIBRARY_MESSAGE, CategoryRequest, Importer, clean_text
 from worker.logging_setup import setup_logging
 from worker.runner import PipelineSteps, Runner
 
@@ -46,6 +49,20 @@ def category_name(raw: str) -> str:
     if not 1 <= len(name) <= MAX_CATEGORY:
         raise argparse.ArgumentTypeError(f"the category name must be 1 to {MAX_CATEGORY} characters long")
     return name
+
+
+def category_id(raw: str) -> str:
+    """`--category-id` value: a UUID. Not one → argparse stops with exit code 2."""
+    try:
+        return str(uuid.UUID(raw.strip()))
+    except ValueError:
+        raise argparse.ArgumentTypeError("the category id must be a UUID (see `worker categories`)") from None
+
+
+def check_category_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    """`--create-category` only with `--category` (contracts/worker-cli.md); else exit 2."""
+    if getattr(args, "create_category", False) and not getattr(args, "category", None):
+        parser.error("--create-category needs --category NAME")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -64,12 +81,27 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="list what would be imported, skipped or rejected, without transcribing or uploading",
     )
-    imp.add_argument(
+    choice = imp.add_mutually_exclusive_group()
+    choice.add_argument(
+        "--category-id",
+        type=category_id,
+        metavar="UUID",
+        help="library category for the lessons this run adds (ids: `worker categories`)",
+    )
+    choice.add_argument(
         "--category",
         type=category_name,
         metavar="NAME",
-        help="library category for the lessons this run adds; created when it is new",
+        help="library category by name (letter case ignored); must exist unless --create-category",
     )
+    imp.add_argument(
+        "--create-category",
+        action="store_true",
+        help="with --category: create the category when no category has that name",
+    )
+    sub.add_parser("categories", help="list the library categories with their ids")
+    sub.add_parser("serve", help="run all the time and process jobs as they come (started by launchd)")
+    sub.add_parser("status", help="show whether `worker serve` runs and what it does (no api call)")
     return parser
 
 
@@ -78,6 +110,7 @@ def build_steps(config: WorkerConfig) -> PipelineSteps:
     from worker.pipeline.align import WhisperxAligner
     from worker.pipeline.convert import FfmpegConverter
     from worker.pipeline.download import YtDlpDownloader
+    from worker.pipeline.list_source import YtDlpLister
     from worker.pipeline.phrases import SpacyPhrases
     from worker.pipeline.proper_nouns import SpacyProperNouns
     from worker.pipeline.transcribe import MlxWhisperTranscriber
@@ -87,6 +120,7 @@ def build_steps(config: WorkerConfig) -> PipelineSteps:
     assert config.asrModel and config.llmModel  # checked by run_once before this is called
     return PipelineSteps(
         downloader=YtDlpDownloader(config.ytDlpPath, config.ffmpegPath, config.downloadTimeoutS),
+        lister=YtDlpLister(config.ytDlpPath, sleep_requests_s=config.listSleepRequestsS),
         transcriber=MlxWhisperTranscriber(config.asrModel),
         aligner=WhisperxAligner(config.alignModel),
         ner=SpacyProperNouns(config.spacyModel),
@@ -189,18 +223,160 @@ def run_once(
     return 0
 
 
+def serve(*, token_store: TokenStore, config_dir: Path | None, steps_factory: StepsFactory) -> int:
+    """`worker serve` (spec 006 contracts/worker-cli.md): exit 0 after a clean stop, 1 no api
+    URL, 2 invalid settings, 5 another `serve` runs."""
+    from worker.serve import Server, install_signal_handlers
+
+    loaded = _load_run_settings(config_dir)
+    if isinstance(loaded, int):
+        return loaded
+    api_url, config = loaded
+    state_dir = config_dir or DEFAULT_CONFIG_DIR
+    log_path = setup_logging(Path(config.logDir) if config.logDir else DEFAULT_LOG_DIR)
+    logging.getLogger("worker.cli").info("serve starting (log file %s)", log_path)
+    with ApiClient(api_url, token_store) as client:
+        runner = Runner(
+            client,
+            steps_factory(config),
+            config,
+            state_dir=state_dir,
+            audio_root=Path(config.audioDir) if config.audioDir else None,
+        )
+
+        def status_extra() -> dict[str, object]:
+            done = runner.counter.count()
+            return {
+                "jobId": runner.current_job_id,
+                "jobType": runner.current_job_type,
+                "stage": runner.current_stage,
+                "doneToday": done,
+                "limitLeftToday": max(0, config.dailyVideoLimit - done),
+                "cooldownUntil": _iso(runner.cooldown_until()),
+            }
+
+        server = Server(runner.run_cycle, config.serve, state_dir, status_extra=status_extra)
+        runner.on_status = lambda: server.write_status("processing" if runner.current_job_id else "idle")
+        install_signal_handlers(server, lambda: runner.in_pipeline)
+        return server.run()
+
+
+def status(*, config_dir: Path | None) -> int:
+    """`worker status`: exit 0 running, 3 stopped. Reads local files only, never the api."""
+    import json
+
+    from worker.serve import STATUS_FILE, serve_lock_held
+
+    state_dir = config_dir or DEFAULT_CONFIG_DIR
+    try:
+        data = json.loads((state_dir / STATUS_FILE).read_text(encoding="utf-8"))
+    except (FileNotFoundError, ValueError):
+        data = {}
+    if not isinstance(data, dict):
+        data = {}
+    pid = data.get("pid")
+    running = isinstance(pid, int) and _pid_alive(pid) and serve_lock_held(state_dir)
+    if not running:
+        print("Worker: stopped")
+        print("Start it with launchd (see apps/worker/README.md, always-on mode).")
+        return 3
+    print(f"Worker: running (pid {pid})")
+    state = data.get("state")
+    if data.get("jobId"):
+        stage = f", stage: {data['stage']}" if data.get("stage") else ""
+        print(f"Now: processing job {data['jobId']} ({data.get('jobType')}{stage})")
+    else:
+        why = {
+            "limit_reached": "daily limit reached",
+            "cooldown": "YouTube cool-down",
+            "api_unreachable": "api cannot be reached",
+            "not_registered": "device token rejected",
+            "waiting_lock": "waiting for another worker run",
+        }.get(str(state))
+        print(f"Now: idle ({why})" if why else "Now: idle")
+    done, left = data.get("doneToday"), data.get("limitLeftToday")
+    if isinstance(done, int) and isinstance(left, int):
+        print(f"Today: {done} jobs, {left} left")
+    until = data.get("cooldownUntil")
+    print(f"YouTube: paused until {_local_time(until)} (cool-down)" if until else "YouTube: allowed")
+    print(f"Last error: {data.get('lastError') or '—'}")
+    return 0
+
+
+def _iso(moment: object) -> str | None:
+    from datetime import UTC, datetime
+
+    if not isinstance(moment, datetime):
+        return None
+    return moment.astimezone(UTC).isoformat().replace("+00:00", "Z")
+
+
+def _pid_alive(pid: int) -> bool:
+    import os
+
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def _local_time(value: object) -> str:
+    from datetime import datetime
+
+    try:
+        moment = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return str(value)
+    return moment.astimezone().strftime("%Y-%m-%d %H:%M")
+
+
+def categories(*, token_store: TokenStore, config_dir: Path | None, sleep: Callable[[float], None]) -> int:
+    """`worker categories` (spec 006 contracts/worker-cli.md): number, id, name, lessons."""
+    settings = load_settings(config_dir)
+    if not settings.api_url:
+        print("No api URL. Run `worker register` first or set DICTATION_API_URL.", file=sys.stderr)
+        return 1
+    with ApiClient(settings.api_url, token_store, sleep=sleep, max_retries=1) as client:
+        try:
+            items = client.library_categories().items
+        except Forbidden as exc:
+            message = NOT_LIBRARY_MESSAGE if exc.code == NOT_LIBRARY_DEVICE else f"Refused by the api: {exc}"
+            print(message, file=sys.stderr)
+            return 1
+        except (Unauthorized, NotRegistered) as exc:
+            print(f"{exc}. Run `worker register` again.", file=sys.stderr)
+            return 1
+        except ApiError as exc:
+            print(f"Cannot read the categories: {exc}", file=sys.stderr)
+            return 1
+    if not items:
+        print("No categories yet. The admin adds them in the admin area, or use --create-category.")
+        return 0
+    width = max(len(item.name) for item in items)
+    width = max(width, len("Chủ đề"))
+    print(f"{'#':>2}  {'ID':<36}  {'Chủ đề':<{width}}  {'Bài':>4}")
+    for number, item in enumerate(items, start=1):
+        print(f"{number:>2}  {item.id!s:<36}  {item.name:<{width}}  {item.lessonCount:>4}")
+    return 0
+
+
 def import_audio(
     folder: str,
     *,
     dry_run: bool,
-    category: str | None = None,
+    category: CategoryRequest | None = None,
     token_store: TokenStore,
     config_dir: Path | None,
     steps_factory: StepsFactory,
     sleep: Callable[[float], None] = time.sleep,
+    ask: Callable[[str], str] | None = None,
 ) -> int:
-    """`worker import-audio <folder> [--dry-run] [--category NAME]`
-    (spec 002 contracts/import-audio-cli.md)."""
+    """`worker import-audio <folder> [--dry-run] [--category-id UUID | --category NAME
+    [--create-category]]` (spec 002 contracts/import-audio-cli.md, spec 006 contracts/worker-cli.md).
+    `ask`: the category picker's input at a terminal; None = no terminal."""
     loaded = _load_run_settings(config_dir)
     if isinstance(loaded, int):
         return loaded
@@ -217,6 +393,7 @@ def import_audio(
             state_dir=config_dir or DEFAULT_CONFIG_DIR,
             work_root=Path(config.audioDir) if config.audioDir else None,
             out=lambda line: print(line, flush=True),
+            ask=ask,
         )
         summary = importer.run(Path(folder).expanduser().resolve(), dry_run=dry_run, category=category)
     if summary.error:
@@ -234,7 +411,8 @@ def main(
     config_dir: Path | None = None,
     steps_factory: StepsFactory | None = None,
 ) -> int:
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    args = parser.parse_args(argv)
     if args.command == "version":
         from worker import __version__
 
@@ -255,17 +433,42 @@ def main(
             delay=not args.no_delay,
             steps_factory=steps_factory or build_steps,
         )
+    if args.command == "serve":
+        return serve(
+            token_store=token_store or KeychainTokenStore(),
+            config_dir=config_dir,
+            steps_factory=steps_factory or build_steps,
+        )
+    if args.command == "status":
+        return status(config_dir=config_dir)
+    if args.command == "categories":
+        return categories(token_store=token_store or KeychainTokenStore(), config_dir=config_dir, sleep=sleep)
     if args.command == "import-audio":
+        check_category_args(parser, args)
+        request: CategoryRequest | None = None
+        if args.category_id:
+            request = CategoryRequest(category_id=args.category_id)
+        elif args.category:
+            request = CategoryRequest(name=args.category, create=args.create_category)
         return import_audio(
             args.folder,
             dry_run=args.dry_run,
-            category=args.category,
+            category=request,
+            ask=input if _at_terminal() else None,
             token_store=token_store or KeychainTokenStore(),
             config_dir=config_dir,
             steps_factory=steps_factory or build_steps,
             sleep=sleep,
         )
     return 1
+
+
+def _at_terminal() -> bool:
+    """stdin and stdout are a terminal (someone can answer the category picker)."""
+    try:
+        return sys.stdin.isatty() and sys.stdout.isatty()
+    except (AttributeError, ValueError):
+        return False
 
 
 if __name__ == "__main__":

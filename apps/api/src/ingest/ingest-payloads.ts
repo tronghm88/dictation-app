@@ -18,6 +18,7 @@ export const INGEST_SCHEMAS = {
   JobFail: defSchema('JobFail'),
   JobStageRequest: defSchema('JobStageRequest'),
   EnrichSentencesResult: defSchema('EnrichSentencesResult'),
+  ListYoutubeSourceResult: defSchema('ListYoutubeSourceResult'),
 } as const;
 
 export interface WordIn {
@@ -66,7 +67,7 @@ export interface TranscribeResultIn {
 }
 
 export interface JobsNextRequestIn {
-  types: Array<'transcribe' | 'transcribe_audio' | 'estimate_level' | 'enrich_sentences'>;
+  types: Array<'transcribe' | 'transcribe_audio' | 'estimate_level' | 'enrich_sentences' | 'list_youtube_source'>;
 }
 
 /** A vocabulary item of one sentence of an `enrich_sentences` result (spec 005 research R7). */
@@ -88,10 +89,70 @@ export interface EnrichSentencesResultIn {
   sentences: Array<{ segmentId: string; translationVi: string | null; vocab: EnrichVocabItemIn[] }>;
 }
 
-export type JobFailCode = 'too_long' | 'not_audio' | 'no_speech' | 'not_english' | 'download_failed' | 'other';
+export type JobFailCode =
+  | 'too_long'
+  | 'not_audio'
+  | 'no_speech'
+  | 'not_english'
+  | 'download_failed'
+  | 'other'
+  // spec 006 research R5: lasting YouTube reasons, a bad payload, a list that cannot be read
+  | 'video_unavailable'
+  | 'members_only'
+  | 'age_restricted'
+  | 'not_embeddable'
+  | 'geo_blocked'
+  | 'invalid_payload'
+  | 'list_not_found'
+  // spec 006 research R2, R6: queued again, the attempt is not counted
+  | 'youtube_limited'
+  | 'worker_stopped';
 
-/** Codes that end the job at once (no retry) and give the quota slot back (spec 004 research R6). */
-export const FINAL_FAIL_CODES: ReadonlySet<JobFailCode> = new Set(['too_long', 'not_audio', 'no_speech', 'not_english']);
+/** Codes that end the job at once (no retry) and give the quota slot back (spec 004 research R6,
+ * spec 006 research R5). */
+export const FINAL_FAIL_CODES: ReadonlySet<JobFailCode> = new Set([
+  'too_long',
+  'not_audio',
+  'no_speech',
+  'not_english',
+  'video_unavailable',
+  'members_only',
+  'age_restricted',
+  'not_embeddable',
+  'geo_blocked',
+  'invalid_payload',
+  'list_not_found',
+]);
+
+/** Codes that put the job back in the queue without counting the attempt (spec 006 research R2,
+ * R6): the worker was stopped, or YouTube limited the machine. */
+export const UNCOUNTED_FAIL_CODES: ReadonlySet<JobFailCode> = new Set(['youtube_limited', 'worker_stopped']);
+
+/** Final codes after which a playlist video is left out, not failed (spec 006 research R5). */
+export const LASTING_YOUTUBE_CODES: ReadonlySet<string> = new Set([
+  'too_long',
+  'video_unavailable',
+  'members_only',
+  'age_restricted',
+  'not_embeddable',
+  'geo_blocked',
+]);
+
+/** One video of a `list_youtube_source` result (spec 006 contracts/ingest-api-delta.md §4). */
+export interface ListYoutubeSourceItemIn {
+  youtubeId: string;
+  title: string | null;
+  durationS: number | null;
+  liveStatus: 'not_live' | 'is_live' | 'is_upcoming' | 'was_live' | 'post_live' | null;
+  availability: string | null;
+}
+
+/** `POST /ingest/jobs/{id}/result` of a `list_youtube_source` job. */
+export interface ListYoutubeSourceResultIn {
+  title: string | null;
+  truncated: boolean;
+  items: ListYoutubeSourceItemIn[];
+}
 
 export interface JobFailIn {
   error: string;

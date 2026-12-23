@@ -8,10 +8,11 @@ import { AudioIngestService } from './audio-ingest.service';
 import { IngestRateLimitGuard } from './ingest-rate-limit.guard';
 import { IngestController } from './ingest.controller';
 import { IngestService } from './ingest.service';
+import { LibraryCategoriesController } from './library-categories.controller';
 
 @Module({
   imports: [DevicesModule, JobsModule, AudioModule, AuditModule],
-  controllers: [IngestController, AudioIngestController],
+  controllers: [IngestController, AudioIngestController, LibraryCategoriesController],
   providers: [IngestService, IngestRateLimitGuard, AudioIngestService],
 })
 export class IngestModule {}

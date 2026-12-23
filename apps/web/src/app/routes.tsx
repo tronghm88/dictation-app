@@ -36,7 +36,7 @@ const adminRoute: RouteObject = {
   path: '/admin',
   lazy: async () => ({ Component: (await admin()).AdminRoot }),
   children: [
-    { index: true, element: <Navigate to="/admin/users" replace /> },
+    { index: true, element: <Navigate to="/admin/dashboard" replace /> },
     { path: 'login', lazy: async () => ({ Component: (await admin()).AdminLoginPage }) },
     {
       lazy: async () => ({ Component: (await admin()).RequireAdmin }),
@@ -44,12 +44,15 @@ const adminRoute: RouteObject = {
         {
           lazy: async () => ({ Component: (await admin()).AdminLayout }),
           children: [
+            { path: 'dashboard', lazy: async () => ({ Component: (await admin()).DashboardPage }) },
             { path: 'users', lazy: async () => ({ Component: (await admin()).UsersPage }) },
             { path: 'library', lazy: async () => ({ Component: (await admin()).LibraryPage }) },
             {
               path: 'library/:id',
               lazy: async () => ({ Component: (await admin()).LibraryLessonPage }),
             },
+            { path: 'imports', lazy: async () => ({ Component: (await admin()).ImportsPage }) },
+            { path: 'imports/:id', lazy: async () => ({ Component: (await admin()).ImportPage }) },
             { path: 'categories', lazy: async () => ({ Component: (await admin()).CategoriesPage }) },
             { path: 'suggestions', lazy: async () => ({ Component: (await admin()).SuggestionsPage }) },
             {

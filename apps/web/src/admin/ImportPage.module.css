@@ -1,0 +1,149 @@
+/*
+ * One import (spec 006 US3; design-system/dictation-admin/MASTER.md).
+ * Shared primitives come from ui/ui.module.css; only page-specific rules live here. Tokens only.
+ */
+
+.back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.summary {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.summary > :global(.alert-error),
+.summary > :global(.alert-info) {
+  margin: 0;
+}
+
+.summaryHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.source {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 0.875rem;
+}
+
+.confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.confirmText {
+  margin: 0;
+  font-weight: 500;
+  line-height: 1.5;
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.counts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+
+.count {
+  padding: 8px 12px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius);
+}
+
+.count dt {
+  color: var(--color-muted);
+  font-size: 0.8125rem;
+}
+
+.count dd {
+  margin: 2px 0 0;
+  font-weight: 600;
+  text-align: left;
+}
+
+.reasons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--color-muted);
+  font-size: 0.875rem;
+}
+
+/* ui.num right-aligns numbers, but `.table td` (two selectors) wins over it: repeat the class. */
+.numCell.numCell {
+  text-align: right;
+}
+
+.titleCell {
+  min-width: 200px;
+}
+
+.titleLink {
+  font-weight: 600;
+  color: var(--color-text);
+  text-decoration: none;
+}
+
+.titleLink:hover {
+  color: var(--color-primary);
+  text-decoration: underline;
+}
+
+.nowrapCell {
+  white-space: nowrap;
+}
+
+.reasonCell {
+  min-width: 160px;
+  color: var(--color-muted);
+}
+
+.pager {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.pager > * {
+  white-space: nowrap;
+}
+
+/* The dialog is a role="dialog" element (not native <dialog>), so position it as a modal. */
+.modal {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  margin: auto;
+  width: min(480px, calc(100vw - 32px));
+  height: fit-content;
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  box-shadow:
+    var(--shadow-dialog),
+    0 0 0 100vmax rgb(15 23 42 / 0.45); /* same scrim as ui.dialog::backdrop */
+}
+
+.question {
+  margin: 0;
+  font-weight: 500;
+  line-height: 1.5;
+}
