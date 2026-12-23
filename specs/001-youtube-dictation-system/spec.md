@@ -455,7 +455,11 @@ completed lesson, one with neither) and check the streak and heatmap.
   primary speed (Tab), replaying at the secondary speed (Shift+Tab), replaying the selected
   range, picking a 2-second range and playing it (Alt+1 … Alt+9), resetting the range (Alt+0),
   previous/next sentence and checking; the shortcut panel lists them. Cmd+Tab is not used: macOS
-  keeps it for switching apps. [F-09] (changed 2026-12-23, #20261223-104558; was: "…replaying the selected range,
+  keeps it for switching apps. On the lesson page Tab and Shift+Tab only replay: wherever the
+  focus is, they play the sentence, move the focus to the answer box (read-only once the sentence is
+  finished) and never move it to another component; inside another text field, a dropdown or a form
+  they keep their normal behaviour (added 2026-12-23, #20261223-131105; was: Tab worked only inside
+  the answer box). [F-09] (changed 2026-12-23, #20261223-104558; was: "…replaying the selected range,
   previous/next sentence and checking.") (changed 2026-12-10, #20261210-104042; was: "The system MUST provide keyboard
   shortcuts for replaying the sentence, replaying the selected range, previous/next sentence and
   checking.")

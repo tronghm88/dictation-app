@@ -271,10 +271,9 @@ export function Practice(props: PracticeProps) {
   const runShortcut = useEffectEvent((action: ShortcutAction) => {
     switch (action) {
       case 'replay':
-        play('full');
-        break;
       case 'replaySlow':
-        play('slow');
+        play(action === 'replay' ? 'full' : 'slow');
+        answerRef.current?.focus();
         break;
       case 'replayRange':
         playRange();
@@ -450,7 +449,8 @@ export function Practice(props: PracticeProps) {
           className={styles.answer}
           data-dictation-answer="true"
           value={text}
-          disabled={done || attempt.loading}
+          disabled={attempt.loading}
+          readOnly={done}
           placeholder="Nhập những gì bạn nghe được… (Enter: kiểm tra · Tab: nghe lại · Esc: rời ô nhập)"
           spellCheck={false}
           autoComplete="off"

@@ -243,6 +243,47 @@ describe('LessonPage practice (US2)', () => {
     await waitFor(() => expect(calls(fetch, 'POST', '/attempts')).toHaveLength(1));
   });
 
+  it('Tab only replays, from anywhere, and focuses the answer box (#20261223-131105)', async () => {
+    const user = userEvent.setup();
+    await openLesson();
+    screen.getByRole('button', { name: 'Ẩn video' }).focus();
+    fakePlayer.calls = [];
+    await user.keyboard('{Tab}');
+    expect(fakePlayer.calls).toContain('seek 0.80');
+    expect(answerBox()).toHaveFocus();
+    answerBox().blur();
+    fakePlayer.calls = [];
+    await user.keyboard('{Shift>}{Tab}{/Shift}');
+    expect(fakePlayer.calls).toContain('rate 0.75');
+    expect(answerBox()).toHaveFocus();
+  });
+
+  it('Tab replays and focuses the read-only box of a correct sentence; Enter moves on (#20261223-131105)', async () => {
+    const user = userEvent.setup();
+    await openLesson();
+    await user.type(answerBox(), 'i am twenty years old{Enter}');
+    expect(answerBox()).toHaveAttribute('readonly');
+    fakePlayer.calls = [];
+    await user.keyboard('{Tab}');
+    expect(fakePlayer.calls).toContain('seek 0.80');
+    expect(answerBox()).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(await screen.findByText(/^Câu 2 \//)).toBeInTheDocument();
+  });
+
+  it('Tab keeps its normal behaviour inside a form (#20261223-131105)', async () => {
+    const user = userEvent.setup();
+    await openLesson();
+    await user.click(screen.getByRole('button', { name: 'Báo đáp án sai' }));
+    const form = screen.getByRole('form', { name: 'Báo đáp án sai' });
+    const first = form.querySelector<HTMLElement>('input, textarea, button')!;
+    first.focus();
+    fakePlayer.calls = [];
+    await user.keyboard('{Tab}');
+    expect(fakePlayer.calls).toEqual([]);
+    expect(answerBox()).not.toHaveFocus();
+  });
+
   it('Enter checks; a wrong answer says "Chưa đúng" only; Shift+Enter adds a new line', async () => {
     const user = userEvent.setup();
     await openLesson();
