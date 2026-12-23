@@ -264,12 +264,20 @@ describe('LessonPage practice (US2)', () => {
     expect(screen.getByTestId('attempt-counts')).toHaveTextContent('kiểm tra 0 lần');
   });
 
-  it('a correct answer moves to the next sentence and plays it after 1 s (#20261210-104042)', async () => {
+  it('a correct answer stays; a second Enter moves on and plays after 1 s (#20261223-105847)', async () => {
     const user = userEvent.setup();
     const { fetch } = await openLesson();
     await user.type(answerBox(), 'i am TWENTY years old!{Enter}');
     await waitFor(() => expect(calls(fetch, 'POST', '/attempts/att-1/finish')).toHaveLength(1));
-    // Moves on as soon as the result is saved; the previous result is announced.
+    // Stays on the sentence so the learner can read the answer and the translation.
+    const shown = await screen.findByTestId('sentence-result');
+    expect(within(shown).getByText('Tôi 20 tuổi.')).toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, 1300));
+    expect(screen.getByText('Câu 1 / 2')).toBeInTheDocument();
+    expect(fakePlayer.calls).not.toContain('seek 2.80');
+    expect(screen.getByRole('button', { name: 'Tiếp theo ⏎' })).toHaveFocus();
+    // Enter moves on; the previous result is announced.
+    await user.keyboard('{Enter}');
     expect(await screen.findByText('Câu 2 / 2')).toBeInTheDocument();
     expect(screen.getByRole('status', { name: 'Kết quả câu trước' })).toHaveTextContent(
       'Câu 1 chính xác · 100 điểm',
@@ -299,11 +307,22 @@ describe('LessonPage practice (US2)', () => {
     const user = userEvent.setup();
     await openLesson();
     await user.type(answerBox(), 'i am twenty years old{Enter}');
+    await user.click(await screen.findByRole('button', { name: 'Tiếp theo ⏎' }));
     expect(await screen.findByText('Câu 2 / 2')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Nghe lại câu' }));
     await new Promise((r) => setTimeout(r, 1300));
     expect(fakePlayer.calls.filter((c) => c === 'seek 2.80')).toHaveLength(1);
     expect(screen.getByTestId('attempt-counts')).toHaveTextContent('nghe lại 0 lần / kiểm tra 0 lần');
+  });
+
+  it('a skipped sentence moves on without playing by itself (#20261223-105847)', async () => {
+    const user = userEvent.setup();
+    await openLesson();
+    await user.click(screen.getByRole('button', { name: 'Bỏ qua' }));
+    await user.click(await screen.findByRole('button', { name: 'Tiếp theo ⏎' }));
+    expect(await screen.findByText('Câu 2 / 2')).toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, 1300));
+    expect(fakePlayer.calls).not.toContain('seek 2.80');
   });
 
   it('stays on the sentence when the result cannot be saved (#20261210-104042)', async () => {
@@ -661,6 +680,7 @@ describe('LessonPage vocabulary (US4, T100)', () => {
     const user = userEvent.setup();
     await openLesson(vocabBackend());
     await user.type(answerBox(), 'i am twenty years old{Enter}');
+    await user.click(await screen.findByRole('button', { name: 'Tiếp theo ⏎' }));
     expect(await screen.findByText('Câu 2 / 2')).toBeInTheDocument();
     const panel = await screen.findByTestId('vocab-panel');
     expect(panel).not.toHaveAttribute('open');

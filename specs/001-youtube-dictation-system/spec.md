@@ -524,14 +524,17 @@ completed lesson, one with neither) and check the streak and heatmap.
   when a level unlocks, and show "More hints unlocked"; it MUST NOT show progress bars,
   percentages, level names or remaining counts. [H-02]
 - **FR-045**: Checking MUST happen only on Enter (Shift+Enter adds a new line). [H-03]
-- **FR-045a**: When Enter gives a correct answer and its result is saved, the app MUST open the
-  next sentence at once and play it by itself after 1 s, as its first (uncounted) play; a play by
-  the learner within that second replaces the automatic one. The next sentence MUST show "Câu n
-  chính xác · x điểm" until the learner types. Skip and "Xem cả câu" MUST stay on the sentence so
-  its answer can be read; a failed save MUST stay with the retry button; the last sentence MUST
-  stay. A finished sentence's result (translation, faded words) is shown when it is opened from
-  the sentence list (US2 scenario 4). (added 2026-12-10, #20261210-104042; was: the result stayed
-  on screen and a second Enter moved on)
+- **FR-045a**: When Enter gives a correct answer, the app MUST stay on the sentence and show its
+  result; it MUST NOT open the next sentence by itself. When the learner then presses Enter or
+  "Tiếp theo", the app MUST open the next sentence and play it by itself after 1 s, as its first
+  (uncounted) play; a play by the learner within that second replaces the automatic one. The next
+  sentence MUST show "Câu n chính xác · x điểm" until the learner types. Skip, "Xem cả câu" and a
+  sentence finished earlier stay until the learner moves, with no automatic play; a failed save
+  keeps the retry button; the last sentence stays. A finished sentence's result (translation,
+  faded words) is also shown when it is opened from the sentence list (US2 scenario 4).
+  (added 2026-12-10, #20261210-104042) (changed 2026-12-23, #20261223-105847; was: "When Enter
+  gives a correct answer and its result is saved, the app MUST open the next sentence at once and
+  play it by itself after 1 s…")
 - **FR-046**: The hint area MUST follow rules H-04 to H-09 of the PRD (update timing, ordered
   matching, near-miss words, any-position words, single-word reveal, proper-noun chips).
 - **FR-046a**: At level 1 or higher, a typed word that takes the place of an expected word and is

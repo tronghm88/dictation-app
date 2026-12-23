@@ -182,13 +182,9 @@ export function Practice(props: PracticeProps) {
     return () => clearTimeout(t);
   }, [unlocked]);
 
-  // A correct answer, once saved, moves on to the next sentence (#20261210-104042). Skip and
-  // "show answer" stay so the learner can read the answer; a save error stays to offer a retry.
-  const correctSaved = attempt.savedOutcome === 'completed';
-  const onCorrectNext = useEffectEvent(() => props.onCorrectNext(index + 1, attempt.score));
-  useEffect(() => {
-    if (correctSaved && !isLast) onCorrectNext();
-  }, [correctSaved, isLast]);
+  // Answered correctly here: the result stays until the learner moves on (#20261223-105847), and
+  // that move plays the next sentence. Not for skip, "show answer" or a sentence finished earlier.
+  const justCorrect = useRef(false);
 
   // Reached by a correct answer: play once, after a short pause.
   const autoPlayed = useRef(false);
@@ -243,10 +239,13 @@ export function Practice(props: PracticeProps) {
 
   function enter() {
     if (done) {
-      if (!isLast) props.onGo(index + 1);
+      if (isLast) return;
+      if (justCorrect.current) props.onCorrectNext(index + 1, attempt.score);
+      else props.onGo(index + 1);
       return;
     }
     const outcome = attempt.check(text);
+    if (outcome === 'correct') justCorrect.current = true;
     if (outcome === 'empty') setNotice('empty');
     else if (outcome === 'incorrect' || outcome === 'hint') {
       setNotice('incorrect');
@@ -259,6 +258,7 @@ export function Practice(props: PracticeProps) {
 
   function redo() {
     attempt.redo();
+    justCorrect.current = false;
     setText('');
     setHintText('');
     setStale(false);
