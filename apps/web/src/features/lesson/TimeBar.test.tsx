@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import { TimeBar } from './TimeBar';
+import { TimeBar, rangeForSlot } from './TimeBar';
 import type { RelativeRange } from './TimeBar';
 
 function Harness({ duration = 4, initial = { from: 0, to: 4 } }) {
@@ -112,5 +112,24 @@ describe('TimeBar (FR-023, T074)', () => {
     expect(screen.getByRole('tooltip')).toHaveTextContent('0,1 s');
     act(() => start().blur());
     expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+  });
+});
+
+describe('rangeForSlot (#20261223-104558)', () => {
+  it('gives the N-th 2-second part, cut at the sentence end', () => {
+    expect(rangeForSlot(1, 7, 0.5)).toEqual({ from: 0, to: 2 });
+    expect(rangeForSlot(2, 7, 0.5)).toEqual({ from: 2, to: 4 });
+    expect(rangeForSlot(4, 7, 0.5)).toEqual({ from: 6, to: 7 });
+    expect(rangeForSlot(1, 1.5, 0.5)).toEqual({ from: 0, to: 1.5 });
+  });
+
+  it('moves the start back to keep the minimum length', () => {
+    expect(rangeForSlot(4, 6.2, 0.5)).toEqual({ from: 5.7, to: 6.2 });
+  });
+
+  it('gives null for a part that starts at or after the end', () => {
+    expect(rangeForSlot(5, 7, 0.5)).toBeNull();
+    expect(rangeForSlot(4, 6, 0.5)).toBeNull();
+    expect(rangeForSlot(9, 15, 0.5)).toBeNull();
   });
 });

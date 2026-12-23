@@ -10,7 +10,7 @@ import { FullRangeIcon, HideVideoIcon, NextIcon, PlayIcon, PlaySecondaryIcon, Pr
 import { CorrectAnswerForm, ReportForm } from './SentenceActions';
 import { shortcutFor, targetKind } from './shortcuts';
 import type { ShortcutAction } from './shortcuts';
-import { TimeBar } from './TimeBar';
+import { TimeBar, rangeForSlot } from './TimeBar';
 import type { RelativeRange } from './TimeBar';
 import { useAttempt } from './useAttempt';
 import { SENTENCE_ATTR } from './VocabPanel';
@@ -231,11 +231,11 @@ export function Practice(props: PracticeProps) {
     answerRef.current?.focus();
   }
 
-  function playRange(speed = rate) {
+  function playRange(speed = rate, chosen: RelativeRange = range) {
     if (!player.controller) return;
     const played = player.controller.playRange(
       span,
-      { fromS: segment.start + range.from, toS: segment.start + range.to },
+      { fromS: segment.start + chosen.from, toS: segment.start + chosen.to },
       speed,
     );
     attempt.registerRangePlay(played);
@@ -291,6 +291,16 @@ export function Practice(props: PracticeProps) {
       case 'leaveAnswer':
         answerRef.current?.blur();
         break;
+      case 'resetRange':
+        setRange({ from: 0, to: round1(duration) });
+        break;
+      default: {
+        // Alt+1 … Alt+9: pick the 2-second part and play it (#20261223-104558).
+        const chosen = rangeForSlot(Number(action.slice('range'.length)), duration, props.minRangeS);
+        if (!chosen || !canPlay) break;
+        setRange(chosen);
+        playRange(rate, chosen);
+      }
     }
   });
 

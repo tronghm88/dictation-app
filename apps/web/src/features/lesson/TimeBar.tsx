@@ -18,6 +18,18 @@ interface TimeBarProps {
   disabled?: boolean;
 }
 
+/** Length of a range picked with Alt+1 … Alt+9 (#20261223-104558). */
+export const RANGE_SLOT_S = 2;
+
+/** The `slot`-th 2-second part of the sentence (1-based), or `null` past its end (#20261223-104558). */
+export function rangeForSlot(slot: number, duration: number, minLength: number): RelativeRange | null {
+  const end = round1(duration);
+  const from = round1((slot - 1) * RANGE_SLOT_S);
+  if (from >= end) return null;
+  const to = Math.min(round1(slot * RANGE_SLOT_S), end);
+  return { from: Math.max(0, round1(Math.min(from, to - minLength))), to };
+}
+
 type Handle = 'from' | 'to';
 
 const STEP_S = 0.1;

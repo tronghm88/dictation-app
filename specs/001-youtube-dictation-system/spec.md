@@ -146,6 +146,10 @@ or computer at the right sentence.
 10. **Given** a completed lesson, **When** the learner restarts it or redoes one sentence,
    **Then** a new attempt starts with hints and replay count at 0, and earlier attempts stay in
    the history.
+11. **Given** a 7-second sentence, **When** the learner presses Alt+2, **Then** the range becomes
+   2.0 s – 4.0 s and plays at once, without counting as a replay; Alt+4 gives 6.0 s – 7.0 s,
+   Alt+5 does nothing, and Alt+0 sets the whole sentence again. [F-07, F-09] (added 2026-12-23,
+   #20261223-104558)
 
 ---
 
@@ -435,6 +439,12 @@ completed lesson, one with neither) and check the streak and heatmap.
   button MUST be highlighted and play (either speed), Tab and Shift+Tab MUST play the range;
   these are range plays and do not count toward the hint ladder or the score. The reset-range
   button MUST set the range back to the whole sentence. (added 2026-12-10, #20261210-104042)
+- **FR-023b**: Alt+N (N = 1–9; Option+N on a Mac) MUST set the range to the N-th 2-second part
+  of the sentence (2N−2 s to 2N s from its start, cut at its end; the start moves back if the
+  part is shorter than the minimum range length) and MUST play it at once at the primary speed,
+  as a range play. A part that starts at or after the sentence end MUST do nothing. Alt+0 MUST
+  set the range back to the whole sentence without playing. The keys work in the answer box and
+  outside it, not in other text fields, and type no character. (added 2026-12-23, #20261223-104558)
 - **FR-024**: Learners MUST be able to choose two playback speeds between 0.5x and 1x, limited
   to the speeds the player supports: a primary speed (default 1x) used by play and Tab, and a
   secondary speed (default 0.75x, or the lowest supported speed) used by Shift+Tab and the
@@ -443,8 +453,10 @@ completed lesson, one with neither) and check the streak and heatmap.
   limited to the speeds the player supports.")
 - **FR-025**: The system MUST provide keyboard shortcuts for replaying the sentence at the
   primary speed (Tab), replaying at the secondary speed (Shift+Tab), replaying the selected
-  range, previous/next sentence and checking. Cmd+Tab is not used: macOS keeps it for switching
-  apps. [F-09] (changed 2026-12-10, #20261210-104042; was: "The system MUST provide keyboard
+  range, picking a 2-second range and playing it (Alt+1 … Alt+9), resetting the range (Alt+0),
+  previous/next sentence and checking; the shortcut panel lists them. Cmd+Tab is not used: macOS
+  keeps it for switching apps. [F-09] (changed 2026-12-23, #20261223-104558; was: "…replaying the selected range,
+  previous/next sentence and checking.") (changed 2026-12-10, #20261210-104042; was: "The system MUST provide keyboard
   shortcuts for replaying the sentence, replaying the selected range, previous/next sentence and
   checking.")
 - **FR-025a**: The lesson page MUST have two desktop columns: the practice column, and a right

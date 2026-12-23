@@ -101,3 +101,39 @@ test('@fast-20261223-064848 the shortcut panel starts collapsed and expands on c
   await expect(help.getByText('Shift+Enter')).toBeHidden();
   await context.close();
 });
+
+test('@fast-20261223-104558 Alt+1…9 pick a 2-second range and play it; Alt+0 resets', async ({ browser }) => {
+  const context = await browser.newContext({ ...devices['Desktop Chrome'] });
+  // One 7-second sentence (1 s – 8 s).
+  await prepare(context, new FakeBackend([seg(1, 1, 8, 'A rather long sentence for ranges.', 'Một câu dài.')]));
+  const page = await context.newPage();
+  await page.goto(lessonUrl);
+  await expect(page.getByText('Câu 1 / 1')).toBeVisible();
+
+  const start = page.getByRole('slider', { name: 'Bắt đầu đoạn' });
+  const end = page.getByRole('slider', { name: 'Kết thúc đoạn' });
+  const reset = page.getByRole('button', { name: 'Chọn lại cả câu' });
+  await answerBox(page).focus();
+  await page.keyboard.press('Alt+Digit2');
+  await expect(start).toHaveAttribute('aria-valuenow', '2');
+  await expect(end).toHaveAttribute('aria-valuenow', '4');
+  await expect(reset).toHaveAttribute('data-active', 'true');
+  await expect.poll(() => ytCalls(page)).toContain('seek 2.80');
+  await expect(answerBox(page)).toHaveValue('');
+  await expect(counter(page)).toHaveText('nghe lại 0 lần / kiểm tra 0 lần');
+
+  await page.keyboard.press('Alt+Digit4');
+  await expect(start).toHaveAttribute('aria-valuenow', '6');
+  await expect(end).toHaveAttribute('aria-valuenow', '7');
+
+  await page.keyboard.press('Alt+Digit0');
+  await expect(start).toHaveAttribute('aria-valuenow', '0');
+  await expect(end).toHaveAttribute('aria-valuenow', '7');
+  await expect(reset).toHaveAttribute('data-active', 'false');
+
+  const help = page.getByRole('complementary', { name: 'Phím tắt' });
+  await help.getByText('Phím tắt').click();
+  await expect(help.getByText('Alt+1…9')).toBeVisible();
+  await expect(help.getByText('Alt+0')).toBeVisible();
+  await context.close();
+});
