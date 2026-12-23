@@ -3,7 +3,7 @@
 import { devices, expect, test } from '@playwright/test';
 import { FakeBackend, SEG, answerBox, counter, lessonUrl, prepare, result, seg } from './support';
 
-test('desktop dictation: check, skip, correct the answer, resume in a new browser', async ({ browser }) => {
+test('desktop dictation: check, skip, correct the answer, resume in a new browser @fast-20261223-105847', async ({ browser }) => {
   const backend = new FakeBackend();
   const desktop = await browser.newContext({ ...devices['Desktop Chrome'] });
   await prepare(desktop, backend);
@@ -27,7 +27,12 @@ test('desktop dictation: check, skip, correct the answer, resume in a new browse
   await expect.poll(() => backend.finishes.length).toBe(1);
   expect(backend.finishes[0]).toMatchObject({ outcome: 'completed', firstSubmitText: 'I am twenty' });
 
-  // Correct → the next sentence opens by itself and plays after 1 s (#20261210-104042).
+  // Correct → the result stays to be read (#20261223-105847); Enter opens the next sentence,
+  // which plays after 1 s (#20261210-104042).
+  await expect(result(page).getByText('Chính xác!')).toBeVisible();
+  await page.waitForTimeout(1500);
+  await expect(page.getByText('Câu 1 / 3')).toBeVisible();
+  await page.keyboard.press('Enter');
   await expect(page.getByText('Câu 2 / 3')).toBeVisible();
   await expect(page.getByRole('status', { name: 'Kết quả câu trước' })).toHaveText(
     '✅ Câu 1 chính xác · 100 điểm',
@@ -52,6 +57,7 @@ test('desktop dictation: check, skip, correct the answer, resume in a new browse
   await page.getByRole('button', { name: 'Làm lại câu này' }).click();
   await answerBox(page).fill('she sells shells on the shore');
   await answerBox(page).press('Enter');
+  await page.getByRole('button', { name: 'Tiếp theo ⏎' }).click();
 
   // Sentence 3 (reached by the correct answer): the automatic play is its first play;
   // then one replay and one wrong check (still level 0: 2 replays would open the first hint,
@@ -111,6 +117,7 @@ test('scores after reload; restart lesson starts a new pass and keeps old attemp
   await expect(page.getByText('Câu 1 / 3')).toBeVisible();
   await answerBox(page).fill('I am twenty');
   await answerBox(page).press('Enter');
+  await page.getByRole('button', { name: 'Tiếp theo ⏎' }).click();
   await expect(page.getByText('Câu 2 / 3')).toBeVisible();
   await page.getByRole('button', { name: 'Bỏ qua', exact: true }).click();
   await expect(result(page).getByText('Đã bỏ qua')).toBeVisible();
@@ -181,6 +188,7 @@ test('@fast-20261211-165505 the padding stops at the middle of a short silence b
   await answerBox(page).press('Enter');
 
   // Sentence 2 plays by itself and starts at 2.14 s, not at 1.98 s.
+  await page.getByRole('button', { name: 'Tiếp theo ⏎' }).click();
   await expect(page.getByText('Câu 2 / 2')).toBeVisible();
   await expect
     .poll(() => page.evaluate(() => (window as unknown as { __ytCalls: string[] }).__ytCalls))

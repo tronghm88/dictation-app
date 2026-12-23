@@ -108,11 +108,13 @@ test('audio lesson: placeholder, sentence stop, speeds, range, shortcuts, check 
   await page.getByRole('button', { name: 'Ẩn video' }).click();
   await expect(page.getByTestId('audio-placeholder')).toBeVisible();
 
-  // Check: correct → next sentence opens and plays by itself from 2.8 s.
+  // Check: correct → stays; "Tiếp theo" opens the next sentence, which plays from 2.8 s.
   await answerBox(page).fill('I am twenty');
   await answerBox(page).press('Enter');
   await expect.poll(() => backend.finishes.length).toBe(1);
   expect(backend.finishes[0]).toMatchObject({ outcome: 'completed' });
+  await expect(page.getByText('Câu 1 / 3')).toBeVisible();
+  await page.getByRole('button', { name: 'Tiếp theo ⏎' }).click();
   await expect(page.getByText('Câu 2 / 3')).toBeVisible();
   await expect.poll(async () => (await audioState(page)).seeks).toContain(2.8);
   await expect.poll(() => backend.currentSegmentIdx).toBe(1);
