@@ -121,6 +121,17 @@
   margin: 6px 0;
 }
 
+.quizSection {
+  margin-top: 24px;
+}
+
+.dialogActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 .pager {
   display: flex;
   align-items: center;

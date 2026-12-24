@@ -9,6 +9,8 @@ from datetime import date
 from pathlib import Path
 
 import pytest
+from quiz_fakes import SETTINGS as QUIZ_SETTINGS
+from quiz_fakes import FakeQuizLlm, is_quiz_prompt
 
 from worker.api_client import ApiUnavailable, Conflict, DailyCapReached, ValidationRejected
 from worker.config import WorkerConfig
@@ -49,6 +51,7 @@ class FakeClient:
         self.types_asked: list[list[str]] = []
         self.cooldown_answer = None  # what post_fail returns (spec 006 cool-down)
         self.list_results: list = []
+        self.quiz_results: list = []
 
     def next_job(self, types):
         self.types_asked.append(list(types))
@@ -79,6 +82,11 @@ class FakeClient:
 
     def post_list_result(self, job_id, result):
         self.list_results.append((job_id, result))
+
+    def post_quiz_result(self, job_id, result):
+        if self.result_error:
+            raise self.result_error
+        self.quiz_results.append((job_id, result))
 
     def post_stage(self, job_id, stage):
         self.stages.append((job_id, stage))
@@ -165,10 +173,13 @@ class FakeLlm:
         # answer to the level prompt (spec 004 R12); None: the level prompt is not expected
         self.level_answer = level_answer
         self.level_prompts: list[str] = []
+        self.quiz = FakeQuizLlm()  # answers the listening-quiz prompts (spec 007)
 
-    def complete(self, prompt: str) -> str:
+    def complete(self, prompt: str, max_tokens: int | None = None) -> str:
         if self.error:
             raise self.error
+        if is_quiz_prompt(prompt):
+            return self.quiz.complete(prompt, max_tokens)
         if "Estimate the CEFR level" in prompt:
             self.level_prompts.append(prompt)
             if self.level_answer is None:
@@ -839,8 +850,15 @@ def test_estimate_level_job_with_an_invalid_payload_fails_without_retry(tmp_path
 
 # ---- spec 006: job types, listing job, YouTube cool-down (T048, T059) --------------------
 
-ALL_TYPES = ["transcribe", "transcribe_audio", "estimate_level", "enrich_sentences", "list_youtube_source"]
-NO_YOUTUBE = ["transcribe_audio", "estimate_level", "enrich_sentences"]
+ALL_TYPES = [
+    "transcribe",
+    "transcribe_audio",
+    "estimate_level",
+    "enrich_sentences",
+    "list_youtube_source",
+    "create_quiz",
+]
+NO_YOUTUBE = ["transcribe_audio", "estimate_level", "enrich_sentences", "create_quiz"]
 
 
 def test_asks_for_every_job_type_including_the_listing(tmp_path):
@@ -935,3 +953,121 @@ def test_run_cycle_honours_the_cooldown_and_reports_it(tmp_path):
     runner.run_cycle()
     assert h.client.types_asked == [ALL_TYPES, NO_YOUTUBE]
     assert runner.cooldown_until() == h.client.cooldown_answer
+
+
+# ---- listening quiz (spec 007, T021) ----------------------------------------------------
+
+# the fake lesson is 10 s long, so the minimum length is turned off (4 questions)
+QUIZ_ON = {**QUIZ_SETTINGS, "minDurationS": 0}
+
+
+def quiz_transcribe_job(quiz) -> dict:
+    data = level_job(None)
+    data["payload"]["quiz"] = quiz
+    return data
+
+
+def quiz_job(**changes) -> dict:
+    payload = {
+        "level": "B2",
+        "durationS": 300.0,
+        "sentences": [
+            {"idx": i, "start": i * 5.0, "end": i * 5.0 + 4, "text": f"Invented line {i} about a kite."}
+            for i in range(60)
+        ],
+        "quiz": QUIZ_SETTINGS,
+    }
+    payload.update(changes)
+    return {"jobId": str(uuid.uuid4()), "type": "create_quiz", "attempt": 1, "payload": payload}
+
+
+def test_the_quiz_settings_of_a_transcribe_job_add_the_quiz_to_the_result(tmp_path):
+    h = Harness(tmp_path, jobs=[quiz_transcribe_job(QUIZ_ON)])
+    h.runner().run_once()
+    body = sent_body(h.client.results[0][1])
+    assert body["quiz"]["promptVersion"] == "quiz-v1"
+    assert body["quiz"]["level"] == "B1"  # no level estimate in this job
+    assert len(body["quiz"]["questions"]) == 4
+    assert [stage for _, stage in h.client.stages][-2:] == ["vocabulary", "writing_quiz"]
+    assert h.client.fails == []
+
+
+@pytest.mark.parametrize(
+    "quiz", [None, {**QUIZ_ON, "enabled": False}, {**QUIZ_ON, "maxWords": "many"}, {"enabled": True}, "on"]
+)
+def test_missing_or_invalid_quiz_settings_leave_the_job_as_before(tmp_path, quiz):
+    h = Harness(tmp_path, jobs=[quiz_transcribe_job(quiz)])
+    h.runner().run_once()
+    assert "quiz" not in sent_body(h.client.results[0][1])
+    assert h.steps.llm.quiz.token_limits == []
+    assert "writing_quiz" not in [stage for _, stage in h.client.stages]
+    assert h.client.fails == []
+
+
+def test_a_create_quiz_job_posts_the_quiz_only(tmp_path):
+    h = Harness(tmp_path, jobs=[quiz_job()])
+    h.config = WorkerConfig.model_validate({"dailyVideoLimit": 1, "llmModel": "test-model"})
+    h.runner().run_once()
+    assert h.client.fails == [] and h.client.results == []
+    job_id, result = h.client.quiz_results[0]
+    body = sent_body(result)
+    assert list(body) == ["quiz"]
+    assert body["quiz"]["level"] == "B2"
+    assert body["quiz"]["model"] == "test-model"
+    assert len(body["quiz"]["questions"]) == 6
+    assert h.client.stages == [(job_id, "writing_quiz")]
+    assert h.audio_left() == []
+
+
+def test_a_create_quiz_job_without_a_level_is_written_for_b1(tmp_path):
+    h = Harness(tmp_path, jobs=[quiz_job(level=None)])
+    h.runner().run_once()
+    assert h.client.quiz_results[0][1].quiz.level.root == "B1"
+
+
+def test_a_create_quiz_job_without_sentences_completes_with_no_questions(tmp_path):
+    h = Harness(tmp_path, jobs=[quiz_job(sentences=[])])
+    h.runner().run_once()
+    assert h.client.quiz_results[0][1].quiz.questions == []
+    assert h.client.fails == [] and h.steps.llm.quiz.token_limits == []
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"sentences": [{"idx": -1, "start": 0, "end": 1, "text": "secret kite line"}]},
+        {"quiz": None},
+        {"quiz": {**QUIZ_SETTINGS, "enabled": False}},
+    ],
+)
+def test_an_invalid_or_switched_off_create_quiz_payload_fails_without_retry(tmp_path, changes, caplog):
+    caplog.set_level("DEBUG")
+    h = Harness(tmp_path, jobs=[quiz_job(**changes)])
+    h.runner().run_once()
+    ((_, error, retryable),) = h.client.fails
+    assert retryable is False
+    assert "kite" not in error and "kite" not in caplog.text
+    assert h.client.quiz_results == []
+
+
+def test_a_create_quiz_job_is_retried_when_the_model_does_not_work(tmp_path, caplog):
+    caplog.set_level("DEBUG")
+    h = Harness(tmp_path, jobs=[quiz_job()], llm_error=RuntimeError("secret kite line"))
+    h.runner().run_once()
+    ((_, error, retryable),) = h.client.fails
+    assert retryable is True
+    assert "kite" not in error and "kite" not in caplog.text
+    assert h.client.quiz_results == []
+
+
+def test_an_unexpected_quiz_error_is_retried_and_its_message_is_not_passed_on(tmp_path, caplog, monkeypatch):
+    def broken(*args, **kwargs):
+        raise ValueError("secret kite line")
+
+    monkeypatch.setattr("worker.runner.build_quiz_report", broken)
+    caplog.set_level("DEBUG")
+    h = Harness(tmp_path, jobs=[quiz_job()])
+    h.runner().run_once()
+    ((_, error, retryable),) = h.client.fails
+    assert retryable is True and "ValueError" in error
+    assert "kite" not in error and "kite" not in caplog.text

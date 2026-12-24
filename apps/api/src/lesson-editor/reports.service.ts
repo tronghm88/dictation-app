@@ -211,7 +211,10 @@ export class SegmentReportsService {
     return { items, page, total: totals[0]?.total ?? 0 };
   }
 
-  /** `GET {reports}/count`: open reports on library lessons, in total and per lesson (FR-009). */
+  /**
+   * `GET {reports}/count`: open reports on library lessons, wrong-answer and quiz question ones
+   * (spec 007), in total and per lesson (FR-009).
+   */
   async count(): Promise<SegmentReportCountDto> {
     const byVideo = await this.openByVideo();
     let open = 0;
@@ -299,22 +302,30 @@ export class SegmentReportsService {
   }
 
   /**
-   * Open library reports (`on_library`) per library lesson (ready, not removed); lessons without
-   * open reports are absent.
+   * Open reports per library lesson (ready, not removed): wrong-answer reports made on the library
+   * (`on_library`) and quiz question reports (spec 007). Lessons without one are absent.
    */
   private async openByVideo(videoIds?: readonly string[]): Promise<Map<string, number>> {
     const libraryId = await libraryAccountId(this.prisma);
-    const rows = await this.prisma.segmentReport.groupBy({
-      by: ['videoId'],
-      where: {
-        status: 'open',
-        onLibrary: true,
-        ...(videoIds ? { videoId: { in: [...videoIds] } } : {}),
-        video: { userId: libraryId, removedAt: null, status: 'ready' },
-      },
-      _count: { _all: true },
-    });
-    return new Map(rows.map((r) => [r.videoId, r._count._all]));
+    const lessons = {
+      ...(videoIds ? { videoId: { in: [...videoIds] } } : {}),
+      video: { userId: libraryId, removedAt: null, status: 'ready' as const },
+    };
+    const groups = await Promise.all([
+      this.prisma.segmentReport.groupBy({
+        by: ['videoId'],
+        where: { status: 'open', onLibrary: true, ...lessons },
+        _count: { _all: true },
+      }),
+      this.prisma.quizQuestionReport.groupBy({
+        by: ['videoId'],
+        where: { status: 'open', ...lessons },
+        _count: { _all: true },
+      }),
+    ]);
+    const open = new Map<string, number>();
+    for (const r of groups.flat()) open.set(r.videoId, (open.get(r.videoId) ?? 0) + r._count._all);
+    return open;
   }
 }
 

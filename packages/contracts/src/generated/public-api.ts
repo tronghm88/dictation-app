@@ -1474,7 +1474,7 @@ export interface paths {
                     "application/json": {
                         activeSeconds: number;
                         /** @enum {string} */
-                        kind: "dictation" | "flashcards";
+                        kind: "dictation" | "flashcards" | "quiz";
                     };
                 };
             };
@@ -1796,6 +1796,587 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/videos/{videoId}/quiz": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The quiz tab's only read; never returns correct answers or evidence */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    videoId: components["parameters"]["VideoId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Quiz"];
+                    };
+                };
+                404: components["responses"]["Problem"];
+                /** @description Code video_not_ready */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/videos/{videoId}/quiz/tries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Return the open try, else create one (200 in both cases) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    videoId: components["parameters"]["VideoId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The open try */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["QuizTryState"];
+                    };
+                };
+                404: components["responses"]["Problem"];
+                /** @description Code quiz_unavailable (no startable quiz, or quizzes are off) or video_not_ready */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/videos/{videoId}/quiz/recreate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ask for a new quiz of an own lesson (FR-037); queues a create_quiz job */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    videoId: components["parameters"]["VideoId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Queued */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Code not_owner */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                404: components["responses"]["Problem"];
+                /** @description Code recreate_limit, quiz_job_open, video_not_ready or quiz_unavailable (quizzes are off) */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/quiz-tries/{tryId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Result of a submitted try; the only learner response with correct answers */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    tryId: components["parameters"]["TryId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["QuizTryResult"];
+                    };
+                };
+                /** @description Unknown try or a try of another learner, or the learner may no longer read the lesson */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Code try_not_submitted, or quiz_unavailable (quizzes are off) */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Save answers and position; positionS only moves forward; listenEnded closes the current listen */
+        patch: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    tryId: components["parameters"]["TryId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["QuizTrySaveRequest"];
+                };
+            };
+            responses: {
+                /** @description Saved */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["QuizTryState"];
+                    };
+                };
+                /** @description Invalid body shape (unknown field, negative positionS, answers not an object) */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Unknown try or a try of another learner, or the learner may no longer read the lesson */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Code listen_limit, quiz_changed, try_submitted, or quiz_unavailable (quizzes are off) */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An answer for a question that is not of this try, or an unknown option */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        trace?: never;
+    };
+    "/quiz-tries/{tryId}/listens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Resume the unfinished listen, or start the next one; starting listen 2 fixes the first answers */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    tryId: components["parameters"]["TryId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["QuizTryState"];
+                    };
+                };
+                /** @description Unknown try or a try of another learner, or the learner may no longer read the lesson */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Code listen_limit, quiz_changed, try_submitted, or quiz_unavailable (quizzes are off) */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/quiz-tries/{tryId}/short-plays": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Use one play of a short part; startS must be the start of a part of shortParts */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    tryId: components["parameters"]["TryId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["QuizShortPlayRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["QuizTryState"];
+                    };
+                };
+                /** @description Invalid body, or startS is not a short part */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Unknown try or a try of another learner, or the learner may no longer read the lesson */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Code short_play_limit, short_plays_locked, quiz_changed, try_submitted, or quiz_unavailable (quizzes are off) */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/quiz-tries/{tryId}/submit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Fix the answers; idempotent (a second submit returns the same result) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    tryId: components["parameters"]["TryId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["QuizSubmitRequest"];
+                };
+            };
+            responses: {
+                /** @description Result, the same shape as GET /quiz-tries/{tryId} */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["QuizTryResult"];
+                    };
+                };
+                /** @description Invalid body */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Unknown try or a try of another learner, or the learner may no longer read the lesson */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Code listen_not_finished, blank_answers (with questionIds), quiz_changed, or quiz_unavailable (quizzes are off) */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["QuizBlankAnswersProblem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/videos/{videoId}/tab": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Remember the tab the learner opened on this lesson (FR-032) */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    videoId: components["parameters"]["VideoId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["LessonTabRequest"];
+                };
+            };
+            responses: {
+                /** @description Saved */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Invalid body */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                404: components["responses"]["Problem"];
+                /** @description Code video_not_ready */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/quiz-questions/{questionId}/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Report a quiz question of a library lesson; needs a submitted try with it; a repeat changes nothing */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    questionId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["QuizReportRequest"];
+                };
+            };
+            responses: {
+                /** @description Recorded */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Invalid body */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                404: components["responses"]["Problem"];
+                /** @description Code not_reportable */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/moderation/lessons/{videoId}": {
         parameters: {
             query?: never;
@@ -2028,7 +2609,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Open reports on library lessons, for the button badges (spec 005 FR-009) */
+        /** Open wrong-answer and quiz question reports on library lessons, for the button badges (spec 005 FR-009, spec 007) */
         get: {
             parameters: {
                 query?: never;
@@ -2097,6 +2678,332 @@ export interface paths {
                 403: components["responses"]["NotModerator"];
                 /** @description Unknown report */
                 404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                422: components["responses"]["Problem"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/moderation/lessons/{videoId}/quiz": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The quiz of a library lesson, with correct answers and evidence (spec 007 FR-038)
+         * @description Never holds a learner's answers, scores or listen counts (FR-043).
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    videoId: components["parameters"]["VideoId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["EditorQuiz"];
+                    };
+                };
+                401: components["responses"]["Problem"];
+                403: components["responses"]["NotModerator"];
+                /** @description Code not_found: no library lesson with this id (learners' own lessons and removed lessons too) */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/moderation/lessons/{videoId}/quiz/recreate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Queue a create_quiz job for a library lesson; no learner limit (spec 007 FR-038); audit quiz_recreate_request
+         * @description When a create_quiz job of the lesson is already queued or processing, answers 202 with that job's id and queues nothing. The current quiz stays in use until the new one arrives.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    videoId: components["parameters"]["VideoId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Job queued */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["QuizRecreateAccepted"];
+                    };
+                };
+                401: components["responses"]["Problem"];
+                403: components["responses"]["NotModerator"];
+                /** @description Code not_found: no library lesson with this id (learners' own lessons and removed lessons too) */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/moderation/quiz-questions/{questionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Edit a quiz question of a library lesson; audit quiz_question_edit (spec 007 FR-038)
+         * @description The edit inserts a new row with a new id (position, type and evidence kept) and supersedes the old one, so submitted tries do not change. The api trims the strings; the three options must differ ignoring case.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    questionId: components["parameters"]["QuestionId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["QuizQuestionEditRequest"];
+                };
+            };
+            responses: {
+                /** @description The new version of the question */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["EditorQuizQuestion"];
+                    };
+                };
+                401: components["responses"]["Problem"];
+                403: components["responses"]["NotModerator"];
+                /** @description Code not_found: unknown question, or not a question of a library lesson */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Code question_changed: this id is no longer active (edited, removed or its quiz replaced); nothing written */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Code validation_error: a length, the number of options, two equal options or answerIdx */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        /**
+         * Remove a quiz question of a library lesson, all its versions; audit quiz_question_remove (spec 007 FR-038)
+         * @description Sets removed_at on every version of the question (same quiz and position), so it also leaves the scores of past tries. A repeat, or the id of an older version, also answers 204.
+         */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    questionId: components["parameters"]["QuestionId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Removed */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                401: components["responses"]["Problem"];
+                403: components["responses"]["NotModerator"];
+                /** @description Code not_found: unknown question, or not a question of a library lesson */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/moderation/quiz-reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Quiz question reports on library lessons, grouped by question, newest first, 50 groups per page (spec 007 FR-040)
+         * @description Reporters are shown by `reporterLabel` only; moderator answers never contain a full email or a user id. Without `status` only open reports are listed; a group holds the reports of the asked status only. Never holds a learner's answers or scores (FR-043).
+         */
+        get: {
+            parameters: {
+                query?: {
+                    status?: components["parameters"]["QuizReportStatusQuery"];
+                    /** @description Reports of one lesson only */
+                    videoId?: components["parameters"]["ReportVideoIdQuery"];
+                    page?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["QuizReportPage"];
+                    };
+                };
+                400: components["responses"]["Problem"];
+                401: components["responses"]["Problem"];
+                403: components["responses"]["NotModerator"];
+                404: components["responses"]["Problem"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/moderation/quiz-reports/{reportId}/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Accept, dismiss or reopen a quiz question report (spec 007 FR-041); audit quiz_report_status_set
+         * @description `accepted` removes the question (all versions, as DELETE does), sets the other open reports of that question to accepted too, and is final. `open` and `dismissed` can be changed into each other.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    reportId: components["parameters"]["ReportId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["QuizReportStatusRequest"];
+                };
+            };
+            responses: {
+                /** @description Updated report */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["QuizReport"];
+                    };
+                };
+                401: components["responses"]["Problem"];
+                403: components["responses"]["NotModerator"];
+                /** @description Code not_found: unknown report, or a report on a lesson that is not a library lesson */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Code report_final: the report is already accepted; nothing written */
+                409: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -3436,7 +4343,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Open reports on library lessons, for the button badges (spec 005 FR-009) */
+        /** Open wrong-answer and quiz question reports on library lessons, for the button badges (spec 005 FR-009, spec 007) */
         get: {
             parameters: {
                 query?: never;
@@ -3503,6 +4410,329 @@ export interface paths {
                 403: components["responses"]["Problem"];
                 /** @description Unknown report */
                 404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                422: components["responses"]["Problem"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/library/{videoId}/editor/quiz": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The quiz of a library lesson, with correct answers and evidence (spec 007 FR-038)
+         * @description Never holds a learner's answers, scores or listen counts (FR-043).
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    videoId: components["parameters"]["VideoId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["EditorQuiz"];
+                    };
+                };
+                401: components["responses"]["Problem"];
+                /** @description Code not_found: no library lesson with this id (learners' own lessons and removed lessons too) */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/library/{videoId}/editor/quiz/recreate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Queue a create_quiz job for a library lesson; no learner limit (spec 007 FR-038); audit quiz_recreate_request
+         * @description When a create_quiz job of the lesson is already queued or processing, answers 202 with that job's id and queues nothing. The current quiz stays in use until the new one arrives.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    videoId: components["parameters"]["VideoId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Job queued */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["QuizRecreateAccepted"];
+                    };
+                };
+                401: components["responses"]["Problem"];
+                403: components["responses"]["Problem"];
+                /** @description Code not_found: no library lesson with this id (learners' own lessons and removed lessons too) */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/quiz-questions/{questionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Edit a quiz question of a library lesson; audit quiz_question_edit (spec 007 FR-038)
+         * @description The edit inserts a new row with a new id (position, type and evidence kept) and supersedes the old one, so submitted tries do not change. The api trims the strings; the three options must differ ignoring case.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    questionId: components["parameters"]["QuestionId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["QuizQuestionEditRequest"];
+                };
+            };
+            responses: {
+                /** @description The new version of the question */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["EditorQuizQuestion"];
+                    };
+                };
+                401: components["responses"]["Problem"];
+                403: components["responses"]["Problem"];
+                /** @description Code not_found: unknown question, or not a question of a library lesson */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Code question_changed: this id is no longer active (edited, removed or its quiz replaced); nothing written */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Code validation_error: a length, the number of options, two equal options or answerIdx */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        /**
+         * Remove a quiz question of a library lesson, all its versions; audit quiz_question_remove (spec 007 FR-038)
+         * @description Sets removed_at on every version of the question (same quiz and position), so it also leaves the scores of past tries. A repeat, or the id of an older version, also answers 204.
+         */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    questionId: components["parameters"]["QuestionId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Removed */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                401: components["responses"]["Problem"];
+                403: components["responses"]["Problem"];
+                /** @description Code not_found: unknown question, or not a question of a library lesson */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/quiz-reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Quiz question reports on library lessons, grouped by question, newest first, 50 groups per page (spec 007 FR-040)
+         * @description Admin answers add reporterName and reporterEmail (the full email) to every report. Without `status` only open reports are listed; a group holds the reports of the asked status only. Never holds a learner's answers or scores (FR-043).
+         */
+        get: {
+            parameters: {
+                query?: {
+                    status?: components["parameters"]["QuizReportStatusQuery"];
+                    /** @description Reports of one lesson only */
+                    videoId?: components["parameters"]["ReportVideoIdQuery"];
+                    page?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdminQuizReportPage"];
+                    };
+                };
+                400: components["responses"]["Problem"];
+                401: components["responses"]["Problem"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/quiz-reports/{reportId}/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Accept, dismiss or reopen a quiz question report (spec 007 FR-041); audit quiz_report_status_set
+         * @description `accepted` removes the question (all versions, as DELETE does), sets the other open reports of that question to accepted too, and is final. `open` and `dismissed` can be changed into each other.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    reportId: components["parameters"]["ReportId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["QuizReportStatusRequest"];
+                };
+            };
+            responses: {
+                /** @description Updated report */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdminQuizReport"];
+                    };
+                };
+                401: components["responses"]["Problem"];
+                403: components["responses"]["Problem"];
+                /** @description Code not_found: unknown report, or a report on a lesson that is not a library lesson */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Code report_final: the report is already accepted; nothing written */
+                409: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -4538,7 +5768,7 @@ export interface components {
          * @description waiting = the job is queued; the other values are set by the worker (spec 004 research R8)
          * @enum {string}
          */
-        JobStage: "waiting" | "checking" | "downloading" | "transcribing" | "aligning" | "splitting" | "translating" | "vocabulary" | "estimating_level" | "uploading_audio";
+        JobStage: "waiting" | "checking" | "downloading" | "transcribing" | "aligning" | "splitting" | "translating" | "vocabulary" | "estimating_level" | "uploading_audio" | "writing_quiz";
         Category: {
             /** Format: uuid */
             id: string;
@@ -4800,8 +6030,9 @@ export interface components {
             };
             /** @description true only while queued and the lesson is mine (FR-028a) */
             cancellable?: boolean;
-            /** @description Moderators only, library lessons only: open wrong-answer reports on the lesson (spec 005 FR-009); absent for other learners */
+            /** @description Moderators only, library lessons only: open wrong-answer and quiz question reports on the lesson (spec 005 FR-009, spec 007); absent for other learners */
             openReports?: number;
+            practice?: components["schemas"]["LessonPractice"];
         };
         /** @description Answer of POST /videos */
         VideoAdded: components["schemas"]["Video"] & {
@@ -5399,10 +6630,270 @@ export interface components {
         };
         SegmentReportCount: {
             open: number;
-            /** @description Open reports per library lesson id; lessons without open reports are absent */
+            /** @description Open reports (wrong-answer and quiz question) per library lesson id; lessons without open reports are absent */
             byVideo: {
                 [key: string]: number;
             };
+        };
+        /** @description State of both exercises of a lesson, on each item of GET /videos (spec 007) */
+        LessonPractice: {
+            /** @enum {string} */
+            dictation: "not_started" | "in_progress" | "done";
+            /** @enum {string} */
+            quiz: "unavailable" | "not_started" | "in_progress" | "done";
+            quizScore: number | null;
+        };
+        /** @enum {string} */
+        QuizState: "ready" | "preparing" | "unavailable" | "off";
+        /** @enum {string} */
+        QuizQuestionType: "main" | "detail" | "inference";
+        /** @enum {string} */
+        LessonTab: "quiz" | "dictation";
+        QuizOptions: string[];
+        /** @description Index of the chosen option */
+        QuizAnswer: number;
+        /** @description Chosen option by question id; a blank question is absent */
+        QuizAnswers: {
+            [key: string]: components["schemas"]["QuizAnswer"];
+        };
+        QuizLesson: {
+            /** Format: uuid */
+            videoId: string;
+            title: string | null;
+            source: components["schemas"]["LessonSource"];
+            /** @description null if and only if source is audio */
+            youtubeId: string | null;
+            durationS: number;
+            level: components["schemas"]["Cefr"] | null;
+            /** @description level is the AI estimate (own lesson), to be shown as one (spec 004 FR-043); false for a confirmed level or no level */
+            levelIsEstimate: boolean;
+        };
+        QuizLimits: {
+            listens: number;
+            shortPlays: number;
+            /** @description Speeds of listen 1 */
+            fullSpeeds: number[];
+            /** @description Speeds of later listens */
+            laterSpeeds: number[];
+        };
+        /** @description A question before submit; no correct answer and no evidence (FR-021) */
+        QuizQuestion: {
+            /** Format: uuid */
+            id: string;
+            type: components["schemas"]["QuizQuestionType"];
+            text: string;
+            options: components["schemas"]["QuizOptions"];
+        };
+        QuizShortPart: {
+            startS: number;
+            endS: number;
+        };
+        QuizTryState: {
+            /** Format: uuid */
+            id: string;
+            number: number;
+            answers: components["schemas"]["QuizAnswers"];
+            listensStarted: number;
+            listensFinished: number;
+            shortPlaysUsed: number;
+            /** @description Resume point of the unfinished listen */
+            positionS: number;
+            /** @description Empty until the last listen has finished */
+            shortParts: components["schemas"]["QuizShortPart"][];
+        };
+        QuizResultSummary: {
+            /** Format: uuid */
+            tryId: string;
+            number: number;
+            /** @description null when no question is counted */
+            firstScore: number | null;
+            /** @description null when no question is counted */
+            finalScore: number | null;
+            /** @description Counted questions (removed ones are not counted) */
+            total: number;
+            /** Format: date-time */
+            submittedAt: string;
+        };
+        /** @description Answer of GET /videos/{videoId}/quiz */
+        Quiz: {
+            lesson: components["schemas"]["QuizLesson"];
+            state: components["schemas"]["QuizState"];
+            /** @description Own lesson and recreations left */
+            canRecreate: boolean;
+            lastTab: components["schemas"]["LessonTab"] | null;
+            hasDictationProgress: boolean;
+            limits: components["schemas"]["QuizLimits"];
+            /** @description Empty unless state is ready; with an open try, the questions of that try */
+            questions: components["schemas"]["QuizQuestion"][];
+            openTry: components["schemas"]["QuizTryState"] | null;
+            results: {
+                first: components["schemas"]["QuizResultSummary"] | null;
+                latest: components["schemas"]["QuizResultSummary"] | null;
+            };
+        };
+        QuizSentenceTime: {
+            text: string;
+            start: number;
+            end: number;
+        };
+        QuizResultQuestion: {
+            /** Format: uuid */
+            id: string;
+            text: string;
+            options: components["schemas"]["QuizOptions"];
+            firstAnswer: components["schemas"]["QuizAnswer"] | null;
+            finalAnswer: components["schemas"]["QuizAnswer"] | null;
+            correct: components["schemas"]["QuizAnswer"];
+            evidence: components["schemas"]["QuizSentenceTime"][];
+            removed: boolean;
+            reported: boolean;
+            reportable: boolean;
+        };
+        /** @description Answer of submit and of GET /quiz-tries/{tryId} (submitted tries only) */
+        QuizTryResult: {
+            /** Format: uuid */
+            tryId: string;
+            number: number;
+            firstScore: number | null;
+            finalScore: number | null;
+            total: number;
+            listensUsed: number;
+            shortPlaysUsed: number;
+            /** Format: date-time */
+            submittedAt: string;
+            questions: components["schemas"]["QuizResultQuestion"][];
+            /** @description Active sentences, without translation or vocabulary */
+            transcript: components["schemas"]["QuizSentenceTime"][];
+        };
+        QuizTrySaveRequest: {
+            answers?: components["schemas"]["QuizAnswers"];
+            positionS?: number;
+            listenEnded?: boolean;
+        };
+        QuizShortPlayRequest: {
+            startS: number;
+        };
+        QuizSubmitRequest: {
+            confirmBlank: boolean;
+        };
+        /** @description Problem details; with code blank_answers it also lists the blank questions */
+        QuizBlankAnswersProblem: components["schemas"]["Problem"] & {
+            code?: string;
+            questionIds?: string[];
+        };
+        LessonTabRequest: {
+            tab: components["schemas"]["LessonTab"];
+        };
+        QuizReportRequest: {
+            /** @enum {string} */
+            reason: "wrong_answer" | "unclear" | "not_in_audio" | "other";
+            note?: string;
+        };
+        /** @description An active question as staff see it, with the correct answer and the evidence */
+        EditorQuizQuestion: {
+            /** Format: uuid */
+            id: string;
+            type: components["schemas"]["QuizQuestionType"];
+            text: string;
+            options: components["schemas"]["QuizOptions"];
+            answerIdx: components["schemas"]["QuizAnswer"];
+            evidence: components["schemas"]["QuizSentenceTime"][];
+        };
+        EditorQuiz: {
+            /** @description As on the learner route: off when QUIZ_ENABLED=false (the questions are still sent); preparing for quiz_state queued or null */
+            state: components["schemas"]["QuizState"];
+            /** @description quiz.timeline_version < video.timeline_version; false without a quiz */
+            outOfDate: boolean;
+            /** @description The lesson has a confirmed level and it is not the quiz level; false without a quiz */
+            levelDiffers: boolean;
+            /** @description Level the questions were written for; null without a quiz */
+            level: components["schemas"]["Cefr"] | null;
+            /** @description null without a quiz */
+            promptVersion: string | null;
+            /** @description null without a quiz */
+            model: string | null;
+            /** @description A create_quiz job of the lesson is queued or processing */
+            jobOpen: boolean;
+            /** @description Active questions of the active quiz in quiz order; empty without a quiz */
+            questions: components["schemas"]["EditorQuizQuestion"][];
+        };
+        QuizQuestionEditRequest: {
+            text: string;
+            /** @description Different ignoring case */
+            options: string[];
+            answerIdx: components["schemas"]["QuizAnswer"];
+        };
+        QuizRecreateAccepted: {
+            /** Format: uuid */
+            jobId: string;
+        };
+        /** @enum {string} */
+        QuizReportReason: "wrong_answer" | "unclear" | "not_in_audio" | "other";
+        /** @enum {string} */
+        QuizReportStatus: "open" | "accepted" | "dismissed";
+        QuizReportStatusRequest: {
+            status: components["schemas"]["QuizReportStatus"];
+        };
+        /** @description Fields shared by QuizReport (moderator) and AdminQuizReport */
+        QuizReportCore: {
+            /** Format: uuid */
+            id: string;
+            reason: components["schemas"]["QuizReportReason"];
+            note: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            status: components["schemas"]["QuizReportStatus"];
+            /** @description The reporter's name, or the masked email (a***@gmail.com) when they have no name (as SegmentReport) */
+            reporterLabel: string;
+        };
+        /** @description A quiz question report as moderators see it; never a full email, a user id, answers or scores */
+        QuizReport: components["schemas"]["QuizReportCore"];
+        /** @description A quiz question report as the admin sees it; no answers or scores */
+        AdminQuizReport: components["schemas"]["QuizReportCore"] & {
+            reporterName: string | null;
+            reporterEmail: string;
+        };
+        /** @description Reports on one question, with the question as the reporters saw it (fields shared by both groups) */
+        QuizReportGroupCore: {
+            /**
+             * Format: uuid
+             * @description The reported version of the question
+             */
+            questionId: string;
+            /** Format: uuid */
+            videoId: string;
+            videoTitle: string | null;
+            text: string;
+            options: components["schemas"]["QuizOptions"];
+            answerIdx: components["schemas"]["QuizAnswer"];
+            evidence: components["schemas"]["QuizSentenceTime"][];
+            /** @description Number of reports in the group */
+            count: number;
+            /**
+             * Format: date-time
+             * @description createdAt of the newest report in the group
+             */
+            latestAt: string;
+            /** @description The reported version is no longer the active question (edited, removed, or its quiz was replaced). Accepting still removes every version of the question, a corrected one too. */
+            changed: boolean;
+        };
+        QuizReportGroup: components["schemas"]["QuizReportGroupCore"] & {
+            reports: components["schemas"]["QuizReport"][];
+        };
+        AdminQuizReportGroup: components["schemas"]["QuizReportGroupCore"] & {
+            reports: components["schemas"]["AdminQuizReport"][];
+        };
+        QuizReportPage: {
+            items: components["schemas"]["QuizReportGroup"][];
+            page: number;
+            /** @description Number of groups */
+            total: number;
+        };
+        AdminQuizReportPage: {
+            items: components["schemas"]["AdminQuizReportGroup"][];
+            page: number;
+            /** @description Number of groups */
+            total: number;
         };
     };
     responses: {
@@ -5514,7 +7005,10 @@ export interface components {
     parameters: {
         Id: string;
         VideoId: string;
+        TryId: string;
         ReportId: string;
+        QuestionId: string;
+        QuizReportStatusQuery: components["schemas"]["QuizReportStatus"];
         ReportStatusQuery: components["schemas"]["SegmentReportStatus"];
         /** @description Reports of one lesson only */
         ReportVideoIdQuery: string;

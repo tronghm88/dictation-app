@@ -1,6 +1,37 @@
 <!--
 Sync Impact Report
 ==================
+Version change: 6.1.0 → 7.0.0
+Bump rationale: MAJOR — Principles I and III are redefined for feature
+007-listening-comprehension (listening quiz): a second kind of learner report (wrong quiz
+question on a library lesson) may be read and resolved by moderators and administrators, and
+moderators may read and change the quiz questions of library lessons. Approved by the project
+owner on 2026-12-24 (/speckit-plan for spec 007: "i approve now").
+
+Modified principles:
+  I.  Privacy and Controlled AI Use — quiz questions are lesson data built locally on the
+      worker; quiz answers, scores and listen counts are private learning data; question
+      reports on library lessons are readable like wrong-answer reports.
+  III. Per-User Isolation — moderators may read and change quiz questions of library lessons
+       and resolve question reports; listing those reports across learners is a second named
+       exception to `user_id` scoping.
+
+Modified constraints: Performance — quiz answers are scored on the server.
+Added sections: none. Removed sections: none.
+
+Templates:
+  ✅ .specify/templates/plan-template.md   — gates read from this file; no change needed
+  ✅ .specify/templates/spec-template.md   — no change needed
+  ✅ .specify/templates/tasks-template.md  — no change needed
+  ✅ specs/007-listening-comprehension/spec.md — written for this version
+  ✅ CLAUDE.md                             — points to the 007 plan (updated by the plan)
+  ⚠ "PRD – YouTube Dictation App.md"       — does not describe the quiz; owner to update
+  ⚠ Legal advice (PRD §10)                 — not obtained; unchanged
+
+Deferred TODOs: none
+
+Previous report (6.1.0)
+-----------------------
 Version change: 6.0.0 → 6.1.0
 Bump rationale: MINOR — new section "Administration UI" added. Requested and approved by the
 project owner on 2026-12-20 (fast change 20261220-192028-admin-design-system). No principle is
@@ -93,8 +124,8 @@ Deferred TODOs: none
   processes it with AI. Lesson audio MUST be deleted from the store when its lesson is deleted
   or removed, unless another lesson still uses that object.
 - Building lesson data from a video or from lesson audio (transcription, word timing, sentence
-  splitting, vocabulary extraction, sentence translation, level estimate) MUST run locally on
-  the worker. Audio and full transcripts MUST NOT be sent to any external AI service.
+  splitting, vocabulary extraction, sentence translation, level estimate, listening-quiz
+  questions) MUST run locally on the worker. Audio and full transcripts MUST NOT be sent to any external AI service.
 - AI reports MAY use an external AI provider, chosen by configuration. Data sent to it MUST be
   limited to aggregated statistics and practice items selected by code (for example expected
   word / typed word pairs and their counts). It MUST NOT contain account data (email, name,
@@ -102,14 +133,16 @@ Deferred TODOs: none
 - The AI provider, model and API key MUST be configurable without code changes; the key MUST
   come from the environment and MUST NOT be committed or logged. The same applies to the
   object store's endpoint and credentials.
-- Learning data (practice, answers, scores, notebook, statistics, reports) MUST be visible only
-  to the owning learner. Lesson content (transcript, translations, vocabulary, audio) MUST be
+- Learning data (practice, answers, quiz tries and listen counts, scores, notebook,
+  statistics, reports) MUST be visible only to the owning learner. Lesson content (transcript, translations, vocabulary, audio) MUST be
   visible only to the owning account, except library lessons: content the admin puts in the
   master library MAY be read by learners the admin gave library access, while the library is
   switched on. Wrong-answer reports on library lessons (report kind, the learner's note, the
   sentence, the date and who reported) MAY be read by moderators and administrators
   (Principle III). Moderators see the reporter's display name, or the email partly hidden when
-  the learner has no name; administrators MAY see the full email. Moderators MAY see the display
+  the learner has no name; administrators MAY see the full email. Question reports on library
+  lessons (reason, the learner's note, the question, the date and who reported) MAY be read in
+  the same way, without the learner's answers or score. Moderators MAY see the display
   name of the moderator who last saved a lesson. A moderator MUST NOT see a full email, typed
   answers or any other practice data of another learner. No other sharing and no cross-user
   cache.
@@ -156,13 +189,15 @@ Rationale: prevents fabricated vocabulary and statistics (PRD §5, F-22, F-35, R
 - Moderators are learner accounts that the admin gave the moderator role; only the admin sets
   or removes it, and the role is checked on every request. Moderator functions MUST be separate
   from administrator functions (own routes and guard). A moderator MAY read and change the
-  content of library lessons (title, level, category, tags, sentences and their words) and MAY
-  read and resolve wrong-answer reports on library lessons. A moderator MUST NOT read or change
+  content of library lessons (title, level, category, tags, sentences and their words, quiz
+  questions) and MAY read and resolve wrong-answer reports and quiz question reports on library
+  lessons. A moderator MUST NOT read or change
   learners' own lessons or any practice data. Every moderator change MUST be in the audit log,
   and the previous sentences of a lesson MUST be kept so the admin can restore them.
-- Listing wrong-answer reports of library lessons across learners is the only read of a learner
-  table that is not scoped by `user_id`; it is allowed only for moderators and administrators
-  and MUST be limited to library lessons.
+- Listing wrong-answer reports and quiz question reports of library lessons across learners are
+  the only reads of learner tables that are not scoped by `user_id`; they are allowed only for
+  moderators and administrators and MUST be limited to library lessons. Removing a reported
+  quiz question MUST NOT expose any learner's answers or score.
 - Each worker MUST authenticate with its own revocable device token, stored only as a hash,
   and belongs to one account. Device tokens MUST be limited to `/ingest/*`.
 - The operator MAY mark a worker as shared. A shared worker MAY claim jobs of any active
@@ -247,7 +282,8 @@ Rationale: many values in the PRD are marked "tạm, để test" (temporary, for
   Lesson audio is not backed up separately: the owner keeps the original library files, and an
   import can be run again; learners keep their own original files.
 - **Performance**: opening a lesson for a 10-minute video or audio file MUST take under 1 s on 4G;
-  answer checking runs on the client and gives instant feedback (NFR-07).
+  dictation answer checking runs on the client and gives instant feedback (NFR-07). Quiz answers
+  are scored on the server, and correct answers reach the client only after submitting.
 - **Scope**: English only. No payments or ads. No content sharing between learners, except
   lessons the admin puts in the master library.
 
@@ -304,4 +340,4 @@ status; no third-party calls that expose administrators (Principle I); simplicit
 - Code review MUST check compliance with these principles. `CLAUDE.md` and the current
   `plan.md` provide runtime development guidance.
 
-**Version**: 6.1.0 | **Ratified**: 2026-12-05 | **Last Amended**: 2026-12-20
+**Version**: 7.0.0 | **Ratified**: 2026-12-05 | **Last Amended**: 2026-12-24

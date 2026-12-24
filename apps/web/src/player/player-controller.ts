@@ -9,7 +9,13 @@ export interface PlayerLike {
   getCurrentTime(): number;
   setPlaybackRate(rate: number): void;
   getAvailablePlaybackRates(): number[];
+  /** Used by the listening mode to notice a changed rate. */
+  getPlaybackRate?(): number;
+  /** Play, pause and end as the media itself reports them. Returns the unsubscribe function. */
+  onPlaybackEvent?(listener: (event: PlaybackEvent) => void): () => void;
 }
+
+export type PlaybackEvent = 'playing' | 'paused' | 'ended';
 
 /** requestAnimationFrame + a clock in milliseconds. */
 export interface FrameScheduler {
@@ -60,6 +66,18 @@ const SEEK_TOLERANCE_S = 0.3;
  */
 const MAX_ESTIMATE_S = 0.25;
 
+/** How often the listening mode reads the position. A timer, so it also runs in a hidden tab. */
+const LISTEN_TICK_MS = 200;
+/** A move of the position that playing cannot explain, in seconds: it is a seek, and is undone. */
+const JUMP_TOLERANCE_S = 1.5;
+/** After this time without reaching a seek target, the position is judged by how far off it is. */
+const LAND_TIMEOUT_MS = 5000;
+/**
+ * A media this little behind the target is where the seek landed (a keyframe). Further off, as
+ * the 0 of a video that is still starting, the seek has not happened.
+ */
+const LAND_BEHIND_MAX_S = 10;
+
 const isNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
 /** Reads `player.padMs` / `player.minRangeS` from the effective learner config (Principle VII). */
@@ -103,11 +121,53 @@ export function speedOptions(available: readonly number[]): number[] {
   return options.length > 0 ? options : [1];
 }
 
+export interface ListenOptions {
+  /** The furthest the listening has come, in seconds, about five times per second. */
+  onProgress?(positionS: number): void;
+  /** The media ended, or `toS` was reached. Not called by `stop()`. */
+  onEnded?(): void;
+  /** Stop here (a short part, an evidence sentence); without it the media plays to its end. */
+  toS?: number;
+}
+
+/** One listening of the listening mode. */
+interface Listening {
+  rate: number;
+  options: ListenOptions;
+  playing: boolean;
+  /** Where the learner is; the place to go back to after a jump. */
+  position: number;
+  /** False from a seek until the player reports a time near its target. */
+  landed: boolean;
+  /** Clock time of the last seek and of the last accepted reading. */
+  seekAt: number;
+  readAt: number;
+}
+
 export interface PlayerController {
   /** Plays one sentence with the pad at both ends and stops automatically. */
   playSentence(sentence: TimeSpan, rate?: number): void;
   /** Plays a range of the sentence (clamped) with the same stop loop; returns the played range. */
   playRange(sentence: TimeSpan, range: TimeRange, rate?: number): TimeRange;
+  /**
+   * Listening mode (spec 007, research R6): plays from `fromS` with no time limit, or up to `toS`.
+   * The position is put back after a jump and the rate is restored; the end comes from the
+   * player's events.
+   */
+  playFull(fromS: number, rate: number, options?: ListenOptions): void;
+  /** Pauses the listening; `resume()` goes on from the same place. */
+  pause(): void;
+  resume(): void;
+  /** Changes the speed of the running listening. */
+  setRate(rate: number): void;
+  /** While on, a play that the app did not start (a click on the video) is paused at once. */
+  setGuard(on: boolean): void;
+  /**
+   * Holds the listening while the media source is replaced. Returns the function that goes on
+   * from the last position, or `null` when there is no listening.
+   */
+  suspendListening(): (() => void) | null;
+  /** Ends any playback, sentence or listening. */
   stop(): void;
   /** Where the media is now, in seconds (the lesson editor's playhead and "set to play position"). */
   currentTime(): number;
@@ -143,7 +203,121 @@ export function createPlayerController(
     frameId = null;
   };
 
+  let listening: Listening | null = null;
+  let ticker: ReturnType<typeof setInterval> | null = null;
+  let guard = false;
+  /** Bumped when a playback is started or stopped, so that an old restore does nothing. */
+  let generation = 0;
+
+  const stopTicker = () => {
+    if (ticker !== null) clearInterval(ticker);
+    ticker = null;
+  };
+  const startTicker = () => {
+    stopTicker();
+    ticker = setInterval(tickListening, LISTEN_TICK_MS);
+  };
+  const endListening = () => {
+    stopTicker();
+    listening = null;
+  };
+
+  const seekListening = (to: number) => {
+    if (!listening) return;
+    listening.position = to;
+    listening.landed = false;
+    listening.seekAt = listening.readAt = frames.now();
+    player.seekTo(to, true);
+  };
+
+  /** True when `t` can be reached from the position by playing since the last reading. */
+  const reachable = (l: Listening, t: number) =>
+    t >= l.position - JUMP_TOLERANCE_S &&
+    t <= l.position + ((frames.now() - l.readAt) / 1000) * l.rate + JUMP_TOLERANCE_S;
+
+  function finishListening() {
+    const done = listening;
+    if (!done) return;
+    endListening();
+    setPlaying(false);
+    done.options.onProgress?.(done.position);
+    done.options.onEnded?.();
+  }
+
+  function tickListening() {
+    const l = listening;
+    if (!l?.playing) return;
+    const actualRate = player.getPlaybackRate?.();
+    if (actualRate !== undefined && Math.abs(actualRate - l.rate) > 1e-9) player.setPlaybackRate(l.rate);
+    const t = player.getCurrentTime();
+    if (!l.landed) {
+      if (reachable(l, t)) l.landed = true;
+      else if (frames.now() - l.seekAt > LAND_TIMEOUT_MS) {
+        // Ahead of the target is a jump, far behind it is no landing: both seek again (FR-022).
+        if (t > l.position || l.position - t > LAND_BEHIND_MAX_S) return seekListening(l.position);
+        l.landed = true;
+      } else return;
+    } else if (!reachable(l, t)) {
+      return seekListening(l.position);
+    }
+    l.position = t;
+    l.readAt = frames.now();
+    l.options.onProgress?.(t);
+    const { toS } = l.options;
+    if (toS !== undefined && t >= toS && listening === l) {
+      player.pauseVideo();
+      finishListening();
+    }
+  }
+
+  const onPlaybackEvent = (event: PlaybackEvent) => {
+    const l = listening;
+    if (!l) {
+      // Nothing was started by the app: a click on the video must not use a listen.
+      if (event === 'playing' && guard && frameId === null) player.pauseVideo();
+      return;
+    }
+    if (event === 'playing') {
+      if (l.playing) return;
+      l.playing = true;
+      l.readAt = frames.now();
+      startTicker();
+      setPlaying(true);
+    } else if (event === 'paused') {
+      if (!l.playing) return;
+      l.playing = false;
+      stopTicker();
+      setPlaying(false);
+    } else {
+      const t = player.getCurrentTime();
+      // A jump to the end is not the end of the listening.
+      if (l.landed && t > l.position && !reachable(l, t)) {
+        seekListening(l.position);
+        player.playVideo();
+        return;
+      }
+      if (l.landed && reachable(l, t)) l.position = t;
+      finishListening();
+    }
+  };
+  const unsubscribePlayer = player.onPlaybackEvent?.(onPlaybackEvent);
+
+  function resumeListening() {
+    const l = listening;
+    if (!l || l.playing) return;
+    // Moved while paused: go back.
+    if (Math.abs(player.getCurrentTime() - l.position) > JUMP_TOLERANCE_S) seekListening(l.position);
+    player.setPlaybackRate(l.rate);
+    l.playing = true;
+    l.readAt = frames.now();
+    player.playVideo();
+    startTicker();
+    setPlaying(true);
+  }
+
   function play(sentence: TimeSpan, fromS: number, toS: number, rate: number) {
+    generation += 1;
+    endListening();
     cancelLoop();
     // The padding never reaches past the middle of the silence to a neighbour, so it does not play
     // a word of the previous or the next sentence (#20261211-165505).
@@ -196,9 +370,62 @@ export function createPlayerController(
       play(sentence, clamped.fromS, clamped.toS, rate);
       return clamped;
     },
+    playFull(fromS, rate, options = {}) {
+      generation += 1;
+      cancelLoop();
+      stopTicker();
+      listening = { rate, options, playing: true, position: fromS, landed: false, seekAt: 0, readAt: 0 };
+      player.setPlaybackRate(rate);
+      seekListening(Math.max(0, fromS));
+      player.playVideo();
+      startTicker();
+      setPlaying(true);
+    },
+    pause() {
+      if (!listening?.playing) return;
+      const t = player.getCurrentTime();
+      if (listening.landed && reachable(listening, t)) {
+        listening.position = t;
+        listening.options.onProgress?.(t);
+      }
+      listening.playing = false;
+      stopTicker();
+      player.pauseVideo();
+      setPlaying(false);
+    },
+    resume: resumeListening,
+    setRate(rate) {
+      if (!listening) return;
+      listening.rate = rate;
+      player.setPlaybackRate(rate);
+    },
+    setGuard(on) {
+      guard = on;
+      // A click before the player was ready may have started the video already.
+      if (on && !listening && frameId === null && player.getCurrentTime() > 0) player.pauseVideo();
+    },
+    suspendListening() {
+      const held = listening;
+      if (!held) return null;
+      const wasPlaying = held.playing;
+      const at = generation;
+      held.playing = false;
+      endListening();
+      if (wasPlaying) player.pauseVideo();
+      setPlaying(false);
+      return () => {
+        if (at !== generation) return;
+        listening = held;
+        seekListening(held.position);
+        if (wasPlaying) resumeListening();
+        else player.setPlaybackRate(held.rate);
+      };
+    },
     stop() {
+      generation += 1;
       const wasLooping = frameId !== null;
       cancelLoop();
+      endListening();
       if (wasLooping || playing) player.pauseVideo();
       setPlaying(false);
     },
@@ -215,7 +442,10 @@ export function createPlayerController(
       };
     },
     dispose() {
+      generation += 1;
       cancelLoop();
+      endListening();
+      unsubscribePlayer?.();
       listeners.clear();
     },
   };

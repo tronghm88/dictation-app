@@ -251,7 +251,7 @@ class FakeLlm:
         self.answers = answers or {}
         self.error_on = error_on or set()
 
-    def complete(self, prompt):
+    def complete(self, prompt, max_tokens=None):
         call = len(self.prompts)
         self.prompts.append(prompt)
         if call in self.error_on:

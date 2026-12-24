@@ -17,8 +17,12 @@
      `[{segmentId, text}]` → translation and vocabulary steps on those texts only → `POST result`
      with `{ sentences: [{ segmentId, translationVi, vocab }] }`. Invalid payload → `POST fail`
      (not retryable).
+   - `create_quiz` (listening quiz of a ready lesson, spec 007 R2): the payload has the
+     sentences, the level and the quiz settings → `build_quiz` → `POST result` with `{ quiz }`.
+     Invalid payload → `POST fail` (not retryable); model not working → `POST fail` (retryable).
    `transcribe*` jobs run the level step after vocabulary when the payload's
-   `levelEstimate.enabled` is true (absent or invalid → off); it never fails the lesson.
+   `levelEstimate.enabled` is true, and then write the listening quiz when `quiz.enabled` is
+   true (both: absent or invalid → off); neither ever fails the lesson.
    Each step is reported with `POST stage` (best effort, spec 004 R8).
 4. The job's work folder is deleted in a `finally` block on success and on every failure.
 
@@ -73,6 +77,8 @@ from worker.config import WorkerConfig, job_settings
 from worker.lesson import PIPELINE_VERSION, PipelineSteps, build_lesson
 from worker.models.ingest import (
     AudioKey,
+    CreateQuizPayload,
+    CreateQuizResult,
     EnrichSentencesPayload,
     EnrichSentencesResult,
     EstimateLevelPayload,
@@ -81,12 +87,14 @@ from worker.models.ingest import (
     JobLimits,
     LevelEstimateSettings,
     ListYoutubeSourceResult,
+    QuizSettings,
     TranscribeAudioPayload,
     TranscribeResult,
 )
 from worker.pipeline.download import check_length, validate_youtube_id
 from worker.pipeline.errors import PipelineError
 from worker.pipeline.level import estimate_level
+from worker.pipeline.quiz import build_quiz_report, parse_settings
 from worker.pipeline.transcribe import check_english
 from worker.pipeline.translate import translate_sentences
 from worker.pipeline.vocab import extract_vocab
@@ -104,9 +112,22 @@ __all__ = [
     "hold_run_lock",
 ]
 
-JobResult = TranscribeResult | EstimateLevelResult | EnrichSentencesResult | ListYoutubeSourceResult
+JobResult = (
+    TranscribeResult
+    | EstimateLevelResult
+    | EnrichSentencesResult
+    | ListYoutubeSourceResult
+    | CreateQuizResult
+)
 
-JOB_TYPES = ("transcribe", "transcribe_audio", "estimate_level", "enrich_sentences", "list_youtube_source")
+JOB_TYPES = (
+    "transcribe",
+    "transcribe_audio",
+    "estimate_level",
+    "enrich_sentences",
+    "list_youtube_source",
+    "create_quiz",
+)
 # types that contact YouTube: not asked for during a cool-down (spec 006 R6)
 YOUTUBE_JOB_TYPES = frozenset({"transcribe", "list_youtube_source"})
 LOCK_FILE = "run.lock"
@@ -146,6 +167,8 @@ class JobSource(Protocol):
     def post_enrich_result(self, job_id: str, result: EnrichSentencesResult) -> None: ...
 
     def post_list_result(self, job_id: str, result: ListYoutubeSourceResult) -> None: ...
+
+    def post_quiz_result(self, job_id: str, result: CreateQuizResult) -> None: ...
 
     def post_fail(
         self, job_id: str, error: str, retryable: bool, code: str | None = None
@@ -390,6 +413,8 @@ class Runner:
             return self._build_enrich_result(job_id, job)
         if job.type == "list_youtube_source":
             return self._build_list_result(job_id, job)
+        if job.type == "create_quiz":
+            return self._build_quiz_result(job_id, job)
         raise PipelineError(f"job type {job.type} is not supported by this worker", retryable=True)
 
     def _build_youtube_result(self, job_id: str, job: JobEnvelope, work_dir: Path) -> TranscribeResult:
@@ -422,11 +447,16 @@ class Runner:
             f"job {job_id}",
             on_stage=stage,
             level=_level_settings(job_id, job.payload.get("levelEstimate")),
+            quiz=_quiz_settings(job_id, job.payload.get("quiz")),
         )
 
     def _build_audio_result(self, job_id: str, job: JobEnvelope, work_dir: Path) -> TranscribeResult:
+        # `quiz` is checked on its own: invalid settings mean off, not a failed lesson.
+        quiz = _quiz_settings(job_id, job.payload.get("quiz"))
         try:
-            payload = TranscribeAudioPayload.model_validate(job.payload)
+            payload = TranscribeAudioPayload.model_validate(
+                {key: value for key, value in job.payload.items() if key != "quiz"}
+            )
         except ValidationError:
             # The error text would contain the presigned URL: do not include it.
             raise PipelineError("invalid transcribe_audio job payload", retryable=False) from None
@@ -469,6 +499,7 @@ class Runner:
             f"job {job_id}",
             on_stage=stage,
             level=payload.levelEstimate,
+            quiz=quiz,
         )
 
         stage("uploading_audio")
@@ -494,6 +525,34 @@ class Runner:
         result = lister.list_source(job.payload)
         log.info("job %s: %d item(s) listed (truncated=%s)", job_id, len(result.items), result.truncated)
         return result
+
+    def _build_quiz_result(self, job_id: str, job: JobEnvelope) -> CreateQuizResult:
+        """The quiz of a ready lesson from its stored sentences (spec 007 R2). Error texts never
+        carry the cause: it could hold lesson text or questions."""
+        try:
+            payload = CreateQuizPayload.model_validate(job.payload)
+        except ValidationError:
+            raise PipelineError("invalid create_quiz job payload", retryable=False) from None
+        settings = parse_settings(job.payload.get("quiz"))
+        if settings is None:
+            raise PipelineError("quiz creation is off in the create_quiz payload", retryable=False)
+        self._stage_hook(job_id)("writing_quiz")
+        log.info("job %s: quiz (%d sentences)", job_id, len(payload.sentences))
+        try:
+            build = build_quiz_report(
+                payload.sentences,
+                payload.level,
+                payload.durationS,
+                settings,
+                self.steps.llm,
+                self.config.llmModel,
+                f"job {job_id}",
+            )
+        except Exception as exc:
+            raise PipelineError(f"quiz creation failed: {type(exc).__name__}", retryable=True) from None
+        if build.model_failed:
+            raise PipelineError("quiz creation failed: the model did not answer", retryable=True)
+        return CreateQuizResult(quiz=build.quiz)
 
     def _build_level_result(self, job_id: str, job: JobEnvelope) -> EstimateLevelResult:
         try:
@@ -586,6 +645,8 @@ class Runner:
                 self.client.post_enrich_result(job_id, result)
             elif isinstance(result, ListYoutubeSourceResult):
                 self.client.post_list_result(job_id, result)
+            elif isinstance(result, CreateQuizResult):
+                self.client.post_quiz_result(job_id, result)
             else:
                 self.client.post_result(job_id, result)
         except Unauthorized:
@@ -629,6 +690,14 @@ def _level_settings(job_id: str, value: Any) -> LevelEstimateSettings | None:
     except ValidationError:
         log.warning("job %s: invalid levelEstimate settings in the job payload; level step off", job_id)
         return None
+
+
+def _quiz_settings(job_id: str, value: Any) -> QuizSettings | None:
+    """`quiz` of a `transcribe*` payload; None (no quiz) when missing, invalid or disabled."""
+    settings = parse_settings(value)
+    if settings is None and value is not None:
+        log.info("job %s: quiz off (settings disabled or invalid)", job_id)
+    return settings
 
 
 def _max_duration(limits: Any) -> float | None:

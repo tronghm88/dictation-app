@@ -10,16 +10,33 @@ import { DesktopOnly, useIsDictationCapable } from '../lesson/DesktopOnly';
 import { EditorGuardContext } from './editorGuard';
 import type { SaveHandler } from './editorGuard';
 import { createModeratorEditorApi, editorFailure } from './editorApi';
-import type { EditorApi, EditorLesson, SegmentReportCore, TimelineSaveResponse } from './editorApi';
-import { TEXT } from './editorText';
+import type {
+  EditorApi,
+  EditorLesson,
+  QuizEditorApi,
+  QuizReportCore,
+  SegmentReportCore,
+  TimelineSaveResponse,
+} from './editorApi';
+import { QUIZ_TEXT, TEXT } from './editorText';
 import { HistoryPanel } from './HistoryPanel';
 import { InfoTab } from './InfoTab';
+import { QuizTab } from './QuizTab';
 import { TimelineTab } from './TimelineTab';
 import { sentenceAt } from './timelineModel';
 import type { Sentence } from '@dictation/timeline';
 import styles from './editor.module.css';
 
-export type EditorSection = 'info' | 'timeline';
+export type EditorSection = 'info' | 'timeline' | 'quiz';
+
+/** The sections in tab order. */
+const SECTIONS: readonly EditorSection[] = ['info', 'timeline', 'quiz'];
+
+const perSection = <T,>(value: (s: EditorSection) => T): Record<EditorSection, T> => ({
+  info: value('info'),
+  timeline: value('timeline'),
+  quiz: value('quiz'),
+});
 
 /** Query key of the loaded lesson of the editor (per route family). */
 export const editorLessonKey = (kind: EditorApi['kind'], videoId: string) => ['lesson-editor', kind, videoId] as const;
@@ -85,7 +102,7 @@ export function EditorPage() {
 const BACK_LABEL = '← Về bài học';
 
 export interface LessonEditorProps {
-  api: EditorApi<SegmentReportCore>;
+  api: EditorApi<SegmentReportCore> & QuizEditorApi<QuizReportCore>;
   videoId: string;
   /** Where "← Về bài học" goes (the learner's lesson page, or the admin library row). */
   backTo: string;
@@ -94,16 +111,16 @@ export interface LessonEditorProps {
 type Pending = { kind: 'tab'; to: EditorSection } | { kind: 'leave' };
 
 /**
- * The lesson editor (spec 005 FR-010, FR-011, research R10): header with the lesson title and two
- * tabs from `?section` — "Thông tin bài học" and "Timeline" — each with its own Save and Discard.
- * Both tabs stay mounted once opened (the hidden one keeps its saved state); switching tabs or
+ * The lesson editor (spec 005 FR-010, FR-011, research R10): header with the lesson title and three
+ * tabs from `?section` — "Thông tin bài học", "Timeline" and "Câu hỏi" (spec 007) — each with its
+ * own Save. Tabs stay mounted once opened (the hidden one keeps its saved state); switching tabs or
  * leaving the page with unsaved changes asks "Lưu" / "Bỏ thay đổi" / "Ở lại".
  * Used by both apps with their own `EditorApi` (the admin route of US5 passes its adapter).
  */
 export function LessonEditor({ api, videoId, backTo }: LessonEditorProps) {
   const queryClient = useQueryClient();
   const [params, setParams] = useSearchParams();
-  const section: EditorSection = params.get('section') === 'info' ? 'info' : 'timeline';
+  const section: EditorSection = SECTIONS.find((s) => s === params.get('section')) ?? 'timeline';
   // The link's sentence, read once: later URL changes (tab switch) do not move the selection.
   const [target] = useState(() => new URLSearchParams(params));
   const key = editorLessonKey(api.kind, videoId);
@@ -117,17 +134,18 @@ export function LessonEditor({ api, videoId, backTo }: LessonEditorProps) {
     retry: false,
   });
 
-  const [dirty, setDirty] = useState<Record<EditorSection, boolean>>({ info: false, timeline: false });
+  const [dirty, setDirty] = useState(() => perSection(() => false));
   const onInfoDirty = useCallback((d: boolean) => setDirty((s) => (s.info === d ? s : { ...s, info: d })), []);
   const onTimelineDirty = useCallback(
     (d: boolean) => setDirty((s) => (s.timeline === d ? s : { ...s, timeline: d })),
     [],
   );
-  const anyDirty = dirty.info || dirty.timeline;
+  const onQuizDirty = useCallback((d: boolean) => setDirty((s) => (s.quiz === d ? s : { ...s, quiz: d })), []);
+  const anyDirty = SECTIONS.some((s) => dirty[s]);
 
   /** Save of each section, registered by the section (`useRegisterSave`). */
-  const savers = useRef<Record<EditorSection, SaveHandler | null>>({ info: null, timeline: null });
-  const [canSave, setCanSave] = useState<Record<EditorSection, boolean>>({ info: false, timeline: false });
+  const savers = useRef(perSection<SaveHandler | null>(() => null));
+  const [canSave, setCanSave] = useState(() => perSection(() => false));
   const registerInfo = useCallback((h: SaveHandler | null) => {
     savers.current.info = h;
     setCanSave((s) => ({ ...s, info: h !== null }));
@@ -136,13 +154,14 @@ export function LessonEditor({ api, videoId, backTo }: LessonEditorProps) {
     savers.current.timeline = h;
     setCanSave((s) => ({ ...s, timeline: h !== null }));
   }, []);
+  const registerQuiz = useCallback((h: SaveHandler | null) => {
+    savers.current.quiz = h;
+    setCanSave((s) => ({ ...s, quiz: h !== null }));
+  }, []);
 
   /** Bumped to throw away a section's draft ("Bỏ thay đổi" in the guard). */
-  const [epochs, setEpochs] = useState<Record<EditorSection, number>>({ info: 0, timeline: 0 });
-  const [opened, setOpened] = useState<Record<EditorSection, boolean>>({
-    info: section === 'info',
-    timeline: section === 'timeline',
-  });
+  const [epochs, setEpochs] = useState(() => perSection(() => 0));
+  const [opened, setOpened] = useState(() => perSection((s) => s === section));
   // A section is mounted the first time it is shown, then kept (adjusting state while rendering).
   if (!opened[section]) setOpened((o) => ({ ...o, [section]: true }));
 
@@ -178,7 +197,7 @@ export function LessonEditor({ api, videoId, backTo }: LessonEditorProps) {
 
   /** The section(s) the guard is about. */
   const guarded: EditorSection[] =
-    pending?.kind === 'tab' ? [section] : (['info', 'timeline'] as const).filter((s) => dirty[s]);
+    pending?.kind === 'tab' ? [section] : SECTIONS.filter((s) => dirty[s]);
 
   const finish = (go: boolean) => {
     const p = pending;
@@ -297,11 +316,12 @@ export function LessonEditor({ api, videoId, backTo }: LessonEditorProps) {
       className={`${styles.tab} ${section === id ? styles.tabActive : ''}`}
       onClick={() => switchTo(id)}
       onKeyDown={(e) => {
-        if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
-          e.preventDefault();
-          const other = id === 'info' ? 'timeline' : 'info';
-          document.getElementById(`editor-tab-${other}`)?.focus();
-        }
+        const i = SECTIONS.indexOf(id);
+        const n = SECTIONS.length;
+        const to = { ArrowRight: (i + 1) % n, ArrowLeft: (i + n - 1) % n, Home: 0, End: n - 1 }[e.key];
+        if (to === undefined) return;
+        e.preventDefault();
+        document.getElementById(`editor-tab-${SECTIONS[to]}`)?.focus();
       }}
     >
       {label}
@@ -318,6 +338,7 @@ export function LessonEditor({ api, videoId, backTo }: LessonEditorProps) {
         <div role="tablist" aria-label="Phần của bài học" className={styles.tabs}>
           {tab('info', TEXT.tabInfo)}
           {tab('timeline', TEXT.tabTimeline)}
+          {tab('quiz', QUIZ_TEXT.tab)}
         </div>
       </header>
 
@@ -362,6 +383,20 @@ export function LessonEditor({ api, videoId, backTo }: LessonEditorProps) {
                 onRestored={onRestored}
               />
             )}
+          </EditorGuardContext.Provider>
+        </div>
+      )}
+
+      {opened.quiz && (
+        <div role="tabpanel" id="editor-panel-quiz" aria-labelledby="editor-tab-quiz" hidden={section !== 'quiz'}>
+          <EditorGuardContext.Provider value={registerQuiz}>
+            <QuizTab
+              key={epochs.quiz}
+              api={api}
+              videoId={videoId}
+              active={section === 'quiz'}
+              onDirtyChange={onQuizDirty}
+            />
           </EditorGuardContext.Provider>
         </div>
       )}

@@ -177,6 +177,7 @@ function fakePrisma(overrides: Record<string, any> = {}): any {
       createMany: jest.fn(async () => ({ count: 0 })),
     },
     videoWords: { findUnique: jest.fn(async () => ({ data: RAW_WORDS })) },
+    quizQuestionReport: { groupBy: jest.fn(async () => []) },
     segmentReport: {
       groupBy: jest.fn(async ({ by }: any) =>
         by[0] === 'segmentId'
@@ -621,6 +622,8 @@ describe('editor and reports api contract (spec 005 contracts/editor-api.md)', (
           timelineSavedByAdminId: null,
           timelineSavedByUserId: MOD,
           infoUpdatedAt: null,
+          quizState: null,
+          quizRecreateCount: 0,
         }) as Video;
       const videos = [row(VIDEO, LIBRARY), row(OWN_VIDEO, MOD)];
       // the same merge as VideosController.list

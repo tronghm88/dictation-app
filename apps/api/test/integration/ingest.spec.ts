@@ -85,6 +85,8 @@ describe('ingest API (US1)', () => {
           limits: { maxDurationS: 30 * 60 },
           // spec 004 research R12, R15: LEVEL_ESTIMATE_* defaults
           levelEstimate: { enabled: true, runs: 1, maxWords: 6000 },
+          // spec 007: QUIZ_* defaults (off)
+          quiz: expect.objectContaining({ enabled: false }),
         },
       });
 

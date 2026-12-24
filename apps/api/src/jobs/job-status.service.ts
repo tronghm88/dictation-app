@@ -3,6 +3,7 @@ import type { JobStatus, JobType, Prisma, VideoStatus } from '@prisma/client';
 import { userScoped } from '../common/db/user-scoped';
 import { LASTING_YOUTUBE_CODES } from '../ingest/ingest-payloads';
 import { finishIfDone, lockQueue } from '../playlist-imports/playlist-queue';
+import { settleQuizState } from '../quiz/quiz-store';
 import { releaseQuotaUse } from '../videos/quota.service';
 
 /** The job fields that decide the video's status (data-model.md §2). */
@@ -33,12 +34,17 @@ const MAX_REASON = 500;
  * when the video becomes ready.
  * spec 006 (data-model §5): a playlist item follows its job, and a listing job that fails for
  * good fails its import.
+ * spec 007: a `create_quiz` job that fails for good sets the lesson's `quiz_state` only.
  */
 @Injectable()
 export class JobStatusService {
   async syncVideo(tx: Prisma.TransactionClient, job: JobState): Promise<void> {
     if (job.type === 'list_youtube_source') {
       if (job.status === 'failed') await failListing(tx, job);
+      return;
+    }
+    if (job.type === 'create_quiz') {
+      if (job.status === 'failed') await settleQuizState(tx, job.userId, job.refId);
       return;
     }
     // Lesson jobs only: a YouTube link (`transcribe`) or a learner upload (`transcribe_audio`, spec 002 US5).

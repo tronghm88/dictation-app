@@ -1,7 +1,7 @@
 // Audio lesson playback (spec 002 FR-023, research R5): a `PlayerLike` over a hidden
 // `HTMLAudioElement`, so the sentence controller works unchanged on audio lessons.
 // The source URL is a short-lived presigned link: it is never logged or stored.
-import type { PlayerLike } from './player-controller';
+import type { PlaybackEvent, PlayerLike } from './player-controller';
 
 /** Speeds offered on audio lessons (the same choices as on YouTube, FR-024). */
 export const AUDIO_PLAYBACK_RATES: readonly number[] = [0.5, 0.75, 1];
@@ -43,8 +43,21 @@ export function createAudioPlayer(
   const onLoaded = () => {
     if (!destroyed) handlers.onLoaded?.();
   };
+  const listeners = new Set<(event: PlaybackEvent) => void>();
+  const emit = (event: PlaybackEvent) => {
+    if (!destroyed) for (const listener of listeners) listener(event);
+  };
+  const onPlay = () => emit('playing');
+  // At the end of the media the browser sends `pause` just before `ended`: only `ended` counts.
+  const onPause = () => {
+    if (!audio.ended) emit('paused');
+  };
+  const onEnded = () => emit('ended');
   audio.addEventListener('error', onError);
   audio.addEventListener('loadedmetadata', onLoaded);
+  audio.addEventListener('play', onPlay);
+  audio.addEventListener('pause', onPause);
+  audio.addEventListener('ended', onEnded);
   audio.src = url;
   host.appendChild(audio);
 
@@ -70,6 +83,15 @@ export function createAudioPlayer(
     getAvailablePlaybackRates() {
       return [...AUDIO_PLAYBACK_RATES];
     },
+    getPlaybackRate() {
+      return audio.playbackRate;
+    },
+    onPlaybackEvent(listener) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
     setSource(next) {
       const at = audio.currentTime;
       audio.pause();
@@ -83,6 +105,10 @@ export function createAudioPlayer(
       destroyed = true;
       audio.removeEventListener('error', onError);
       audio.removeEventListener('loadedmetadata', onLoaded);
+      audio.removeEventListener('play', onPlay);
+      audio.removeEventListener('pause', onPause);
+      audio.removeEventListener('ended', onEnded);
+      listeners.clear();
       audio.pause();
       audio.removeAttribute('src');
       audio.load();

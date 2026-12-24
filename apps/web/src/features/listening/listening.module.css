@@ -89,3 +89,13 @@
   font-weight: 600;
   overflow-wrap: anywhere;
 }
+
+/* State of the two exercises under the name (spec 007 FR-034). */
+.practice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  margin: -4px 12px 12px;
+  font-size: 0.8125rem;
+  color: var(--color-muted);
+}

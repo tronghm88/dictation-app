@@ -1,4 +1,5 @@
 import { render, screen, waitFor } from '@testing-library/react';
+import { useEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApiClient } from '../api';
 import { AppProviders } from '../app/AppProviders';
@@ -8,6 +9,7 @@ import { codedProblem, json, mockBackend } from '../test/renderApp';
 import { AudioUrlSourceContext } from './audioUrlSource';
 import type { AudioUrlSource } from './audioUrlSource';
 import { DEFAULT_PLAYER_CONFIG } from './player-controller';
+import type { PlayerController } from './player-controller';
 import { usePlayer } from './usePlayer';
 import type { PlayerSource } from './usePlayer';
 
@@ -49,8 +51,13 @@ const URL_1 = 'https://store.test/audio/one.m4a';
 const URL_2 = 'https://store.test/audio/two.m4a';
 const link = (url: string) => json(200, { url, expiresAt: '2026-12-13T10:15:00Z' });
 
+const player = { current: null as PlayerController | null };
+
 function Harness({ source }: { source: PlayerSource }) {
-  const { attachHost, status, speeds } = usePlayer(source, DEFAULT_PLAYER_CONFIG);
+  const { attachHost, status, speeds, controller } = usePlayer(source, DEFAULT_PLAYER_CONFIG);
+  useEffect(() => {
+    player.current = controller;
+  }, [controller]);
   return (
     <>
       <div ref={attachHost} data-testid="host" />
@@ -161,6 +168,26 @@ describe('usePlayer expired audio link (spec 002 R5)', () => {
     expect(audioCalls()).toHaveLength(2);
     expect(el.currentTime).toBe(37.5);
     expect(status()).toBe('ready');
+  });
+
+  it('goes on playing a listen from the last position after the new link (spec 007 R6)', async () => {
+    renderHook(
+      { kind: 'audio', videoId: VIDEO },
+      { [`GET /videos/${VIDEO}/audio`]: [link(URL_1), link(URL_2)] },
+    );
+    await waitFor(() => expect(status()).toBe('ready'));
+    // the harness stores the controller in an effect, which can run after the status shows
+    await waitFor(() => expect(player.current).not.toBeNull());
+    const el = media.current!.el;
+    player.current!.playFull(30, 0.75);
+    el.playbackRate = 1;
+
+    media.current!.failWith(2);
+    await waitFor(() => expect(el.getAttribute('src')).toBe(URL_2));
+    await waitFor(() => expect(el.paused).toBe(false));
+    expect(el.currentTime).toBe(30);
+    expect(el.playbackRate).toBe(0.75);
+    player.current!.stop();
   });
 
   it('goes to error when the media fails again before the new link loads', async () => {

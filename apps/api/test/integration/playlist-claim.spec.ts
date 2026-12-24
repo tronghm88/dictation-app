@@ -98,7 +98,7 @@ describe('claim-time playlist scheduling (spec 006 US3)', () => {
       const res = await ingest().next(device.token);
       expect(res.status).toBe(200);
       expect(res.body).toMatchObject({ type: 'transcribe', attempt: 1, payload: { youtubeId: ytId('p', 1) } });
-      expect(Object.keys(res.body.payload).sort()).toEqual(['config', 'levelEstimate', 'limits', 'youtubeId']);
+      expect(Object.keys(res.body.payload).sort()).toEqual(['config', 'levelEstimate', 'limits', 'quiz', 'youtubeId']);
       const job = await prisma.job.findUniqueOrThrow({ where: { id: res.body.jobId } });
       expect(job).toMatchObject({ userId: libraryId, type: 'transcribe', status: 'processing', deviceId: device.deviceId, attempts: 1, playlistItemId: itemIds[0] });
       const video = await prisma.video.findUniqueOrThrow({ where: { id: job.refId } });

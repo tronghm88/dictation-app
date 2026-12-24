@@ -221,6 +221,7 @@ export class AdminLibraryService {
       if (video.origin !== 'moved' || learnerId === null) throw cannotReturn();
       try {
         await this.prisma.$transaction(async (tx) => {
+          await dropQuizJobs(tx, libraryId, [video.id]);
           const changed = await userScoped(tx.video, libraryId).updateMany({
             where: { id: video.id, removedAt: null, origin: 'moved', movedFromUserId: learnerId },
             data: { userId: learnerId, movedFromUserId: null, origin: 'learner', categoryId: null, cefrLevel: null, tags: [] },
@@ -228,6 +229,7 @@ export class AdminLibraryService {
           if (changed.count !== 1) throw notFound();
           await tx.lessonProgress.deleteMany({ where: { videoId: video.id, userId: { not: learnerId } } });
           await userScoped(tx.job, libraryId).deleteMany({ where: { refId: video.id, status: 'queued' } });
+          await requeueQuizzesLater(tx, learnerId, [video.id]);
         });
       } catch (err) {
         // the learner added the same video or audio again as their own lesson meanwhile
@@ -286,6 +288,8 @@ export class AdminLibraryService {
     let moved: number;
     try {
       moved = await this.prisma.$transaction(async (tx) => {
+        // before the lesson rows are locked: a quiz result locks its job first, then the lesson
+        await dropQuizJobs(tx, learner.id, ids);
         const rows = await tx.$queryRaw<
           Array<{ id: string; status: string; youtubeId: string | null; audioSha256: string | null }>
         >`
@@ -315,6 +319,7 @@ export class AdminLibraryService {
           where: { id: { in: ids }, status: 'ready' },
           data: { userId: libraryId, movedFromUserId: learner.id, origin: 'moved' },
         });
+        await requeueQuizzesLater(tx, libraryId, ids);
         return changed.count;
       });
     } catch (err) {
@@ -519,6 +524,24 @@ export interface AdminUserLessonDto {
   durationS: number | null;
   status: VideoStatus;
   createdAt: string;
+}
+
+/**
+ * spec 007 data-model §8: a lesson that changes owner loses its queued and processing
+ * `create_quiz` jobs (they belong to the old owner). The worker of a processing one gets 404.
+ */
+async function dropQuizJobs(tx: Prisma.TransactionClient, ownerId: string, videoIds: string[]): Promise<void> {
+  await userScoped(tx.job, ownerId).deleteMany({
+    where: { refId: { in: videoIds }, type: 'create_quiz', status: { in: ['queued', 'processing'] } },
+  });
+}
+
+/** `queued` → null after its job was dropped, so the sweeper queues it for the new owner. */
+async function requeueQuizzesLater(tx: Prisma.TransactionClient, ownerId: string, videoIds: string[]): Promise<void> {
+  await userScoped(tx.video, ownerId).updateMany({
+    where: { id: { in: videoIds }, quizState: 'queued' },
+    data: { quizState: null },
+  });
 }
 
 function cannotReturn(detail = 'Only a moved lesson whose learner still exists can be returned.'): ProblemException {

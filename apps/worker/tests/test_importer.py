@@ -13,6 +13,7 @@ import uuid
 from pathlib import Path
 
 import pytest
+from quiz_fakes import SETTINGS as QUIZ_SETTINGS
 from test_run_once import FakeAnalyzer, FakeLlm, FakeNer, FakeTranscriber
 
 from worker.api_client import (
@@ -84,7 +85,9 @@ class FakeApi:
         level_estimate: dict | None = None,
         categories: list[dict] | None = None,
         categories_error: Exception | None = None,
+        quiz: dict | None = None,
     ) -> None:
+        self.quiz = quiz
         self.level_estimate = level_estimate
         self.categories = CATEGORIES if categories is None else categories
         self.categories_error = categories_error
@@ -120,6 +123,7 @@ class FakeApi:
                 },
                 "limits": {"maxDurationS": self.max_duration_s},
                 **({"levelEstimate": self.level_estimate} if self.level_estimate else {}),
+                **({"quiz": self.quiz} if self.quiz else {}),
             }
         )
 
@@ -887,3 +891,24 @@ def test_dry_run_reports_the_same_category_error(tmp_path):
     r.add("a.mp3")
     summary = r.run(dry_run=True, category=CategoryRequest(name="Bussiness"))
     assert summary.exit_code == EXIT_SETTINGS
+
+
+# ---- listening quiz (spec 007, T022) --------------------------------------------------------
+
+
+def test_the_lookup_quiz_settings_send_the_quiz_with_the_lesson(tmp_path):
+    r = Run(tmp_path, api=FakeApi(quiz=QUIZ_SETTINGS))
+    r.add("Episode 12.mp3")
+    assert r.run().exit_code == EXIT_OK
+    quiz = r.api.puts[0][1]["result"]["quiz"]
+    assert quiz["promptVersion"] == "quiz-v1"
+    assert len(quiz["questions"]) == 6  # 192 s
+
+
+@pytest.mark.parametrize("quiz", [None, {**QUIZ_SETTINGS, "enabled": False}])
+def test_without_lookup_quiz_settings_no_quiz_is_made(tmp_path, quiz):
+    r = Run(tmp_path, api=FakeApi(quiz=quiz))
+    r.add("Episode 12.mp3")
+    assert r.run().exit_code == EXIT_OK
+    assert "quiz" not in r.api.puts[0][1]["result"]
+    assert r.steps.llm.quiz.token_limits == []

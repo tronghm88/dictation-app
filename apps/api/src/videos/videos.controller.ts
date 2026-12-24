@@ -82,13 +82,16 @@ export class VideosController {
     const q = validateBody<ListQuery>(LIST_QUERY_SCHEMA, query, 422);
     const tags = q.tag === undefined ? [] : normaliseTags(typeof q.tag === 'string' ? [q.tag] : q.tag);
     const videos = await this.videos.list(userId, q.origin, { categoryId: q.categoryId, level: q.level, tags });
-    const [states, openReports] = await Promise.all([
+    const [states, openReports, practice] = await Promise.all([
       this.videos.lessonStates(userId, videos),
       this.reports.openReportsForModerator(userId, videos),
+      this.videos.practice(userId, videos),
     ]);
     // spec 005 FR-009: `openReports` on library lessons, for moderators only
+    // spec 007 FR-034: the state of both exercises, while the quiz is on
     return videos.map((v) => {
-      const dto = toVideoDto(v, userId, states.get(v.id));
+      const state = practice?.get(v.id);
+      const dto = { ...toVideoDto(v, userId, states.get(v.id)), ...(state ? { practice: state } : {}) };
       const open = openReports?.get(v.id);
       return open === undefined ? dto : { ...dto, openReports: open };
     });

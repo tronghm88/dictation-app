@@ -78,6 +78,7 @@ class JobsNextRequest(BaseModel):
                 "estimate_level",
                 "enrich_sentences",
                 "list_youtube_source",
+                "create_quiz",
             ]
         ],
         Field(min_length=1),
@@ -92,6 +93,7 @@ class JobEnvelope(BaseModel):
         "estimate_level",
         "enrich_sentences",
         "list_youtube_source",
+        "create_quiz",
     ]
     attempt: Annotated[int, Field(ge=1)]
     payload: dict[str, Any]
@@ -191,28 +193,6 @@ class LevelEstimateSettings(BaseModel):
     maxWords: Annotated[int, Field(ge=500)]
 
 
-class TranscribePayload(BaseModel):
-    youtubeId: Annotated[str, Field(pattern="^[A-Za-z0-9_-]{11}$")]
-    config: Annotated[
-        dict[str, Any],
-        Field(description="Server `segmentation` and `asr`; they win over the worker config"),
-    ]
-    limits: JobLimits
-    levelEstimate: LevelEstimateSettings
-
-
-class TranscribeAudioPayload(BaseModel):
-    audioUrl: AnyUrl
-    sha256: Sha256
-    title: Annotated[str, Field(max_length=200, min_length=1)]
-    config: Annotated[
-        dict[str, Any],
-        Field(description="Server `segmentation` and `asr`; they win over the worker config"),
-    ]
-    limits: JobLimits
-    levelEstimate: LevelEstimateSettings
-
-
 class JobStageRequest(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -227,6 +207,7 @@ class JobStageRequest(BaseModel):
         "vocabulary",
         "estimating_level",
         "uploading_audio",
+        "writing_quiz",
     ]
 
 
@@ -264,22 +245,6 @@ class Config(BaseModel):
     segmentation: dict[str, Any]
     asr: dict[str, Any]
     audio: Audio
-
-
-class AudioLookupResponse(BaseModel):
-    imported: Annotated[
-        list[ImportedItem],
-        Field(description="Fingerprints that already have a library lesson"),
-    ]
-    config: Annotated[
-        Config,
-        Field(description="Same server defaults as the `transcribe` job payload, plus `audio`"),
-    ]
-    limits: JobLimits
-    levelEstimate: Annotated[
-        LevelEstimateSettings | None,
-        Field(description="Level estimate settings for this import (LEVEL_ESTIMATE_*)"),
-    ] = None
 
 
 class AudioUploadUrlRequest(BaseModel):
@@ -417,6 +382,93 @@ class ListYoutubeSourceResult(BaseModel):
     items: Annotated[list[ListYoutubeSourceItem], Field(max_length=500)]
 
 
+class CountByDurationItem(BaseModel):
+    underS: Annotated[float | None, Field(gt=0.0)]
+    count: Annotated[int, Field(ge=1)]
+
+
+class LevelDelta(BaseModel):
+    A1: int
+    A2: int
+    B1: int
+    B2: int
+    C1: int
+    C2: int
+
+
+class QuizSettings(BaseModel):
+    enabled: bool
+    minQuestions: Annotated[int, Field(ge=1)]
+    maxQuestions: Annotated[int, Field(ge=1, le=50)]
+    minDurationS: Annotated[float, Field(ge=0.0)]
+    countByDuration: Annotated[
+        list[CountByDurationItem],
+        Field(
+            description="Question count by lesson length, shortest first; underS null = any longer lesson",
+            min_length=1,
+        ),
+    ]
+    levelDelta: Annotated[LevelDelta, Field(description="Change of the question count by lesson level")]
+    maxWords: Annotated[int, Field(ge=500)]
+    guessRuns: Annotated[int, Field(ge=0, le=5)]
+
+
+class QuizSentence(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    idx: Annotated[int, Field(ge=0)]
+    start: Annotated[float, Field(ge=0.0)]
+    end: Annotated[float, Field(ge=0.0)]
+    text: str
+
+
+class Option(RootModel[str]):
+    root: Annotated[str, Field(max_length=200, min_length=1)]
+
+
+class EvidenceItem(RootModel[int]):
+    root: Annotated[int, Field(ge=0)]
+
+
+class QuizQuestionIn(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    type: Literal["main", "detail", "inference"]
+    text: Annotated[str, Field(max_length=300, min_length=1)]
+    options: Annotated[list[Option], Field(max_length=3, min_length=3)]
+    answerIdx: Annotated[int, Field(ge=0, le=2)]
+    evidence: Annotated[list[EvidenceItem], Field(max_length=3, min_length=1)]
+
+
+class QuizResult(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    level: Cefr
+    promptVersion: Annotated[str, Field(max_length=50, min_length=1)]
+    model: Annotated[str, Field(max_length=200, min_length=1)]
+    questions: Annotated[list[QuizQuestionIn], Field(max_length=50)]
+
+
+class CreateQuizPayload(BaseModel):
+    level: Annotated[
+        Literal["A1", "A2", "B1", "B2", "C1", "C2"] | None,
+        Field(description="Confirmed level, else the estimate, else null"),
+    ]
+    durationS: Annotated[float, Field(ge=0.0)]
+    sentences: list[QuizSentence]
+    quiz: QuizSettings
+
+
+class CreateQuizResult(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    quiz: QuizResult
+
+
 class TranscribeResult(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -434,12 +486,54 @@ class TranscribeResult(BaseModel):
             description="transcribe_audio jobs only: key from audio-upload-url of the uploaded playback file"
         ),
     ] = None
+    quiz: QuizResult | None = None
+
+
+class TranscribePayload(BaseModel):
+    youtubeId: Annotated[str, Field(pattern="^[A-Za-z0-9_-]{11}$")]
+    config: Annotated[
+        dict[str, Any],
+        Field(description="Server `segmentation` and `asr`; they win over the worker config"),
+    ]
+    limits: JobLimits
+    levelEstimate: LevelEstimateSettings
+    quiz: QuizSettings | None = None
+
+
+class TranscribeAudioPayload(BaseModel):
+    audioUrl: AnyUrl
+    sha256: Sha256
+    title: Annotated[str, Field(max_length=200, min_length=1)]
+    config: Annotated[
+        dict[str, Any],
+        Field(description="Server `segmentation` and `asr`; they win over the worker config"),
+    ]
+    limits: JobLimits
+    levelEstimate: LevelEstimateSettings
+    quiz: QuizSettings | None = None
 
 
 class EstimateLevelPayload(BaseModel):
     sentences: list[str]
     metrics: LevelMetrics
     levelEstimate: EstimateLevelSettings
+
+
+class AudioLookupResponse(BaseModel):
+    imported: Annotated[
+        list[ImportedItem],
+        Field(description="Fingerprints that already have a library lesson"),
+    ]
+    config: Annotated[
+        Config,
+        Field(description="Same server defaults as the `transcribe` job payload, plus `audio`"),
+    ]
+    limits: JobLimits
+    levelEstimate: Annotated[
+        LevelEstimateSettings | None,
+        Field(description="Level estimate settings for this import (LEVEL_ESTIMATE_*)"),
+    ] = None
+    quiz: Annotated[QuizSettings | None, Field(description="Quiz settings for this import (QUIZ_*)")] = None
 
 
 class AudioLessonIn(BaseModel):
@@ -467,4 +561,7 @@ class AudioLessonIn(BaseModel):
             description="Create `category` when no category has that name (--create-category; spec 006 R1)"
         ),
     ] = False
-    result: TranscribeResult
+    result: Annotated[
+        TranscribeResult,
+        Field(description="The lesson; its optional `levelEstimate` and `quiz` are checked on their own"),
+    ]

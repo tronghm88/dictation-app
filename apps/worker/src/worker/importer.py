@@ -9,7 +9,8 @@ Per run:
 4. `lookup`: which fingerprints already have a library lesson, plus the server settings.
    `403 not_library_device` stops before the first file (spec 004 contracts/setup-cli.md).
 5. One file at a time, in name order: ffprobe length → too long? → ASR WAV → language check →
-   `build_lesson` (with the level estimate, spec 004 R12) → playback M4A → upload-url →
+   `build_lesson` (with the level estimate, spec 004 R12, and the listening quiz when the lookup
+   answer has enabled `quiz` settings, spec 007 R2) → playback M4A → upload-url →
    upload → `PUT` lesson. The work folder is deleted in `finally`. A failed file never stops
    the run, except: the device token is rejected (exit 1), or the api / audio store becomes
    unreachable (exit 4, the rest are "not processed").
@@ -61,6 +62,7 @@ from worker.models.ingest import (
     AudioLookupResponse,
     LevelEstimateSettings,
     LibraryCategoriesResponse,
+    QuizSettings,
 )
 from worker.pipeline.convert import Converter
 from worker.pipeline.errors import PipelineError
@@ -356,6 +358,7 @@ class _RunContext:
     dry_run: bool
     category: ResolvedCategory = field(default_factory=ResolvedCategory)
     level: LevelEstimateSettings = field(default_factory=lambda: DEFAULT_LEVEL_SETTINGS)
+    quiz: QuizSettings | None = None  # None: the api did not ask for quizzes
     seen: dict[str, FileOutcome] = field(default_factory=dict)
 
 
@@ -510,6 +513,7 @@ class Importer:
             dry_run=summary.dry_run,
             category=chosen,
             level=lookup.levelEstimate or DEFAULT_LEVEL_SETTINGS,
+            quiz=lookup.quiz,
         )
 
     def _one_file(self, path: Path, sha: str, ctx: _RunContext) -> FileOutcome:
@@ -593,7 +597,16 @@ class Importer:
         check_english(self.steps.transcriber, asr_wav, self.config.audioLanguageCheck)
         title = clean_text(path.stem, MAX_TITLE) or clean_text(path.name, MAX_TITLE) or "Audio"
         result = build_lesson(
-            asr_wav, duration, title, ctx.seg, ctx.asr, self.steps, self.config, prefix, level=ctx.level
+            asr_wav,
+            duration,
+            title,
+            ctx.seg,
+            ctx.asr,
+            self.steps,
+            self.config,
+            prefix,
+            level=ctx.level,
+            quiz=ctx.quiz,
         )
 
         playback = converter.to_playback_m4a(path, work_dir)

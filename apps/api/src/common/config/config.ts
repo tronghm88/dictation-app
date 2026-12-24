@@ -9,6 +9,11 @@
 export const AI_PROVIDERS = ['anthropic', 'openai', 'gemini'] as const;
 export type AiProvider = (typeof AI_PROVIDERS)[number];
 
+const CEFR_LEVELS = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'] as const;
+type CefrLevel = (typeof CEFR_LEVELS)[number];
+/** Highest number of questions any quiz setting may ask for. */
+const QUIZ_QUESTIONS_CEILING = 20;
+
 /** Server-side defaults from data-model.md §7. */
 export interface ServerDefaults {
   jobs: { stuckAfterH: number; maxAttempts: number; reaperIntervalMin: number };
@@ -143,6 +148,8 @@ export interface AppConfig {
   };
   /** CEFR level estimate on the worker (spec 004 research R12). */
   levelEstimate: { enabled: boolean; runs: number; maxWords: number };
+  /** Listening quiz (spec 007 research R12). Off by default until the quality review passes. */
+  quiz: QuizConfig;
   /**
    * Orphan sweep of the audio store (security review follow-up): every `intervalMin` minutes
    * (`0` = off), objects under `audio/` and `uploads/` older than `graceH` hours that no row
@@ -164,6 +171,34 @@ export interface AppConfig {
     maxOutputTokens: number;
   };
   defaults: ServerDefaults;
+}
+
+export interface QuizConfig {
+  enabled: boolean;
+  /** Listens of the whole lesson before submitting. */
+  maxListens: number;
+  /** Replays of short parts after the last listen, for one try. */
+  maxShortPlays: number;
+  shortPartMinS: number;
+  shortPartMaxS: number;
+  /** Speeds of the later listens and of short parts, ascending; the first listen is 1x. */
+  laterSpeeds: number[];
+  /** Base number of questions: the first row whose `underS` is above the lesson length; `null` = any length. */
+  countByDuration: Array<{ underS: number | null; count: number }>;
+  /** Added to the base number for the lesson's level. */
+  levelDelta: Record<CefrLevel, number>;
+  minQuestions: number;
+  maxQuestions: number;
+  /** A shorter lesson gets no quiz. */
+  minDurationS: number;
+  /** Times a learner may ask for a new quiz of their own lesson. */
+  maxRecreate: number;
+  /** Longest transcript sample the worker gives to the model. */
+  maxWords: number;
+  /** Answers without the transcript used to drop guessable questions; 0 = check off. */
+  guessRuns: number;
+  /** How often the api queues quizzes for lessons that have none. */
+  sweepIntervalMin: number;
 }
 
 export interface EditorConfig {
@@ -242,6 +277,19 @@ export function loadConfig(env: Env = process.env): AppConfig {
     return def;
   };
 
+  /** A comma-separated setting read by `parse`, which returns `null` for a bad value. */
+  const parsed = <T>(name: string, def: string, parse: (raw: string) => T | null, rule: string): T => {
+    const fallback = parse(def) as T;
+    const v = str(name);
+    if (v === undefined) return fallback;
+    const result = parse(v);
+    if (result === null) {
+      invalid.push(`${name} (${rule})`);
+      return fallback;
+    }
+    return result;
+  };
+
   const databaseUrl = required('DATABASE_URL');
   const jwtAccessSecret = required('JWT_ACCESS_SECRET');
   if (jwtAccessSecret && jwtAccessSecret.length < 32) invalid.push('JWT_ACCESS_SECRET (at least 32 characters)');
@@ -311,6 +359,33 @@ export function loadConfig(env: Env = process.env): AppConfig {
       runs: int('LEVEL_ESTIMATE_RUNS', 1, 1, 5),
       maxWords: int('LEVEL_ESTIMATE_MAX_WORDS', 6000, 500),
     },
+    quiz: {
+      enabled: bool('QUIZ_ENABLED', false),
+      maxListens: int('QUIZ_MAX_LISTENS', 2, 1, 10),
+      maxShortPlays: int('QUIZ_MAX_SHORT_PLAYS', 3, 0, 20),
+      shortPartMinS: int('QUIZ_SHORT_PART_MIN_S', 20),
+      shortPartMaxS: int('QUIZ_SHORT_PART_MAX_S', 40),
+      laterSpeeds: parsed('QUIZ_LATER_SPEEDS', '0.75,1', parseSpeeds, 'different numbers 0.25-2, comma separated'),
+      countByDuration: parsed(
+        'QUIZ_COUNT_BY_DURATION',
+        '180:4,420:6,900:8,*:10',
+        parseCountByDuration,
+        `seconds:count pairs with rising seconds, last one *:count, count 1-${QUIZ_QUESTIONS_CEILING}`,
+      ),
+      levelDelta: parsed(
+        'QUIZ_LEVEL_DELTA',
+        'A1:-1,A2:-1,B1:0,B2:0,C1:1,C2:1',
+        parseLevelDelta,
+        'level:change for each of A1-C2 once, whole numbers -10 to 10',
+      ),
+      minQuestions: int('QUIZ_MIN_QUESTIONS', 3, 1, QUIZ_QUESTIONS_CEILING),
+      maxQuestions: int('QUIZ_MAX_QUESTIONS', 10, 1, QUIZ_QUESTIONS_CEILING),
+      minDurationS: int('QUIZ_MIN_DURATION_S', 45, 0),
+      maxRecreate: int('QUIZ_MAX_RECREATE', 2, 0),
+      maxWords: int('QUIZ_MAX_WORDS', 6000, 500),
+      guessRuns: int('QUIZ_GUESS_RUNS', 2, 0, 5),
+      sweepIntervalMin: int('QUIZ_SWEEP_INTERVAL_MIN', 10),
+    },
     audioSweep: {
       intervalMin: int('AUDIO_SWEEP_INTERVAL_MIN', 60, 0),
       // files younger than this are never deleted: uploads and imports in flight finish long before
@@ -341,9 +416,57 @@ export function loadConfig(env: Env = process.env): AppConfig {
   if (config.playlist.dailyBudget > config.worker.dailyJobCap) {
     invalid.push('PLAYLIST_DAILY_BUDGET (at most WORKER_DAILY_JOB_CAP)');
   }
+  if (config.quiz.minQuestions > config.quiz.maxQuestions) {
+    invalid.push('QUIZ_MIN_QUESTIONS (at most QUIZ_MAX_QUESTIONS)');
+  }
+  if (config.quiz.shortPartMinS > config.quiz.shortPartMaxS) {
+    invalid.push('QUIZ_SHORT_PART_MIN_S (at most QUIZ_SHORT_PART_MAX_S)');
+  }
 
   if (missing.length || invalid.length) throw new ConfigError(missing, invalid);
   return config;
+}
+
+/** `0.75,1` → ascending speeds; `null` when a value is not 0.25–2 or appears twice. */
+function parseSpeeds(raw: string): number[] | null {
+  const speeds = raw.split(',').map((p) => Number(p.trim()));
+  if (speeds.some((n) => !(n >= 0.25 && n <= 2)) || new Set(speeds).size !== speeds.length) return null;
+  return speeds.sort((a, b) => a - b);
+}
+
+/** `180:4,*:10` → rows with rising `underS`, the last one `*` (any length); `null` when not so. */
+function parseCountByDuration(raw: string): QuizConfig['countByDuration'] | null {
+  const entries = raw.split(',').map((p) => p.split(':').map((x) => x.trim()));
+  const rows: QuizConfig['countByDuration'] = [];
+  let previous = 0;
+  for (const [i, entry] of entries.entries()) {
+    const [under = '', count = ''] = entry;
+    if (entry.length !== 2 || !/^\d+$/.test(count)) return null;
+    const n = Number(count);
+    if (n < 1 || n > QUIZ_QUESTIONS_CEILING) return null;
+    if (i === entries.length - 1) {
+      if (under !== '*') return null;
+      rows.push({ underS: null, count: n });
+    } else {
+      if (!/^\d+$/.test(under) || Number(under) <= previous) return null;
+      previous = Number(under);
+      rows.push({ underS: previous, count: n });
+    }
+  }
+  return rows;
+}
+
+/** `A1:-1,…,C2:1` → one change per CEFR level; `null` when a level is missing, repeated or unknown. */
+function parseLevelDelta(raw: string): Record<CefrLevel, number> | null {
+  const found = new Map<string, number>();
+  for (const part of raw.split(',')) {
+    const [level = '', delta = '', ...rest] = part.split(':').map((x) => x.trim());
+    if (rest.length || found.has(level) || !(CEFR_LEVELS as readonly string[]).includes(level)) return null;
+    if (!/^-?\d+$/.test(delta) || Math.abs(Number(delta)) > 10) return null;
+    found.set(level, Number(delta));
+  }
+  if (found.size !== CEFR_LEVELS.length) return null;
+  return Object.fromEntries(CEFR_LEVELS.map((l) => [l, found.get(l)])) as Record<CefrLevel, number>;
 }
 
 /** True for a time zone name the runtime knows (IANA, e.g. `Asia/Ho_Chi_Minh`). */

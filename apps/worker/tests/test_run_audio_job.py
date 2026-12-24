@@ -11,6 +11,7 @@ import uuid
 from pathlib import Path
 
 import pytest
+from quiz_fakes import SETTINGS as QUIZ_SETTINGS
 from test_importer import SILENT, ContentAligner, FakeConverter, LanguageTranscriber, NoDownloader
 from test_run_once import FakeAnalyzer, FakeLlm, FakeNer
 
@@ -313,3 +314,22 @@ def test_pipeline_error_from_the_converter_is_mapped(tmp_path):
     h.converter.to_asr_wav = broken
     h.run()
     assert h.client.fails[0] == ("ffmpeg (asr wav) failed: bad", False, None)
+
+
+# ---- listening quiz (spec 007, T021) --------------------------------------------------------
+
+
+def test_the_quiz_settings_of_an_upload_add_the_quiz_to_the_result(tmp_path):
+    h = Harness(tmp_path, audio_job(quiz={**QUIZ_SETTINGS, "minDurationS": 0}))
+    h.run()
+    assert h.client.fails == []
+    assert h.client.results[0].quiz.questions
+    assert h.events.index("stage:writing_quiz") < h.events.index("stage:uploading_audio")
+
+
+@pytest.mark.parametrize("quiz", [{"enabled": True}, "on", None])
+def test_invalid_quiz_settings_do_not_fail_an_upload(tmp_path, quiz):
+    h = Harness(tmp_path, audio_job(quiz=quiz))
+    h.run()
+    assert h.client.fails == []
+    assert "quiz" not in h.client.results[0].model_dump(exclude_unset=True)

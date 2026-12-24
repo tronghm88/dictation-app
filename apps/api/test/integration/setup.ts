@@ -66,6 +66,22 @@ export function setTestEnv(overrides: Record<string, string> = {}): void {
     // spec 002: tests never reach a real audio store; they pass a FakeAudioStore instead
     ...AUDIO_STORE_ENV,
     'AUDIO_STORE_FORCE_PATH_STYLE',
+    // spec 007 (research R12)
+    'QUIZ_ENABLED',
+    'QUIZ_MAX_LISTENS',
+    'QUIZ_MAX_SHORT_PLAYS',
+    'QUIZ_SHORT_PART_MIN_S',
+    'QUIZ_SHORT_PART_MAX_S',
+    'QUIZ_LATER_SPEEDS',
+    'QUIZ_COUNT_BY_DURATION',
+    'QUIZ_LEVEL_DELTA',
+    'QUIZ_MIN_QUESTIONS',
+    'QUIZ_MAX_QUESTIONS',
+    'QUIZ_MIN_DURATION_S',
+    'QUIZ_MAX_RECREATE',
+    'QUIZ_MAX_WORDS',
+    'QUIZ_GUESS_RUNS',
+    'QUIZ_SWEEP_INTERVAL_MIN',
   ]) {
     delete process.env[name];
   }

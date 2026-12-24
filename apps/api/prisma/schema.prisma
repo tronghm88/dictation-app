@@ -13,6 +13,8 @@
 // CHECK constraints live only in the migrations (Prisma cannot express them).
 // Feature 005: moderators, the lesson editor (retired sentences, timeline versions) and report
 // status (specs/005-moderator-lesson-editor/data-model.md).
+// Feature 007: listening quiz, its tries and question reports, and the last tab of a lesson
+// (specs/007-listening-comprehension/data-model.md).
 
 generator client {
   provider        = "prisma-client-js"
@@ -76,6 +78,11 @@ enum AuditKind {
   playlist_import_resume
   playlist_import_cancel
   playlist_import_delete
+  // spec 007 (data-model §1)
+  quiz_question_edit
+  quiz_question_remove
+  quiz_recreate_request
+  quiz_report_status_set
 
   @@map("audit_kind")
 }
@@ -148,6 +155,8 @@ enum JobType {
   enrich_sentences
   /// spec 006: list a YouTube playlist or channel for a playlist import (research R3)
   list_youtube_source
+  /// spec 007: make the listening quiz of a ready lesson
+  create_quiz
 
   @@map("job_type")
 }
@@ -254,6 +263,49 @@ enum WordErrorType {
   @@map("word_error_type")
 }
 
+/// spec 007 data-model §1–§2; `videos.quiz_state` NULL = never tried.
+enum QuizState {
+  queued
+  ready
+  unavailable
+
+  @@map("quiz_state")
+}
+
+enum QuizQuestionType {
+  main
+  detail
+  inference
+
+  @@map("quiz_question_type")
+}
+
+enum QuizReportReason {
+  wrong_answer
+  unclear
+  not_in_audio
+  other
+
+  @@map("quiz_report_reason")
+}
+
+/// spec 007: open ⇄ dismissed; accepted is final (the question is removed).
+enum QuizReportStatus {
+  open
+  accepted
+  dismissed
+
+  @@map("quiz_report_status")
+}
+
+/// The two exercises of a lesson page (spec 007).
+enum LessonTab {
+  quiz
+  dictation
+
+  @@map("lesson_tab")
+}
+
 model User {
   id                        String     @id @db.Uuid
   email                     String     @unique @db.Citext
@@ -302,6 +354,9 @@ model User {
   reports            Report[]
   playlistImports    PlaylistImport[]
   playlistItems      PlaylistImportItem[]
+  quizTries          QuizTry[]
+  quizReports        QuizQuestionReport[]
+  lessonTabUses      LessonTabUse[]
 
   @@index([status, createdAt(sort: Desc)])
   @@map("users")
@@ -416,6 +471,11 @@ model Video {
   timelineSavedByUserId  String?      @map("timeline_saved_by_user_id") @db.Uuid
   /// Last info save; conflict check of the editor's info section
   infoUpdatedAt          DateTime?    @map("info_updated_at") @db.Timestamptz(6)
+  // spec 007 (data-model §2)
+  /// NULL = no quiz tried yet (the backfill sweeper picks ready lessons with NULL)
+  quizState              QuizState?   @map("quiz_state")
+  /// Learner requests for a new quiz of their own lesson (FR-037)
+  quizRecreateCount      Int          @default(0) @map("quiz_recreate_count")
 
   user             User                 @relation("VideoOwner", fields: [userId], references: [id], onDelete: Cascade)
   movedFrom        User?                @relation("VideoMovedFrom", fields: [movedFromUserId], references: [id], onDelete: SetNull)
@@ -432,6 +492,10 @@ model Video {
   segmentReports   SegmentReport[]
   timelineVersions TimelineVersion[]
   playlistItems    PlaylistImportItem[]
+  quizzes          Quiz[]
+  quizTries        QuizTry[]
+  quizReports      QuizQuestionReport[]
+  tabUses          LessonTabUse[]
 
   @@unique([userId, youtubeId])
   @@unique([userId, audioSha256])
@@ -1052,4 +1116,135 @@ model TimelineVersion {
 
   @@unique([videoId, version])
   @@map("timeline_versions")
+}
+
+/// The listening quiz of a lesson at one version (spec 007 data-model §3). Lesson content, not
+/// learner data (no user id). Partial unique index (video_id) WHERE retired_at IS NULL: one active
+/// quiz per lesson, in the migration listening_quiz.
+model Quiz {
+  id              String    @id @db.Uuid
+  videoId         String    @map("video_id") @db.Uuid
+  /// Level the questions were written for (B1 when unknown)
+  level           Cefr
+  promptVersion   String    @map("prompt_version")
+  model           String
+  /// `videos.timeline_version` at creation; lower than the lesson's = out of date
+  timelineVersion Int       @map("timeline_version")
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  /// Set when a newer quiz replaces this one
+  retiredAt       DateTime? @map("retired_at") @db.Timestamptz(6)
+
+  video     Video          @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  questions QuizQuestion[]
+  tries     QuizTry[]
+
+  @@index([videoId])
+  @@map("quizzes")
+}
+
+/// spec 007 data-model §4. Text, options, answer and evidence never change: an edit inserts a new
+/// row and sets `superseded_at`. Active = `superseded_at IS NULL AND removed_at IS NULL`.
+model QuizQuestion {
+  id           String           @id @db.Uuid
+  quizId       String           @map("quiz_id") @db.Uuid
+  /// Order in the quiz (by first evidence time); kept by every version of a question
+  position     Int
+  type         QuizQuestionType
+  /// 1–300 characters
+  text         String
+  /// Exactly 3, each 1–200 characters, different ignoring case (checked by the api)
+  options      String[]
+  /// 0–2; CHECK in the migration listening_quiz
+  answerIdx    Int              @map("answer_idx") @db.SmallInt
+  /// 1–3 of `{text, start, end}`: a copy of the sentences
+  evidence     Json
+  createdAt    DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  /// Replaced by an edit
+  supersededAt DateTime?        @map("superseded_at") @db.Timestamptz(6)
+  /// Deleted by a moderator or admin, or a report was accepted
+  removedAt    DateTime?        @map("removed_at") @db.Timestamptz(6)
+
+  quiz    Quiz                 @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  reports QuizQuestionReport[]
+
+  @@index([quizId])
+  @@map("quiz_questions")
+}
+
+/// One try of a quiz by a learner (spec 007 data-model §5). Scores are computed on read, never
+/// stored. Partial unique index (user_id, video_id) WHERE submitted_at IS NULL: one open try, in
+/// the migration listening_quiz.
+model QuizTry {
+  id              String    @id @db.Uuid
+  userId          String    @map("user_id") @db.Uuid
+  videoId         String    @map("video_id") @db.Uuid
+  quizId          String    @map("quiz_id") @db.Uuid
+  /// 1, 2, … per learner and lesson
+  number          Int
+  /// The active questions when the try started
+  questionIds     String[]  @map("question_ids") @db.Uuid
+  /// `{questionId: 0..2}`
+  answers         Json
+  /// Fixed when listen 2 starts, else at submit
+  firstAnswers    Json?     @map("first_answers")
+  listensStarted  Int       @default(0) @map("listens_started") @db.SmallInt
+  listensFinished Int       @default(0) @map("listens_finished") @db.SmallInt
+  shortPlaysUsed  Int       @default(0) @map("short_plays_used") @db.SmallInt
+  /// Resume point of the unfinished listen, in seconds
+  positionS       Float     @default(0) @map("position_s")
+  submittedAt     DateTime? @map("submitted_at") @db.Timestamptz(6)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  video Video @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  quiz  Quiz  @relation(fields: [quizId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, videoId, number])
+  @@index([videoId])
+  @@index([quizId])
+  @@map("quiz_tries")
+}
+
+/// A learner's report of a bad quiz question (spec 007 data-model §6).
+model QuizQuestionReport {
+  id                     String           @id @db.Uuid
+  userId                 String           @map("user_id") @db.Uuid
+  videoId                String           @map("video_id") @db.Uuid
+  questionId             String           @map("question_id") @db.Uuid
+  reason                 QuizReportReason
+  /// ≤ 500 chars
+  note                   String?
+  status                 QuizReportStatus @default(open)
+  statusChangedAt        DateTime?        @map("status_changed_at") @db.Timestamptz(6)
+  /// No foreign key
+  statusChangedByAdminId String?          @map("status_changed_by_admin_id") @db.Uuid
+  /// Moderator; no foreign key
+  statusChangedByUserId  String?          @map("status_changed_by_user_id") @db.Uuid
+  createdAt              DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user     User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  video    Video        @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  question QuizQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  /// A second report of the same question changes nothing
+  @@unique([userId, questionId])
+  @@index([videoId, status])
+  @@index([questionId])
+  @@map("quiz_question_reports")
+}
+
+/// The tab a learner opened last on a lesson (spec 007 data-model §7, FR-032).
+model LessonTabUse {
+  userId  String    @map("user_id") @db.Uuid
+  videoId String    @map("video_id") @db.Uuid
+  tab     LessonTab
+  usedAt  DateTime  @default(now()) @map("used_at") @db.Timestamptz(6)
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  video Video @relation(fields: [videoId], references: [id], onDelete: Cascade)
+
+  @@id([userId, videoId])
+  @@index([videoId])
+  @@map("lesson_tab_uses")
 }

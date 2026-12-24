@@ -8,10 +8,12 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from test_run_once import Harness, job
+from quiz_fakes import settings as quiz_settings
+from test_run_once import LEVEL_ANSWER, LEVEL_ON, Harness, job
 
 from worker.config import WorkerConfig, job_settings
 from worker.lesson import PIPELINE_VERSION, PipelineSteps, build_lesson
+from worker.models.ingest import LevelEstimateSettings
 from worker.pipeline.align import RawWord
 from worker.pipeline.errors import PipelineError
 
@@ -246,3 +248,80 @@ def test_a_loader_error_keeps_the_aligned_end_and_the_lesson(tmp_path, caplog):
     assert any("sentence ends not trimmed: RuntimeError" in m for m in messages)
     # Only the error type is logged, never its message (it can hold a local path)
     assert not any("/secret/path" in m for m in messages)
+
+
+# ---- listening quiz (spec 007, T020) --------------------------------------------------------
+
+
+def with_quiz(tmp_path: Path, h: Harness, quiz, duration_s: float = 300.0, level=None):
+    audio = tmp_path / "audio.wav"
+    audio.write_bytes(b"RIFF fake audio")
+    seg, asr, _ = job_settings(h.config, None)
+    stages: list[str] = []
+    result = build_lesson(
+        audio,
+        duration_s,
+        "Title",
+        seg,
+        asr,
+        lesson_steps(h),
+        h.config,
+        "job x",
+        on_stage=stages.append,
+        level=level,
+        quiz=quiz,
+    )
+    return result, stages
+
+
+@pytest.mark.parametrize("quiz", [None, quiz_settings(enabled=False)])
+def test_without_quiz_settings_the_lesson_is_as_before(tmp_path, quiz):
+    h = Harness(tmp_path)
+    result, stages = with_quiz(tmp_path, h, quiz)
+    assert "quiz" not in dump(result)
+    assert "writing_quiz" not in stages
+    assert h.steps.llm.quiz.token_limits == []
+
+
+def test_the_quiz_is_written_after_the_level_step_and_for_that_level(tmp_path):
+    h = Harness(tmp_path)
+    h.steps.llm.level_answer = LEVEL_ANSWER
+    level = LevelEstimateSettings.model_validate(LEVEL_ON)
+    result, stages = with_quiz(tmp_path, h, quiz_settings(), level=level)
+    assert stages[-2:] == ["estimating_level", "writing_quiz"]
+    assert result.quiz.level.root == "A2"
+    assert len(result.quiz.questions) == 5  # 6 for this length, one fewer for A2
+    assert dump(result)["quiz"]["questions"][0]["evidence"]
+
+
+def test_without_an_estimate_the_quiz_is_written_for_b1(tmp_path):
+    h = Harness(tmp_path)
+    result, _ = with_quiz(tmp_path, h, quiz_settings())
+    assert result.quiz.level.root == "B1"
+    assert len(result.quiz.questions) == 6
+
+
+def test_a_short_lesson_carries_an_empty_quiz(tmp_path):
+    h = Harness(tmp_path)
+    result, _ = with_quiz(tmp_path, h, quiz_settings(), duration_s=10.0)
+    assert dump(result)["quiz"]["questions"] == []
+
+
+def test_a_broken_model_leaves_the_quiz_out_so_it_is_made_later(tmp_path):
+    h = Harness(tmp_path)
+    h.steps.llm.quiz.error = lambda prompt: RuntimeError("boom")
+    result, _ = with_quiz(tmp_path, h, quiz_settings())
+    assert "quiz" not in dump(result)
+    assert len(result.segments) == len(EXPECTED["segments"])
+
+
+def test_an_unexpected_quiz_error_never_fails_the_lesson(tmp_path, monkeypatch, caplog):
+    def broken(*args, **kwargs):
+        raise ValueError("secret line")
+
+    monkeypatch.setattr("worker.lesson.build_quiz_report", broken)
+    caplog.set_level("DEBUG")
+    h = Harness(tmp_path)
+    result, _ = with_quiz(tmp_path, h, quiz_settings())
+    assert "quiz" not in dump(result)
+    assert "secret line" not in caplog.text

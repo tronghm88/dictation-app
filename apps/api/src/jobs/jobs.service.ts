@@ -98,6 +98,9 @@ export class JobsService {
    * attempt is not counted twice. `locked_at` is not refreshed, so the reaper still bounds it.
    * A new claim counts toward today's worker cap; when it is full, throws `DailyCapReached`.
    *
+   * spec 007: `create_quiz` is removed from the requested types while `QUIZ_ENABLED=false`, so a
+   * rollback leaves the queued jobs waiting and marks no lesson.
+   *
    * spec 006 (research R4, R6):
    * - While the device's YouTube cool-down is active, `transcribe` and `list_youtube_source` are
    *   removed from the requested types.
@@ -123,7 +126,9 @@ export class JobsService {
       SELECT youtube_cooldown_until AS "cooldownUntil" FROM devices WHERE id = ${device.id}::uuid FOR UPDATE`;
     const now = this.clock.now();
     const cooling = !!locked?.cooldownUntil && locked.cooldownUntil > now;
-    const types = cooling ? requested.filter((t) => !YOUTUBE_JOB_TYPES.has(t)) : requested;
+    const types = requested.filter(
+      (t) => !(cooling && YOUTUBE_JOB_TYPES.has(t)) && !(t === 'create_quiz' && !this.config.quiz.enabled),
+    );
     if (types.length === 0) return null;
 
     // By device, not by owner: a shared device may hold a job of another learner.

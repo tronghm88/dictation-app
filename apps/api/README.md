@@ -76,6 +76,55 @@ below where a minimum is `> 0`, a score outside `0`–`1`) stops the start-up wi
 | `EDITOR_MIN_WORD_S` | no | `0.05` | shortest time given to a word the editor adds (seconds); `> 0` |
 | `EDITOR_LOW_CONFIDENCE_SCORE` | no | `0.3` | a saved word with a lower ASR score is marked low-confidence; keep equal to the worker's `lowConfidenceScore`; `0`–`1` |
 
+### Listening quiz (spec 007, research R12)
+
+Off by default. Switch it on only after the quality review of the questions has passed
+(`specs/007-listening-comprehension/quickstart.md` §3). Deploy the api before the worker: an old
+api answers `422` to the new job type. An invalid value stops the start-up with the variable name.
+
+With `QUIZ_ENABLED=false` no `create_quiz` job is queued or claimed, the worker is told not to
+write quizzes, the quiz read answers `off`, every try and result route answers
+`409 quiz_unavailable`, and `GET /api/videos` has no `practice` field. Stored quizzes and tries are
+kept, so switching it off is the rollback. Staff can still read and fix questions.
+
+| Variable | Required | Default | Notes |
+|---|---|---|---|
+| `QUIZ_ENABLED` | no | `false` | `true` \| `false`. When on, the api queues one quiz job for every ready lesson that has none. These jobs count toward `WORKER_DAILY_JOB_CAP` and share the one queue, so new lessons wait behind the backlog |
+| `QUIZ_MAX_LISTENS` | no | `2` | listens of the whole lesson before submitting; `1`–`10` |
+| `QUIZ_MAX_SHORT_PLAYS` | no | `3` | short replays after the last listen, for one try; `0`–`20` |
+| `QUIZ_SHORT_PART_MIN_S` / `QUIZ_SHORT_PART_MAX_S` | no | `20` / `40` | length of a short part (seconds), cut between sentences; min `1`; the minimum must not be above the maximum |
+| `QUIZ_LATER_SPEEDS` | no | `0.75,1` | speeds of the second listen and the short parts; different numbers `0.25`–`2`. The first listen is always 1x |
+| `QUIZ_COUNT_BY_DURATION` | no | `180:4,420:6,900:8,*:10` | `seconds:count` pairs with rising seconds; the last one is `*:count`. A lesson gets the count of the first row it is shorter than; count `1`–`20` |
+| `QUIZ_LEVEL_DELTA` | no | `A1:-1,A2:-1,B1:0,B2:0,C1:1,C2:1` | change of that count by lesson level; each level once, `-10`–`10` |
+| `QUIZ_MIN_QUESTIONS` / `QUIZ_MAX_QUESTIONS` | no | `3` / `10` | a lesson with fewer good questions has no quiz; `1`–`20`, minimum not above maximum |
+| `QUIZ_MIN_DURATION_S` | no | `45` | a shorter lesson gets no quiz; min `0` |
+| `QUIZ_MAX_RECREATE` | no | `2` | times a learner may ask for a new quiz of an own lesson; min `0` |
+| `QUIZ_MAX_WORDS` | no | `6000` | longer transcripts are sampled down to this many words for the model; min `500` |
+| `QUIZ_GUESS_RUNS` | no | `2` | the model answers each question without the lesson this many times; a question it always gets right is dropped. `0`–`5`; `0` turns the check off (spec FR-012 is then not met) |
+| `QUIZ_SWEEP_INTERVAL_MIN` | no | `10` | how often the api queues quizzes for ready lessons that have none; min `1` |
+
+Block to add to `.env.example`. Deployment files that list variables one by one need these added
+too.
+
+```bash
+# Listening quiz (spec 007). Keep false until the quality review of the questions has passed.
+QUIZ_ENABLED=false
+QUIZ_MAX_LISTENS=2
+QUIZ_MAX_SHORT_PLAYS=3
+QUIZ_SHORT_PART_MIN_S=20
+QUIZ_SHORT_PART_MAX_S=40
+QUIZ_LATER_SPEEDS=0.75,1
+QUIZ_COUNT_BY_DURATION=180:4,420:6,900:8,*:10
+QUIZ_LEVEL_DELTA=A1:-1,A2:-1,B1:0,B2:0,C1:1,C2:1
+QUIZ_MIN_QUESTIONS=3
+QUIZ_MAX_QUESTIONS=10
+QUIZ_MIN_DURATION_S=45
+QUIZ_MAX_RECREATE=2
+QUIZ_MAX_WORDS=6000
+QUIZ_GUESS_RUNS=2
+QUIZ_SWEEP_INTERVAL_MIN=10
+```
+
 ### Audio store (spec 002, research R3)
 
 One private S3-compatible bucket (for example Supabase Storage) keeps the playback files of
@@ -116,6 +165,7 @@ npm run device:share -w apps/api -- --id <device-uuid> [--off]  # mark (or unmar
 npm run device:library -w apps/api -- --list                # devices with masked owner email, shared and library flags
 npm run device:library -w apps/api -- --id <device-uuid> [--off]  # let (or stop) a worker serve the master library
 npm run level:eval -w apps/api              # read-only check of the AI level estimate against admin-confirmed levels
+npm run quiz:export -w apps/api -- --out /absolute/path/lessons.json [--id <lessonId>]... [--limit <n>]  # library lessons for the quiz review
 npm run seed:fixture -w apps/api            # one ready fixture lesson (dev / tests)
 npm run dev -w apps/api
 npm test -w apps/api                        # unit + contract
@@ -136,6 +186,13 @@ npm run test:integration -w apps/api        # Testcontainers Postgres (Docker re
   checked <n>, exact <x>%, within one level <y>%
   repeat agreement <z>% (<m> lessons)
   ```
+
+`quiz:export` also needs `DATABASE_URL` only and reads only. It writes the id, level, duration and
+active sentences of ready **library** lessons (oldest first) for the quiz quality review. A
+learner's own lesson content is visible only to its owner, so no option exports it. The file holds
+lesson text: it must be outside the repository (use an absolute path), it is never overwritten and
+only the operator can read it. Delete it after the review. The command prints counts only. The
+next step, `quiz_eval`, is described in `apps/worker/README.md`.
 
 ## Moderators and the lesson editor (spec 005)
 

@@ -11,7 +11,7 @@ const ACTIVITY_SCHEMA = {
   additionalProperties: false,
   properties: {
     activeSeconds: { type: 'integer', minimum: 1, maximum: MAX_CALL_S },
-    kind: { type: 'string', enum: ['dictation', 'flashcards'] },
+    kind: { type: 'string', enum: ['dictation', 'flashcards', 'quiz'] },
   },
 } as const;
 
@@ -24,7 +24,7 @@ export class StreakController {
     private readonly streak: StreakService,
   ) {}
 
-  /** `kind` is part of the contract; both kinds count the same (FR-071), so it is not stored. */
+  /** `kind` is part of the contract; all kinds count the same (FR-071), so it is not stored. */
   @Post('activity')
   @HttpCode(204)
   async add(@CurrentUserId() userId: string, @Body() body: unknown): Promise<void> {

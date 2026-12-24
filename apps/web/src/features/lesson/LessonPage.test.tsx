@@ -1,7 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Lesson } from '../../api';
+import type { Lesson, Quiz } from '../../api';
 import { installMatchMedia } from '../../test/matchMedia';
 import { codedProblem, json, mockBackend, noContent, problem, renderApp } from '../../test/renderApp';
 
@@ -1158,5 +1158,137 @@ describe('LessonPage lesson updated while open (spec 005 US6, FR-032, T067)', ()
     expect(lessonCalls).toBe(2);
     // the page started again at the sentence the api gave
     expect(await screen.findByText('Câu 1 / 2')).toBeInTheDocument();
+  });
+});
+
+describe('LessonPage default tab (spec 007 T057, FR-032)', () => {
+  const quiz = (over: Partial<Quiz> = {}): Quiz => ({
+    lesson: { videoId: VIDEO, title: 'Small talk', source: 'youtube', youtubeId: 'abcdefghijk', durationS: 60, level: 'B2', levelIsEstimate: false },
+    state: 'ready',
+    canRecreate: false,
+    lastTab: null,
+    hasDictationProgress: false,
+    limits: { listens: 2, shortPlays: 3, fullSpeeds: [1], laterSpeeds: [0.75, 1] },
+    questions: [{ id: 'eeeeeeee-0000-4000-8000-000000000001', type: 'main', text: 'About what?', options: ['A', 'B', 'C'] }],
+    openTry: null,
+    results: { first: null, latest: null },
+    ...over,
+  });
+  const withQuiz = (data: Quiz) =>
+    backend({ [`GET /videos/${VIDEO}/quiz`]: [json(200, data)], [`PUT /videos/${VIDEO}/tab`]: [noContent()] });
+
+  async function open(data: Quiz, search = '') {
+    const fetch = withQuiz(data);
+    const utils = renderApp(`/videos/${VIDEO}${search}`, fetch);
+    await screen.findByRole('tablist');
+    return { ...utils, fetch };
+  }
+  const selected = () => screen.getByRole('tab', { selected: true }).textContent;
+  const savedTabs = (fetch: ReturnType<typeof mockBackend>) =>
+    calls(fetch, 'PUT', `/videos/${VIDEO}/tab`).map(([, init]) => (JSON.parse(String(init.body)) as { tab: string }).tab);
+  const unavailable = { state: 'unavailable' as const, questions: [] };
+
+  it.each([
+    ['the last tab was the quiz', { lastTab: 'quiz' as const, hasDictationProgress: true }, '1 · Nghe hiểu'],
+    ['the last tab was dictation', { lastTab: 'dictation' as const }, '2 · Nghe chép'],
+    ['there is dictation progress', { hasDictationProgress: true }, '2 · Nghe chép'],
+    ['the lesson has no quiz', unavailable, '2 · Nghe chép'],
+    ['the quiz is being made', { state: 'preparing' as const, questions: [] }, '2 · Nghe chép'],
+    ['nothing was practised yet', {}, '1 · Nghe hiểu'],
+  ])('on desktop, when %s: opens %s', async (_name, over, tab) => {
+    await open(quiz(over));
+    expect(selected()).toBe(tab);
+  });
+
+  it('neither downloads the transcript nor builds dictation while the quiz is the default tab (FR-021)', async () => {
+    const { fetch } = await open(quiz());
+    await waitFor(() => expect(savedTabs(fetch)).toEqual(['quiz']));
+    await screen.findByRole('radio', { name: 'A' });
+    expect(calls(fetch, 'GET', `/videos/${VIDEO}/lesson`)).toHaveLength(0);
+    expect(screen.queryByRole('textbox', { hidden: true })).not.toBeInTheDocument();
+    expect(createYouTubePlayer).toHaveBeenCalledTimes(1);
+  });
+
+  it('follows ?tab= over the last tab', async () => {
+    await open(quiz({ lastTab: 'quiz' }), '?tab=dictation');
+    expect(selected()).toBe('2 · Nghe chép');
+  });
+
+  it('follows ?tab=quiz over dictation progress', async () => {
+    await open(quiz({ hasDictationProgress: true }), '?tab=quiz');
+    expect(selected()).toBe('1 · Nghe hiểu');
+  });
+
+  it('downloads the transcript once, when the dictation tab is opened', async () => {
+    const user = userEvent.setup();
+    const { fetch } = await open(quiz());
+    await screen.findByRole('radio', { name: 'A' });
+    await user.click(screen.getByRole('tab', { name: '2 · Nghe chép' }));
+    await screen.findByRole('textbox', { name: 'Câu bạn nghe được' });
+    expect(calls(fetch, 'GET', `/videos/${VIDEO}/lesson`)).toHaveLength(1);
+  });
+
+  it('saves the tab that is opened', async () => {
+    const user = userEvent.setup();
+    const { fetch } = await open(quiz());
+    await waitFor(() => expect(savedTabs(fetch)).toEqual(['quiz']));
+    await user.click(screen.getByRole('tab', { name: '2 · Nghe chép' }));
+    await waitFor(() => expect(savedTabs(fetch)).toEqual(['quiz', 'dictation']));
+  });
+
+  it.each([
+    ['being made', 'preparing' as const],
+    ['not available', 'unavailable' as const],
+  ])('does not remember an automatic dictation tab while the quiz is %s (FR-032)', async (_name, state) => {
+    const user = userEvent.setup();
+    const { fetch } = await open(quiz({ state, questions: [] }));
+    await screen.findByRole('textbox', { name: 'Câu bạn nghe được' });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(savedTabs(fetch)).toEqual([]);
+    // A tab the learner chooses is remembered, also the one already shown.
+    await user.click(screen.getByRole('tab', { name: '2 · Nghe chép' }));
+    await waitFor(() => expect(savedTabs(fetch)).toEqual(['dictation']));
+    await user.click(screen.getByRole('tab', { name: '1 · Nghe hiểu' }));
+    await waitFor(() => expect(savedTabs(fetch)).toEqual(['dictation', 'quiz']));
+  });
+
+  it('stops dictation playback when the quiz tab is opened', async () => {
+    const user = userEvent.setup();
+    await open(quiz({ hasDictationProgress: true }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Nghe lại câu' })).toBeEnabled());
+    await user.click(screen.getByRole('button', { name: 'Nghe lại câu' }));
+    fakePlayer.calls = [];
+    await user.click(screen.getByRole('tab', { name: '1 · Nghe hiểu' }));
+    expect(fakePlayer.calls).toContain('pause');
+    expect(fakePlayer.calls).not.toContain('play');
+  });
+
+  it('shows the level of the quiz read above the tabs', async () => {
+    await open(quiz(), '?tab=quiz');
+    const badge = screen.getByText('Trình độ B2');
+    expect(badge.compareDocumentPosition(screen.getByRole('tablist')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it.each([
+    ['desktop, quiz tab', { width: 1440, finePointer: true }],
+    ['a phone', { width: 390, finePointer: false }],
+  ])('marks an AI estimate as one on %s (spec 004 FR-043)', async (_name, viewport) => {
+    installMatchMedia(viewport);
+    const data = quiz();
+    await open({ ...data, lesson: { ...data.lesson, levelIsEstimate: true } }, '?tab=quiz');
+    const badge = screen.getByRole('note', { name: 'Trình độ ước lượng: B2 (AI ước lượng)' });
+    expect(badge).toHaveTextContent('B2 · AI ước lượng');
+    expect(screen.queryByText('Trình độ B2')).not.toBeInTheDocument();
+  });
+
+  it('opens the quiz on a phone, whatever the last tab, and does not save the desktop-only screen', async () => {
+    installMatchMedia({ width: 390, finePointer: false });
+    const user = userEvent.setup();
+    const { fetch } = await open(quiz({ lastTab: 'dictation', hasDictationProgress: true }));
+    expect(selected()).toBe('1 · Nghe hiểu');
+    await waitFor(() => expect(savedTabs(fetch)).toEqual(['quiz']));
+    await user.click(screen.getByRole('tab', { name: '2 · Nghe chép' }));
+    expect(screen.getByRole('heading', { name: 'Hãy dùng máy tính để luyện nghe chép' })).toBeInTheDocument();
+    expect(savedTabs(fetch)).toEqual(['quiz']);
   });
 });

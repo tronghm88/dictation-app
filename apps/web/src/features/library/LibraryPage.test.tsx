@@ -206,3 +206,18 @@ describe('"Sửa bài học" on library tiles (spec 005 FR-009, T061)', () => {
     expect(screen.queryByRole('link', { name: /Sửa bài học/ })).not.toBeInTheDocument();
   });
 });
+
+describe('exercise status on library tiles (spec 007 T061, FR-034)', () => {
+  it('shows both exercises on each tile of a category', async () => {
+    const fetch = mockBackend({
+      ...signedIn,
+      'GET /me/limits': [limits(true)],
+      'GET /library/categories': [json(200, CATEGORIES)],
+      'GET /videos': [json(200, [{ ...YT, practice: { dictation: 'done', quiz: 'done', quizScore: 67 } }])],
+    });
+    renderApp(`/library/${BIZ}`, fetch);
+    const link = await screen.findByRole('link', { name: /Job interview/ });
+    expect(link).toHaveTextContent('Nghe hiểu: 67');
+    expect(link).toHaveTextContent('Nghe chép: xong');
+  });
+});

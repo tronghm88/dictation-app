@@ -67,18 +67,23 @@ def _word_count(text: str) -> int:
 def sample_sentences(sentences: Sequence[str], max_words: int) -> list[str]:
     """All sentences when they have at most `max_words` words; else an even sample of whole
     sentences, in their order, with at most `max_words` words (at least one sentence)."""
+    return [sentences[i] for i in sample_positions(sentences, max_words)]
+
+
+def sample_positions(sentences: Sequence[str], max_words: int) -> list[int]:
+    """The positions of the sentences `sample_sentences` keeps."""
     counts = [_word_count(s) for s in sentences]
     total = sum(counts)
     n = len(sentences)
     if total <= max_words or n == 0:
-        return list(sentences)
+        return list(range(n))
     k = max(1, min(n, n * max_words // total))
     while k > 1:
         picked = [i * n // k for i in range(k)]
         if sum(counts[i] for i in picked) <= max_words:
-            return [sentences[i] for i in picked]
+            return picked
         k -= 1
-    return [sentences[0]]
+    return [0]
 
 
 def build_prompt(sentences: Sequence[str], metrics: LevelMetrics, total_sentences: int | None = None) -> str:

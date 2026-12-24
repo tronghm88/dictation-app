@@ -46,7 +46,7 @@ class FakeLlm:
         if model is not None:
             self.model = model
 
-    def complete(self, prompt: str) -> str:
+    def complete(self, prompt: str, max_tokens: int | None = None) -> str:
         self.prompts.append(prompt)
         item = self.answers.pop(0)
         if isinstance(item, Exception):

@@ -1,4 +1,6 @@
 import ingestSchemaJson from '@dictation/contracts/schemas/ingest.schema.json';
+import type { Cefr } from '@prisma/client';
+import type { QuizSentence, QuizSettings } from '../quiz/quiz-store';
 
 /**
  * Ingest payloads (contracts/ingest-api.md). Bodies are validated with Ajv against
@@ -19,6 +21,9 @@ export const INGEST_SCHEMAS = {
   JobStageRequest: defSchema('JobStageRequest'),
   EnrichSentencesResult: defSchema('EnrichSentencesResult'),
   ListYoutubeSourceResult: defSchema('ListYoutubeSourceResult'),
+  // spec 007: the envelope and each question are checked apart (`quiz/quiz-store.ts`)
+  QuizResult: defSchema('QuizResult'),
+  QuizQuestionIn: defSchema('QuizQuestionIn'),
 } as const;
 
 export interface WordIn {
@@ -67,7 +72,17 @@ export interface TranscribeResultIn {
 }
 
 export interface JobsNextRequestIn {
-  types: Array<'transcribe' | 'transcribe_audio' | 'estimate_level' | 'enrich_sentences' | 'list_youtube_source'>;
+  types: Array<
+    'transcribe' | 'transcribe_audio' | 'estimate_level' | 'enrich_sentences' | 'list_youtube_source' | 'create_quiz'
+  >;
+}
+
+/** Payload of a `create_quiz` job (ingest `CreateQuizPayload`, spec 007). No account data. */
+export interface CreateQuizPayload {
+  level: Cefr | null;
+  durationS: number;
+  sentences: QuizSentence[];
+  quiz: QuizSettings;
 }
 
 /** A vocabulary item of one sentence of an `enrich_sentences` result (spec 005 research R7). */

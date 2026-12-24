@@ -1,4 +1,3 @@
-import type { LevelEstimateSummary } from '../../api';
 import styles from './lesson.module.css';
 
 /** ui-text `level.estimate`. */
@@ -12,9 +11,10 @@ export const levelEstimateBadge = (level: string) => `${level} · AI ước lư�
  * title since #20261223-064848, with the full label as its name and the reasons on hover. It is
  * an AI suggestion, never a confirmed level; library lessons never carry it.
  */
-export function LevelEstimatePanel({ estimate }: { estimate: LevelEstimateSummary }) {
+export function LevelEstimatePanel({ estimate }: { estimate: { level: string; reasons?: readonly string[] } }) {
   const label = levelEstimateLabel(estimate.level);
-  const hover = [label, ...estimate.reasons.map((r) => `• ${r}`)].join('\n');
+  // The quiz read carries the level only; the lesson read also has the reasons.
+  const hover = [label, ...(estimate.reasons ?? []).map((r) => `• ${r}`)].join('\n');
   return (
     <span className={styles.levelBadge} role="note" aria-label={label} title={hover} data-testid="level-estimate">
       {levelEstimateBadge(estimate.level)}

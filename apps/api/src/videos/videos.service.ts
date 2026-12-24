@@ -1,5 +1,12 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { type Cefr, Prisma, type JobType, type SuggestionStatus, type Video } from '@prisma/client';
+import {
+  type Cefr,
+  Prisma,
+  type JobType,
+  type QuizTry,
+  type SuggestionStatus,
+  type Video,
+} from '@prisma/client';
 import { uuidv7 } from 'uuidv7';
 import { AUDIO_STORE, type AudioStore, AudioStoreUnavailable } from '../audio/audio-store';
 import { type AudioUrlDto, audioPlayLink } from '../audio/audio-link';
@@ -12,6 +19,8 @@ import { userScoped } from '../common/db/user-scoped';
 import { CLOCK, type Clock } from '../common/time/clock';
 import { quotaDayDate } from '../common/time/quota-day';
 import { type LevelEstimateSummary, levelEstimateSummary } from '../ingest/level-estimate-check';
+import { dictationStarted } from '../practice/dictation-started';
+import { type QuizAnswers, scoreTry } from '../quiz/scoring';
 import { QuotaService, releaseQuotaUse } from './quota.service';
 
 /** `Video` of the public contract; a lesson built from a YouTube video or an audio file (spec 002). */
@@ -77,6 +86,14 @@ export interface VideoProgress {
   queuePosition: number | null;
   /** Today's worker cap is used up (research R7) */
   capReached: boolean;
+}
+
+/** `LessonPractice` of the public contract: the state of both exercises (spec 007 FR-034). */
+export interface LessonPracticeDto {
+  dictation: 'not_started' | 'in_progress' | 'done';
+  quiz: 'unavailable' | 'not_started' | 'in_progress' | 'done';
+  /** Final score of the latest submitted try; null without one, or with no counted question. */
+  quizScore: number | null;
 }
 
 /** Job-derived fields of a lesson (spec 004 research R8). */
@@ -326,6 +343,68 @@ export class VideosService {
       include: videoRowInclude(viewer.userId),
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     });
+  }
+
+  /**
+   * The learner's state of both exercises on `videos` (spec 007 FR-034), with a fixed number of
+   * queries for the whole list. Null while the quiz is off: the lists then look as before. A
+   * submitted try means `done`, also during a retake; an open try on a replaced quiz is ignored.
+   * `videos` must already be readable by `userId` (list).
+   */
+  async practice(userId: string, videos: Video[]): Promise<Map<string, LessonPracticeDto> | null> {
+    const { enabled, minQuestions } = this.config.quiz;
+    if (!enabled) return null;
+    const videoIds = videos.map((v) => v.id);
+    const where = { videoId: { in: videoIds } };
+    const [started, completions, tries, quizzes] = await Promise.all([
+      dictationStarted(this.prisma, userId, videoIds),
+      userScoped(this.prisma.lessonCompletion, userId).findMany({ where, select: { videoId: true } }) as Promise<
+        Array<{ videoId: string }>
+      >,
+      userScoped(this.prisma.quizTry, userId).findMany({
+        where,
+        orderBy: { number: 'desc' },
+        include: { quiz: { select: { retiredAt: true } } },
+      }) as Promise<Array<QuizTry & { quiz: { retiredAt: Date | null } }>>,
+      this.prisma.quiz.findMany({
+        where: { ...where, retiredAt: null },
+        select: {
+          videoId: true,
+          _count: { select: { questions: { where: { supersededAt: null, removedAt: null } } } },
+        },
+      }),
+    ]);
+    const completed = new Set(completions.map((c) => c.videoId));
+    const startable = new Set(quizzes.filter((q) => q._count.questions >= minQuestions).map((q) => q.videoId));
+    const open = new Set(tries.filter((t) => !t.submittedAt && !t.quiz.retiredAt).map((t) => t.videoId));
+    const latest = new Map<string, QuizTry>();
+    for (const t of tries) if (t.submittedAt && !latest.has(t.videoId)) latest.set(t.videoId, t);
+    const questions = await this.prisma.quizQuestion.findMany({
+      where: { id: { in: [...latest.values()].flatMap((t) => t.questionIds) } },
+      select: { id: true, answerIdx: true, removedAt: true },
+    });
+    const byId = new Map(questions.map((q) => [q.id, q]));
+    const finalScore = (t: QuizTry): number | null =>
+      scoreTry(
+        t.questionIds.flatMap((id) => {
+          const q = byId.get(id);
+          return q ? [{ id, answerIdx: q.answerIdx, removed: q.removedAt !== null }] : [];
+        }),
+        {},
+        (t.answers ?? {}) as QuizAnswers,
+      ).finalScore;
+
+    return new Map(
+      videos.map((v) => {
+        const submitted = latest.get(v.id);
+        let quiz: LessonPracticeDto['quiz'] = 'unavailable';
+        if (submitted) quiz = 'done';
+        else if (open.has(v.id)) quiz = 'in_progress';
+        else if (v.status === 'ready' && v.quizState === 'ready' && startable.has(v.id)) quiz = 'not_started';
+        const dictation = completed.has(v.id) ? 'done' : started.has(v.id) ? 'in_progress' : 'not_started';
+        return [v.id, { dictation, quiz, quizScore: submitted ? finalScore(submitted) : null }];
+      }),
+    );
   }
 
   /**

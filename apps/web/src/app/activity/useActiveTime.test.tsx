@@ -5,10 +5,10 @@ import { createApiClient } from '../../api';
 import { json, mockBackend, noContent, problem } from '../../test/renderApp';
 import { AppProviders } from '../AppProviders';
 import { useActiveTime } from './useActiveTime';
-import type { ActiveTimeOptions } from './useActiveTime';
+import type { ActiveTimeOptions, ActivityKind } from './useActiveTime';
 
-function Page(props: ActiveTimeOptions) {
-  useActiveTime('dictation', props);
+function Page({ kind = 'dictation', ...props }: ActiveTimeOptions & { kind?: ActivityKind }) {
+  useActiveTime(kind, props);
   return <div data-testid="scroller" />;
 }
 
@@ -31,7 +31,10 @@ describe('useActiveTime (T132)', () => {
     delete (document as { visibilityState?: unknown }).visibilityState;
   });
 
-  async function open(settings: () => Response = () => problem(404, 'none'), props: ActiveTimeOptions = {}) {
+  async function open(
+    settings: () => Response = () => problem(404, 'none'),
+    props: ActiveTimeOptions & { kind?: ActivityKind } = {},
+  ) {
     const fetch = mockBackend({
       'POST /auth/refresh': [json(200, { accessToken: 'tok' })],
       'GET /me/settings': settings,
@@ -141,5 +144,46 @@ describe('useActiveTime (T132)', () => {
     await type(5);
     unmount();
     expect(posts()).toEqual([]);
+  });
+
+  describe('listening without touching the page (spec 007 T048, research R9)', () => {
+    const quiz = { kind: 'quiz' as const, tickWhilePlaying: true };
+
+    it('counts the whole listen as quiz time, longer than the idle gap', async () => {
+      const { posts, update, unmount } = await open(undefined, quiz);
+      update({ ...quiz, playing: true });
+      await pass(300);
+      unmount();
+      const sent = posts();
+      expect(sent.every((p) => p.kind === 'quiz')).toBe(true);
+      expect(sent.reduce((sum, p) => sum + p.activeSeconds, 0)).toBe(300);
+    });
+
+    it('counts the last seconds when the audio stops', async () => {
+      const { posts, update, unmount } = await open(undefined, quiz);
+      update({ ...quiz, playing: true });
+      await pass(45);
+      update({ ...quiz, playing: false });
+      await pass(600);
+      unmount();
+      expect(posts().reduce((sum, p) => sum + p.activeSeconds, 0)).toBe(45);
+    });
+
+    it('counts nothing while the window is not in use', async () => {
+      const { posts, update, unmount } = await open(undefined, quiz);
+      focused = false;
+      update({ ...quiz, playing: true });
+      await pass(300);
+      unmount();
+      expect(posts()).toEqual([]);
+    });
+
+    it('is off for other users of the hook: a long play still stops counting', async () => {
+      const { posts, update, unmount } = await open();
+      update({ playing: true });
+      await pass(300);
+      unmount();
+      expect(posts()).toEqual([]);
+    });
   });
 });

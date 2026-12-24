@@ -20,6 +20,7 @@ export interface UsePlayerResult {
   controller: PlayerController | null;
   /** Speeds the learner can choose (FR-024). */
   speeds: number[];
+  /** True while a sentence or a listening plays; follows a pause made on the video. */
   playing: boolean;
 }
 
@@ -83,10 +84,14 @@ export function usePlayer(source: PlayerSource | null, config: PlayerConfig): Us
           }
           refreshAllowed = false;
           refreshing = true;
-          controller?.stop();
+          // A sentence play stops; a listening (spec 007) goes on from its position afterwards.
+          const restore = controller?.suspendListening();
+          if (!restore) controller?.stop();
           getAudioUrl(id)
             .then((fresh) => {
-              if (!cancelled) audio.setSource(fresh.url);
+              if (cancelled) return;
+              audio.setSource(fresh.url);
+              restore?.();
             })
             .catch(fail)
             .finally(() => {

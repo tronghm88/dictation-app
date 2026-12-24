@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createApiClient } from '../../api';
-import { codedProblem, json, mockBackend, problem } from '../../test/renderApp';
+import { codedProblem, json, mockBackend, noContent, problem } from '../../test/renderApp';
 import { createModeratorEditorApi, editorFailure } from './editorApi';
 
 const VID = '11111111-1111-4111-8111-111111111111';
@@ -130,5 +130,63 @@ describe('createModeratorEditorApi info options (spec 005 T071)', () => {
     });
     await expect(editor.infoOptions?.()).resolves.toEqual({ categories: [cat], tags: ['airport'] });
     expect(call()).toMatchObject({ url: '/api/library/filters', method: 'GET', auth: 'Bearer tok' });
+  });
+});
+
+describe('createModeratorEditorApi quiz calls (spec 007 T074)', () => {
+  const Q = '0193b6a0-0000-7000-8000-000000000701';
+  const RID = '0193b6a0-0000-7000-8000-000000000801';
+  const QUIZ = {
+    state: 'ready',
+    outOfDate: false,
+    levelDiffers: false,
+    level: 'B1',
+    promptVersion: 'quiz-v1',
+    model: 'm',
+    jobOpen: false,
+    questions: [],
+  };
+
+  it('reads the quiz, edits and removes a question, and asks for a new quiz', async () => {
+    const question = {
+      id: Q,
+      type: 'detail',
+      text: 'What?',
+      options: ['a', 'b', 'c'],
+      answerIdx: 1,
+      evidence: [],
+    };
+    const { editor, call } = setup({
+      [`GET /moderation/lessons/${VID}/quiz`]: [json(200, QUIZ)],
+      [`PUT /moderation/quiz-questions/${Q}`]: [json(200, question)],
+      [`DELETE /moderation/quiz-questions/${Q}`]: [noContent()],
+      [`POST /moderation/lessons/${VID}/quiz/recreate`]: [json(202, { jobId: RID })],
+    });
+    await expect(editor.quiz(VID)).resolves.toEqual(QUIZ);
+    expect(call(0)).toMatchObject({ url: `/api/moderation/lessons/${VID}/quiz`, method: 'GET', auth: 'Bearer tok' });
+    const body = { text: 'What?', options: ['a', 'b', 'c'], answerIdx: 1 };
+    await expect(editor.editQuizQuestion(Q, body)).resolves.toEqual(question);
+    expect(call(1)).toMatchObject({ url: `/api/moderation/quiz-questions/${Q}`, method: 'PUT', body });
+    await editor.removeQuizQuestion(Q);
+    expect(call(2)).toMatchObject({ url: `/api/moderation/quiz-questions/${Q}`, method: 'DELETE' });
+    await expect(editor.recreateQuiz(VID)).resolves.toEqual({ jobId: RID });
+    expect(call(3)).toMatchObject({ url: `/api/moderation/lessons/${VID}/quiz/recreate`, method: 'POST' });
+  });
+
+  it('lists quiz reports with the filters and sets a status', async () => {
+    const { editor, call } = setup({
+      'GET /moderation/quiz-reports': [json(200, { items: [], page: 2, total: 0 })],
+      [`PUT /moderation/quiz-reports/${RID}/status`]: [json(200, { id: RID, status: 'accepted' })],
+    });
+    await editor.quizReports({ status: 'accepted', videoId: VID, page: 2 });
+    expect(call(0).url).toBe(`/api/moderation/quiz-reports?status=accepted&videoId=${VID}&page=2`);
+    await editor.quizReports();
+    expect(call(1).url).toBe('/api/moderation/quiz-reports');
+    await editor.setQuizReportStatus(RID, 'accepted');
+    expect(call(2)).toMatchObject({
+      url: `/api/moderation/quiz-reports/${RID}/status`,
+      method: 'PUT',
+      body: { status: 'accepted' },
+    });
   });
 });

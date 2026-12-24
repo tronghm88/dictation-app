@@ -2,7 +2,7 @@
 
 Everything after the audio is on disk: transcribe → align → drop a hallucinated tail →
 segment → proper nouns → translate → vocabulary → CEFR level estimate (spec 004 R12, when
-asked) → `TranscribeResult`. Used by `Runner` for
+asked) → listening quiz (spec 007 R2, when asked) → `TranscribeResult`. Used by `Runner` for
 YouTube jobs; the audio-file import and `transcribe_audio` jobs reuse it (spec 002).
 
 Runs locally only: audio and transcripts never leave the worker (constitution Principle I).
@@ -18,7 +18,15 @@ from pathlib import Path
 
 from worker import __version__
 from worker.config import AsrSettings, SegmentationSettings, WorkerConfig
-from worker.models.ingest import LevelEstimate, LevelEstimateSettings, Segment, TranscribeResult, Word
+from worker.models.ingest import (
+    LevelEstimate,
+    LevelEstimateSettings,
+    QuizResult,
+    QuizSettings,
+    Segment,
+    TranscribeResult,
+    Word,
+)
 from worker.pipeline.align import SAMPLE_RATE, Aligner, SampleLoader, finalize_words, low_confidence_indexes
 from worker.pipeline.boundary import trim_sentence_ends
 from worker.pipeline.convert import Converter
@@ -29,6 +37,7 @@ from worker.pipeline.level_metrics import compute_metrics
 from worker.pipeline.list_source import Lister
 from worker.pipeline.phrases import PhraseAnalyzer
 from worker.pipeline.proper_nouns import ProperNounExtractor, extract_all
+from worker.pipeline.quiz import build_quiz_report
 from worker.pipeline.segment import SegmentSpan, split_sentences, tight_boundaries
 from worker.pipeline.tail import drop_hallucinated_tail
 from worker.pipeline.transcribe import Transcriber
@@ -74,6 +83,7 @@ def build_lesson(
     log_prefix: str,
     on_stage: StageHook | None = None,
     level: LevelEstimateSettings | None = None,
+    quiz: QuizSettings | None = None,
 ) -> TranscribeResult:
     """Lesson data for the audio at `audio_path`. `steps.downloader` is not used.
 
@@ -81,7 +91,9 @@ def build_lesson(
     `log_prefix` starts every log line, for example `job <id>`. `on_stage` is called with the
     job stage names of spec 004 data-model §3 (`transcribing` … `estimating_level`) as each step
     starts. With `level.enabled`, the level step runs after vocabulary; it never fails the lesson
-    (no valid estimate → the result has no `levelEstimate`).
+    (no valid estimate → the result has no `levelEstimate`). With `quiz.enabled`, the listening
+    quiz is written last, for the estimated level or B1; it never fails the lesson either (the
+    result then has no `quiz`, and the api asks for it later with a `create_quiz` job).
     """
 
     def stage(name: str) -> None:
@@ -166,6 +178,12 @@ def build_lesson(
     if level is not None and level.enabled:
         stage("estimating_level")
         estimate = run_level_step(words, segments, level, steps.llm, config, log_prefix)
+    lesson_duration = max(duration_s or 0.0, words[-1].end)
+    questions = None
+    if quiz is not None and quiz.enabled:
+        stage("writing_quiz")
+        level_name = estimate.level.root if estimate else None
+        questions = run_quiz_step(segments, level_name, lesson_duration, quiz, steps.llm, config, log_prefix)
     log.info(
         "%s: %d words, %d sentences, %d translated, %d vocabulary items, level %s, %.0f s",
         log_prefix,
@@ -179,7 +197,7 @@ def build_lesson(
     result = TranscribeResult(
         pipelineVersion=PIPELINE_VERSION,
         title=title,
-        durationS=max(duration_s or 0.0, words[-1].end),
+        durationS=lesson_duration,
         words=words,
         segments=segments,
         vocabItems=vocab,
@@ -187,6 +205,8 @@ def build_lesson(
     if estimate is not None:
         # Set only when made: results are sent with exclude_unset, so no `levelEstimate: null`.
         result.levelEstimate = estimate
+    if questions is not None:
+        result.quiz = questions
     return result
 
 
@@ -246,3 +266,25 @@ def run_level_step(
     except Exception as exc:  # the level step never fails the lesson (FR-040)
         log.warning("%s: level estimate failed: %s", log_prefix, type(exc).__name__)
         return None
+
+
+def run_quiz_step(
+    segments: list[Segment],
+    level: str | None,
+    duration_s: float,
+    settings: QuizSettings,
+    llm: LlmClient,
+    config: WorkerConfig,
+    log_prefix: str,
+) -> QuizResult | None:
+    """The listening quiz of a built lesson (spec 007 R2). Never raises. None when it could not
+    be made (any error, or the model did not work); an empty quiz means the lesson has none."""
+    try:
+        build = build_quiz_report(segments, level, duration_s, settings, llm, config.llmModel, log_prefix)
+    except Exception as exc:  # the quiz never fails the lesson (FR-014); the message may hold text
+        log.warning("%s: quiz failed: %s", log_prefix, type(exc).__name__)
+        return None
+    if build.model_failed:
+        log.warning("%s: quiz not made: the model did not answer", log_prefix)
+        return None
+    return build.quiz

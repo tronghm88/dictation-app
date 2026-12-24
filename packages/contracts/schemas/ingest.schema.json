@@ -190,7 +190,8 @@
               "transcribe_audio",
               "estimate_level",
               "enrich_sentences",
-              "list_youtube_source"
+              "list_youtube_source",
+              "create_quiz"
             ]
           }
         }
@@ -215,7 +216,8 @@
             "transcribe_audio",
             "estimate_level",
             "enrich_sentences",
-            "list_youtube_source"
+            "list_youtube_source",
+            "create_quiz"
           ]
         },
         "attempt": {
@@ -281,6 +283,9 @@
         "audioKey": {
           "description": "transcribe_audio jobs only: key from audio-upload-url of the uploaded playback file",
           "$ref": "#/$defs/AudioKey"
+        },
+        "quiz": {
+          "$ref": "#/$defs/QuizResult"
         }
       }
     },
@@ -487,6 +492,9 @@
         },
         "levelEstimate": {
           "$ref": "#/$defs/LevelEstimateSettings"
+        },
+        "quiz": {
+          "$ref": "#/$defs/QuizSettings"
         }
       }
     },
@@ -523,6 +531,9 @@
         },
         "levelEstimate": {
           "$ref": "#/$defs/LevelEstimateSettings"
+        },
+        "quiz": {
+          "$ref": "#/$defs/QuizSettings"
         }
       }
     },
@@ -567,7 +578,8 @@
             "translating",
             "vocabulary",
             "estimating_level",
-            "uploading_audio"
+            "uploading_audio",
+            "writing_quiz"
           ]
         }
       }
@@ -695,6 +707,10 @@
         "levelEstimate": {
           "description": "Level estimate settings for this import (LEVEL_ESTIMATE_*)",
           "$ref": "#/$defs/LevelEstimateSettings"
+        },
+        "quiz": {
+          "description": "Quiz settings for this import (QUIZ_*)",
+          "$ref": "#/$defs/QuizSettings"
         }
       }
     },
@@ -798,6 +814,7 @@
           "default": false
         },
         "result": {
+          "description": "The lesson; its optional `levelEstimate` and `quiz` are checked on their own",
           "$ref": "#/$defs/TranscribeResult"
         }
       }
@@ -1125,6 +1142,266 @@
           "items": {
             "$ref": "#/$defs/ListYoutubeSourceItem"
           }
+        }
+      }
+    },
+    "QuizSettings": {
+      "description": "Listening-quiz settings of a job (spec 007 research R12, QUIZ_*). Missing or invalid settings mean off.",
+      "type": "object",
+      "required": [
+        "enabled",
+        "minQuestions",
+        "maxQuestions",
+        "minDurationS",
+        "countByDuration",
+        "levelDelta",
+        "maxWords",
+        "guessRuns"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "minQuestions": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "maxQuestions": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        },
+        "minDurationS": {
+          "type": "number",
+          "minimum": 0
+        },
+        "countByDuration": {
+          "description": "Question count by lesson length, shortest first; underS null = any longer lesson",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "underS",
+              "count"
+            ],
+            "properties": {
+              "underS": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "exclusiveMinimum": 0
+              },
+              "count": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
+          }
+        },
+        "levelDelta": {
+          "description": "Change of the question count by lesson level",
+          "type": "object",
+          "required": [
+            "A1",
+            "A2",
+            "B1",
+            "B2",
+            "C1",
+            "C2"
+          ],
+          "properties": {
+            "A1": {
+              "type": "integer"
+            },
+            "A2": {
+              "type": "integer"
+            },
+            "B1": {
+              "type": "integer"
+            },
+            "B2": {
+              "type": "integer"
+            },
+            "C1": {
+              "type": "integer"
+            },
+            "C2": {
+              "type": "integer"
+            }
+          }
+        },
+        "maxWords": {
+          "type": "integer",
+          "minimum": 500
+        },
+        "guessRuns": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 5
+        }
+      }
+    },
+    "QuizSentence": {
+      "description": "One active sentence of a create_quiz payload; text is the corrected text when there is one",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "idx",
+        "start",
+        "end",
+        "text"
+      ],
+      "properties": {
+        "idx": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "start": {
+          "type": "number",
+          "minimum": 0
+        },
+        "end": {
+          "type": "number",
+          "minimum": 0
+        },
+        "text": {
+          "type": "string"
+        }
+      }
+    },
+    "QuizQuestionIn": {
+      "description": "One question written by the local model (spec 007). evidence holds sentence idx values; the api copies the sentence text and times itself.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "text",
+        "options",
+        "answerIdx",
+        "evidence"
+      ],
+      "properties": {
+        "type": {
+          "enum": [
+            "main",
+            "detail",
+            "inference"
+          ]
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "options": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "answerIdx": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2
+        },
+        "evidence": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 3,
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "QuizResult": {
+      "description": "Listening quiz of one lesson (spec 007). The api checks it again; an invalid quiz never rejects the lesson. No question = the lesson has no quiz.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "level",
+        "promptVersion",
+        "model",
+        "questions"
+      ],
+      "properties": {
+        "level": {
+          "$ref": "#/$defs/Cefr"
+        },
+        "promptVersion": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "questions": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "$ref": "#/$defs/QuizQuestionIn"
+          }
+        }
+      }
+    },
+    "CreateQuizPayload": {
+      "description": "Payload of a `create_quiz` job: the active sentences, built by the api. No account data.",
+      "type": "object",
+      "required": [
+        "level",
+        "durationS",
+        "sentences",
+        "quiz"
+      ],
+      "properties": {
+        "level": {
+          "description": "Confirmed level, else the estimate, else null",
+          "enum": [
+            "A1",
+            "A2",
+            "B1",
+            "B2",
+            "C1",
+            "C2",
+            null
+          ]
+        },
+        "durationS": {
+          "type": "number",
+          "minimum": 0
+        },
+        "sentences": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/QuizSentence"
+          }
+        },
+        "quiz": {
+          "$ref": "#/$defs/QuizSettings"
+        }
+      }
+    },
+    "CreateQuizResult": {
+      "description": "POST /ingest/jobs/{id}/result body of a `create_quiz` job",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "quiz"
+      ],
+      "properties": {
+        "quiz": {
+          "$ref": "#/$defs/QuizResult"
         }
       }
     }

@@ -26,6 +26,7 @@ from worker.models.ingest import (
     AudioLookupResponse,
     AudioUploadUrlRequest,
     AudioUploadUrlResponse,
+    CreateQuizResult,
     EnrichSentencesResult,
     EstimateLevelResult,
     JobAudioUploadUrlResponse,
@@ -36,6 +37,7 @@ from worker.models.ingest import (
     JobStageRequest,
     LibraryCategoriesResponse,
     ListYoutubeSourceResult,
+    QuizSettings,
     Sha256,
     TranscribeResult,
 )
@@ -48,6 +50,8 @@ CAP_HEADER = "X-Daily-Cap-Reached"
 AUDIO_MP4 = "audio/mp4"
 LOOKUP_BATCH = 1000
 CHUNK_BYTES = 256 * 1024
+
+log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -309,6 +313,11 @@ class ApiClient:
         )
         self._raise_for_status(response)
 
+    def post_quiz_result(self, job_id: str, result: CreateQuizResult) -> None:
+        """Result of a `create_quiz` job: body `{ quiz }` (spec 007 contracts/ingest-api-delta.md)."""
+        response = self._request("POST", f"/api/ingest/jobs/{job_id}/result", json=_dump(result))
+        self._raise_for_status(response)
+
     def post_fail(self, job_id: str, error: str, retryable: bool, code: str | None = None) -> datetime | None:
         """Returns the device cool-down end when the api starts one (`youtube_limited` answers
         `200 { cooldownUntil }`, spec 006 research R6); None otherwise."""
@@ -360,7 +369,7 @@ class ApiClient:
             body = AudioLookupRequest.model_validate({"sha256": unique[start : start + LOOKUP_BATCH]})
             response = self._request("POST", "/api/ingest/audio-lessons/lookup", json=_dump(body))
             self._raise_for_status(response)
-            page = AudioLookupResponse.model_validate(response.json())
+            page = _lookup_answer(response.json())
             if merged is None:
                 merged = page
             else:
@@ -556,6 +565,22 @@ def _problem(response: httpx.Response) -> dict[str, Any]:
     except ValueError:
         return {}
     return data if isinstance(data, dict) else {}
+
+
+def _lookup_answer(data: Any) -> AudioLookupResponse:
+    """The lookup answer, with `quiz` checked on its own: invalid settings mean no quiz and
+    must not stop the import (spec 007 contracts/ingest-api-delta.md)."""
+    quiz = None
+    if isinstance(data, dict) and "quiz" in data:
+        data = dict(data)
+        try:
+            quiz = QuizSettings.model_validate(data.pop("quiz"))
+        except ValidationError:
+            log.warning("invalid quiz settings in the lookup answer; no quiz in this import")
+    answer = AudioLookupResponse.model_validate(data)
+    if quiz is not None:
+        answer.quiz = quiz
+    return answer
 
 
 def _dump(model: BaseModel) -> Any:

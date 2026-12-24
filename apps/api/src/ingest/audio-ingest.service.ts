@@ -14,6 +14,7 @@ import { ProblemException } from '../common/http/problem';
 import { validateBody } from '../common/http/validate';
 import type { ClaimingDevice } from '../jobs/jobs.service';
 import { findOrCreateCategory } from '../library/categories';
+import { type QuizSettings, quizSettings, splitQuiz, storeQuiz } from '../quiz/quiz-store';
 import {
   AUDIO_INGEST_SCHEMAS,
   type AudioLessonInBody,
@@ -39,6 +40,8 @@ export interface AudioLookupResponse {
   limits: { maxDurationS: number };
   /** `LEVEL_ESTIMATE_*` settings for this import, as in the job payloads (spec 004 research R12, R15). */
   levelEstimate: AppConfig['levelEstimate'];
+  /** `QUIZ_*` settings for this import, as in the job payloads (spec 007). */
+  quiz: QuizSettings;
 }
 
 export interface AudioUploadUrlResponse {
@@ -87,6 +90,7 @@ export class AudioIngestService {
       config: { segmentation, asr, audio: { maxBytes: this.config.defaults.audio.maxBytes } },
       limits: { maxDurationS: this.maxDurationS() },
       levelEstimate: { ...this.config.levelEstimate },
+      quiz: quizSettings(this.config),
     };
   }
 
@@ -127,8 +131,9 @@ export class AudioIngestService {
       });
     }
     // 1. body and result checks (same as a YouTube result); spec 004 research R12: the level
-    //    estimate is checked on its own, so an invalid one never rejects the lesson
-    const { lessonBody, levelEstimate } = takeLevelEstimate(body);
+    //    estimate and the quiz (spec 007 FR-014) are checked on their own, so an invalid one never
+    //    rejects the lesson
+    const { lessonBody, levelEstimate, quiz } = takeExtras(body);
     const lesson = validateBody<AudioLessonInBody>(AUDIO_INGEST_SCHEMAS.AudioLessonIn, lessonBody, 422);
     const issues = checkTranscribeResult(lesson.result);
     const title = cleanTitle(lesson.title);
@@ -212,6 +217,7 @@ export class AudioIngestService {
             lesson.result.segments.map((s) => s.text),
           );
           if (estimate) await storeLevelEstimate(tx, libraryId, videoId, estimate);
+          if (quiz !== undefined) await storeQuiz(tx, libraryId, videoId, quiz, this.config.quiz);
         },
         { timeout: LESSON_TX_TIMEOUT_MS },
       );
@@ -300,16 +306,20 @@ export class AudioIngestService {
 }
 
 /**
- * A copy of a lesson body without `result.levelEstimate`, and the estimate, so the body is
- * validated without it (spec 004 research R12). Other bodies are returned unchanged.
+ * A copy of a lesson body without `result.levelEstimate` and `result.quiz`, and those two, so the
+ * body is validated without them (spec 004 research R12, spec 007). Other bodies are returned
+ * unchanged.
  */
-function takeLevelEstimate(body: unknown): { lessonBody: unknown; levelEstimate: unknown } {
-  if (body === null || typeof body !== 'object' || Array.isArray(body)) return { lessonBody: body, levelEstimate: undefined };
+function takeExtras(body: unknown): { lessonBody: unknown; levelEstimate: unknown; quiz: unknown } {
+  if (body === null || typeof body !== 'object' || Array.isArray(body)) {
+    return { lessonBody: body, levelEstimate: undefined, quiz: undefined };
+  }
   const lesson = body as Record<string, unknown>;
-  const { rest, levelEstimate } = splitLevelEstimate(lesson.result);
-  return levelEstimate === undefined
-    ? { lessonBody: body, levelEstimate }
-    : { lessonBody: { ...lesson, result: rest }, levelEstimate };
+  const { rest: withoutEstimate, levelEstimate } = splitLevelEstimate(lesson.result);
+  const { rest, quiz } = splitQuiz(withoutEstimate);
+  return rest === lesson.result
+    ? { lessonBody: body, levelEstimate, quiz }
+    : { lessonBody: { ...lesson, result: rest }, levelEstimate, quiz };
 }
 
 function tooLarge(maxBytes: number): ProblemException {

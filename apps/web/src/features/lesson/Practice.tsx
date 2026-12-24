@@ -76,6 +76,11 @@ interface PracticeProps {
   timelineVersion?: number | null;
   /** An attempt call got `409 lesson_updated`: the page reloads the lesson (spec 005 FR-032). */
   onLessonUpdated?(): void;
+  /**
+   * False while dictation is kept but not shown (the quiz tab, spec 007 FR-033): no document
+   * shortcuts, no focus, no auto-play, and playback is stopped.
+   */
+  active?: boolean;
 }
 
 /** ui-text `library.readOnly`. */
@@ -123,6 +128,7 @@ function AnswerText({ segment }: { segment: Segment }) {
 export function Practice(props: PracticeProps) {
   const { api, segment, index, total, player, rate, rate2, grading } = props;
   const canCorrect = props.canCorrect ?? true;
+  const active = props.active ?? true;
   const answerId = useId();
   const answerRef = useRef<HTMLTextAreaElement>(null);
   const mainRef = useRef<HTMLButtonElement>(null);
@@ -190,18 +196,23 @@ export function Practice(props: PracticeProps) {
   const autoPlayed = useRef(false);
   const playFirst = useEffectEvent(() => play('full'));
   useEffect(() => {
-    if (!props.autoPlay || !canPlay || autoPlayed.current) return;
+    if (!active || !props.autoPlay || !canPlay || autoPlayed.current) return;
     const t = setTimeout(() => {
       if (!autoPlayed.current) playFirst();
     }, AUTO_PLAY_DELAY_MS);
     return () => clearTimeout(t);
-  }, [props.autoPlay, canPlay]);
+  }, [active, props.autoPlay, canPlay]);
+
+  useEffect(() => {
+    if (!active) player.controller?.stop();
+  }, [active, player.controller]);
 
   // Focus follows the task: the input while practising, the "next" button once finished.
   useEffect(() => {
+    if (!active) return;
     if (done) mainRef.current?.focus();
     else answerRef.current?.focus();
-  }, [done]);
+  }, [done, active]);
 
   function play(kind: 'full' | 'slow') {
     if (!player.controller) return;
@@ -304,6 +315,7 @@ export function Practice(props: PracticeProps) {
   });
 
   useEffect(() => {
+    if (!active) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return;
       const action = shortcutFor(e, targetKind(e.target instanceof Element ? e.target : null));
@@ -313,7 +325,7 @@ export function Practice(props: PracticeProps) {
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [active]);
 
   return (
     <section className={styles.practice} aria-labelledby={`${answerId}-title`}>

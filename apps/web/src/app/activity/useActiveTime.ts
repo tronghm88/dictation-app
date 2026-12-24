@@ -7,14 +7,21 @@ import { streakQueryKey } from '../../features/streak/streakQuery';
 import { useApi } from '../auth/AuthContext';
 import { ActivityCounter } from './activity-counter';
 
-export type ActivityKind = 'dictation' | 'flashcards';
+export type ActivityKind = 'dictation' | 'flashcards' | 'quiz';
 
 export interface ActiveTimeOptions {
   /** False while there is nothing to study on the page. Default true. */
   enabled?: boolean;
   /** Media is playing: its start counts as an interaction (the learner may only listen). */
   playing?: boolean;
+  /**
+   * While `playing`, count an interaction every 30 s, so that listening without touching the page
+   * is study time (spec 007 research R9). Used by the listening quiz only.
+   */
+  tickWhilePlaying?: boolean;
 }
+
+const PLAYING_TICK_MS = 30_000;
 
 /** Used while the settings load or when they cannot be loaded. */
 const DEFAULT_SETTINGS = { idleGapS: 120, flushS: 60 };
@@ -39,7 +46,10 @@ const createCounter = (api: ApiClient, client: QueryClient, kind: ActivityKind) 
  * Counts active study time of the page and reports it with `POST /activity` (US7, FR-071).
  * Silent: a failed call never shows an error and never stops the practice.
  */
-export function useActiveTime(kind: ActivityKind, { enabled = true, playing = false }: ActiveTimeOptions = {}) {
+export function useActiveTime(
+  kind: ActivityKind,
+  { enabled = true, playing = false, tickWhilePlaying = false }: ActiveTimeOptions = {},
+) {
   const api = useApi();
   const client = useQueryClient();
   const [counter] = useState(() => createCounter(api, client, kind));
@@ -99,4 +109,17 @@ export function useActiveTime(kind: ActivityKind, { enabled = true, playing = fa
   useEffect(() => {
     if (enabled && playing && inUse()) counter.interact();
   }, [counter, enabled, playing]);
+
+  useEffect(() => {
+    if (!enabled || !playing || !tickWhilePlaying) return;
+    const count = () => {
+      if (inUse()) counter.interact();
+    };
+    const timer = setInterval(count, PLAYING_TICK_MS);
+    return () => {
+      clearInterval(timer);
+      // The seconds since the last tick. After `leave()` this adds nothing.
+      count();
+    };
+  }, [counter, enabled, playing, tickWhilePlaying]);
 }

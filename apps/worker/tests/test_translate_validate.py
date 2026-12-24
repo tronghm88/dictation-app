@@ -62,7 +62,7 @@ class FakeLlm:
         self.fail_on_call = fail_on_call or set()
         self.drop_idx = drop_idx or set()
 
-    def complete(self, prompt: str) -> str:
+    def complete(self, prompt: str, max_tokens: int | None = None) -> str:
         self.prompts.append(prompt)
         if len(self.prompts) - 1 in self.fail_on_call:
             raise RuntimeError("model crashed")
@@ -149,7 +149,7 @@ class ShiftingLlm:
     def __init__(self) -> None:
         self.prompts: list[str] = []
 
-    def complete(self, prompt: str) -> str:
+    def complete(self, prompt: str, max_tokens: int | None = None) -> str:
         self.prompts.append(prompt)
         start = prompt.index("[{")
         items = json.loads(prompt[start : prompt.rindex("}]") + 2])

@@ -1,0 +1,336 @@
+/* Listening quiz (spec 007 US1). Player and controls on the left, questions on the right;
+   one column on phones. Colours are the app's tokens. */
+
+.quiz {
+  display: grid;
+  grid-template-columns: minmax(0, 480px) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.media {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.content {
+  min-width: 0;
+}
+
+.controls {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.controls :global(.alert-error) {
+  margin: 0;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.status {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.speed {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.875rem;
+}
+
+.speed select {
+  min-height: 36px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius);
+  padding: 0 6px;
+  background: var(--color-panel);
+  color: var(--color-text);
+}
+
+.heading {
+  margin: 0;
+}
+
+.parts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.parts button[aria-current='true'] {
+  background: var(--color-primary-soft);
+}
+
+.questions {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.question {
+  min-width: 0;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--color-line);
+  border-radius: 12px;
+  background: var(--color-panel);
+}
+
+.legend {
+  margin: 0 0 8px;
+  padding: 0;
+  font-size: 1rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+/* The legend sits inside the card, not on its border. */
+fieldset > .legend {
+  float: left;
+  width: 100%;
+}
+
+fieldset > .legend + * {
+  clear: both;
+}
+
+/* At least 44px high, for touch. */
+.option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 6px 8px;
+  border-radius: var(--radius);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.option:hover {
+  background: var(--color-hover);
+}
+
+.option:has(input:checked) {
+  background: var(--color-primary-soft);
+}
+
+.submit {
+  margin-top: 16px;
+  min-height: 44px;
+}
+
+.result {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.scores {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 12px;
+}
+
+.scoreCard {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--color-line);
+  border-radius: 12px;
+  background: var(--color-panel);
+}
+
+.score {
+  font-size: 2rem;
+  color: var(--color-primary);
+}
+
+.seekRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.seek {
+  flex: 1;
+  min-width: 0;
+}
+
+.answerLine {
+  margin: 4px 0;
+  overflow-wrap: anywhere;
+}
+
+.right {
+  color: var(--color-green);
+  font-weight: 600;
+}
+
+.wrong {
+  color: var(--color-red);
+  font-weight: 600;
+}
+
+.evidence {
+  margin: 4px 0 8px;
+  padding: 4px 0 4px 12px;
+  border-left: 3px solid var(--color-line);
+}
+
+.evidence p {
+  margin: 0 0 6px;
+}
+
+.play,
+.sentenceTime {
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius);
+  padding: 6px 10px;
+  background: var(--color-panel);
+  color: var(--color-primary);
+  font-size: 0.8125rem;
+  cursor: pointer;
+}
+
+.play:disabled,
+.sentenceTime:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.transcript {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.transcript li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.sentenceTime {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.tries {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.summary {
+  min-height: 44px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius);
+  padding: 8px 12px;
+  background: var(--color-panel);
+  color: var(--color-text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.summary[aria-pressed='true'] {
+  border-color: var(--color-primary);
+  background: var(--color-primary-soft);
+}
+
+.pastScores {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+  color: var(--color-muted);
+  font-size: 0.875rem;
+}
+
+.retakeLabel {
+  display: inline-block;
+  margin: 0 0 8px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.recreate {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.recreate :global(.alert-error) {
+  margin: 0;
+}
+
+.report {
+  margin-top: 8px;
+  padding: 10px;
+  border: 1px dashed var(--color-line);
+  border-radius: var(--radius);
+}
+
+.report fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin: 0 0 8px;
+  padding: 0;
+  border: 0;
+}
+
+.report textarea {
+  width: 100%;
+  min-height: 64px;
+  margin: 4px 0 8px;
+  padding: 8px;
+  border: 1px solid var(--color-line);
+  border-radius: 6px;
+  font: inherit;
+}
+
+/* The player stays in view beside a long list; it sits next to the text, never under it. */
+@media (min-width: 768px) {
+  .media {
+    position: sticky;
+    top: 16px;
+    max-height: calc(100vh - 32px);
+    overflow-y: auto;
+  }
+}
+
+@media (max-width: 767px) {
+  .quiz {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

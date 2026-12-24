@@ -188,6 +188,27 @@ export const auditDetail = {
     sourceId: p.sourceId,
     categoryId: p.categoryId,
   }),
+  // spec 007 (FR-038, FR-041): ids and changed field names only, never question text
+  /** `quiz_question_edit`: the replaced version and the new one */
+  quizQuestionEdit: (
+    videoId: string,
+    questionId: string,
+    newQuestionId: string,
+    fields: readonly string[],
+  ): AuditDetail => ({ videoId, questionId, newQuestionId, fields: ids(fields) }),
+  /** `quiz_question_remove` */
+  quizQuestionRemove: (videoId: string, questionId: string): AuditDetail => ({ videoId, questionId }),
+  /** `quiz_recreate_request` (moderator or admin) */
+  quizRecreateRequest: (videoId: string, jobId: string): AuditDetail => ({ videoId, jobId }),
+  /** `quiz_report_status_set`: `closedReportIds` are the other reports an accept closed */
+  quizReportStatusSet: (
+    reportId: string,
+    videoId: string,
+    questionId: string,
+    from: string,
+    to: string,
+    closedReportIds: readonly string[],
+  ): AuditDetail => ({ reportId, videoId, questionId, from, to, closedReportIds: ids(closedReportIds) }),
   /** `report_status_set` */
   reportStatusSet: (
     reportId: string,

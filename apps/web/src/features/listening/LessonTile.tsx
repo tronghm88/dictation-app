@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
-import type { Video } from '../../api';
+import type { LessonPractice, Video } from '../../api';
 import styles from './listening.module.css';
 
 /** Shared placeholder image of audio lessons (spec 002 FR-022, same file as the lesson page). */
@@ -37,6 +37,28 @@ function Thumbnail({ video }: { video: Video }) {
   );
 }
 
+const DICTATION_STATUS: Record<LessonPractice['dictation'], string> = {
+  not_started: 'chưa làm',
+  in_progress: 'đang làm',
+  done: 'xong',
+};
+
+/** ui-text "Lesson tiles" (spec 007 FR-034): a done quiz shows its latest final score. */
+function quizStatus({ quiz, quizScore }: LessonPractice): string {
+  if (quiz === 'not_started') return 'chưa làm';
+  if (quiz === 'in_progress') return 'đang làm';
+  return quizScore === null ? 'xong' : String(quizScore);
+}
+
+function PracticeStatus({ practice }: { practice: LessonPractice }) {
+  return (
+    <span className={styles.practice}>
+      {practice.quiz !== 'unavailable' && <span>Nghe hiểu: {quizStatus(practice)}</span>}{' '}
+      <span>Nghe chép: {DICTATION_STATUS[practice.dictation]}</span>
+    </span>
+  );
+}
+
 interface LessonTileProps {
   video: Video;
   /** Page the lesson's back link returns to (default: "File của tôi"). */
@@ -51,6 +73,12 @@ export function LessonTile({ video, from, children }: LessonTileProps) {
     <>
       <Thumbnail video={video} />{' '}
       <span className={styles.title}>{videoTitle(video)}</span>
+      {video.status === 'ready' && video.practice && (
+        <>
+          {' '}
+          <PracticeStatus practice={video.practice} />
+        </>
+      )}
     </>
   );
   const state: LessonFrom | undefined = from ? { from } : undefined;
