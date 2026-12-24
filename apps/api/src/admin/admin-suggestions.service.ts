@@ -332,7 +332,8 @@ function sameContent(video: Pick<SourceLesson, 'source' | 'youtubeId' | 'audioSh
  * words, the segments (`edited_text` folded into `text`) and the vocabulary, all with new ids
  * (uuidv7, mapped by segment `idx` and by vocabulary id). Learners' practice rows are not copied.
  * Only active sentences and their vocabulary are copied, with their editor `words` (spec 005 R3,
- * R4); the copy starts at `timeline_version` 0 like a new lesson.
+ * R4); the copy starts at `timeline_version` 0 like a new lesson. The active quiz and its active
+ * questions are copied too (spec 007 data-model §8).
  */
 async function copyLesson(
   tx: Prisma.TransactionClient,
@@ -345,11 +346,14 @@ async function copyLesson(
   await tx.$executeRaw`
     INSERT INTO videos (id, user_id, source, youtube_id, audio_sha256, audio_key, audio_bytes, title, duration_s,
                         status, pipeline_version, origin, category_id, cefr_level, tags, level_estimate,
-                        created_at, updated_at)
+                        quiz_state, created_at, updated_at)
     SELECT ${toId}::uuid, ${libraryId}::uuid, source, youtube_id, audio_sha256, ${audioKey}::text, audio_bytes, title,
            duration_s, 'ready', pipeline_version, 'suggestion', ${meta.categoryId}::uuid, ${meta.cefrLevel}::cefr,
-           ${meta.tags}::text[], level_estimate, now(), now()
+           ${meta.tags}::text[], level_estimate,
+           -- the copy has no quiz job: left as NULL, the sweeper queues one
+           NULLIF(quiz_state, 'queued'), now(), now()
     FROM videos WHERE id = ${fromId}::uuid`;
+  await copyQuiz(tx, fromId, toId);
   await tx.$executeRaw`
     INSERT INTO words (video_id, data) SELECT ${toId}::uuid, data FROM words WHERE video_id = ${fromId}::uuid`;
 
@@ -381,6 +385,30 @@ async function copyLesson(
       JOIN segments os ON os.id = v.segment_id AND ${activeSegmentSql('os')}
       JOIN segments ns ON ns.video_id = ${toId}::uuid AND ns.idx = os.idx`;
   }
+}
+
+/** The active quiz of a lesson and its active questions, with new ids; no tries, no reports. */
+async function copyQuiz(tx: Prisma.TransactionClient, fromId: string, toId: string): Promise<void> {
+  const quiz = await tx.quiz.findFirst({
+    where: { videoId: fromId, retiredAt: null },
+    include: { questions: { where: { supersededAt: null, removedAt: null }, orderBy: { position: 'asc' } } },
+  });
+  if (!quiz) return;
+  const quizId = uuidv7();
+  const { level, promptVersion, model } = quiz;
+  await tx.quiz.create({ data: { id: quizId, videoId: toId, level, promptVersion, model, timelineVersion: 0 } });
+  await tx.quizQuestion.createMany({
+    data: quiz.questions.map((q) => ({
+      id: uuidv7(),
+      quizId,
+      position: q.position,
+      type: q.type,
+      text: q.text,
+      options: q.options,
+      answerIdx: q.answerIdx,
+      evidence: q.evidence as Prisma.InputJsonValue,
+    })),
+  });
 }
 
 function toDto(r: SuggestionRow): AdminSuggestionDto {

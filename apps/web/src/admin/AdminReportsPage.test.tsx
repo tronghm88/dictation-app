@@ -49,12 +49,38 @@ const GROUP = {
   ],
 };
 
+const QUIZ_GROUP = {
+  questionId: '44444444-4444-4444-8444-000000000001',
+  videoId: VID,
+  videoTitle: 'Small talk',
+  text: 'How old is she?',
+  options: ['Ten', 'Twenty', 'Thirty'],
+  answerIdx: 1,
+  evidence: [{ text: 'I am twenty years old.', start: 6, end: 8 }],
+  changed: false,
+  count: 1,
+  latestAt: '2026-12-18T10:00:00Z',
+  reports: [
+    {
+      id: '55555555-5555-4555-8555-000000000001',
+      reason: 'unclear',
+      note: null,
+      createdAt: '2026-12-18T10:00:00Z',
+      status: 'open',
+      reporterLabel: 'a***@example.com',
+      reporterName: null,
+      reporterEmail: 'anna@example.com',
+    },
+  ],
+};
+
 function renderReports() {
   const fetch = mockBackend({
     'POST /auth/refresh': [problem(401, 'Unauthorized')],
     'GET /admin/session': [json(200, SESSION)],
     'GET /admin/reports': [json(200, { items: [GROUP], page: 1, total: 1 })],
     'GET /admin/reports/count': [json(200, { open: 2, byVideo: { [VID]: 2 } })],
+    'GET /admin/quiz-reports': [json(200, { items: [QUIZ_GROUP], page: 1, total: 1 })],
   });
   const api = createApiClient({ fetch });
   const queryClient = createQueryClient();
@@ -98,5 +124,18 @@ describe('AdminReportsPage (spec 005 US5, FR-034)', () => {
     );
     expect(fetch.mock.calls.some(([u]) => String(u).startsWith('/api/admin/reports'))).toBe(true);
     expect(fetch.mock.calls.some(([u]) => String(u).startsWith('/api/moderation'))).toBe(false);
+  });
+
+  it('shows quiz question reports over the admin routes, with the full email (spec 007 T076)', async () => {
+    const { fetch } = renderReports();
+    const section = await screen.findByRole('region', { name: 'Câu hỏi quiz' });
+    const group = await within(section).findByRole('article', { name: /Small talk/ });
+    expect(within(group).getByText('Người báo: anna@example.com')).toBeInTheDocument();
+    expect(within(group).getByText('Câu hỏi khó hiểu')).toBeInTheDocument();
+    expect(within(group).getByRole('link', { name: 'Mở trong trình sửa' })).toHaveAttribute(
+      'href',
+      `/admin/library/${VID}/edit?section=quiz`,
+    );
+    expect(fetch.mock.calls.some(([u]) => String(u).startsWith('/api/admin/quiz-reports'))).toBe(true);
   });
 });

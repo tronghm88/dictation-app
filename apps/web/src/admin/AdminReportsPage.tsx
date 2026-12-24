@@ -4,14 +4,14 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useAdminAuth } from './AdminAuthContext';
 import { adminEditPath } from './AdminEditLink';
 import { adminReportCountKey, createAdminEditorApi } from './adminEditorApi';
-import type { AdminSegmentReport } from './adminEditorApi';
+import type { AdminQuizReport, AdminSegmentReport } from './adminEditorApi';
 
 const ReportsView = lazy(async () => ({
-  default: (await import('../features/lesson-editor/ReportsPage')).ReportsView<AdminSegmentReport>,
+  default: (await import('../features/lesson-editor/ReportsPage')).ReportsView<AdminSegmentReport, AdminQuizReport>,
 }));
 
 /** The admin sees the reporter's name and full email (spec 005 FR-034). */
-function adminReporter(report: AdminSegmentReport): ReactNode {
+function adminReporter(report: Pick<AdminSegmentReport, 'reporterName' | 'reporterEmail'>): ReactNode {
   return `Người báo: ${report.reporterName ? `${report.reporterName} (${report.reporterEmail})` : report.reporterEmail}`;
 }
 
@@ -36,7 +36,13 @@ export function AdminReportsPage() {
         </p>
       }
     >
-      <ReportsView api={api} editorPath={adminEditorPath} renderReporter={adminReporter} onChanged={onChanged} />
+      <ReportsView
+        api={api}
+        editorPath={adminEditorPath}
+        renderReporter={adminReporter}
+        renderQuizReporter={adminReporter}
+        onChanged={onChanged}
+      />
     </Suspense>
   );
 }

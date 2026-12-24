@@ -3,13 +3,17 @@ before the refactor (T019), for the fake steps of test_run_once.py."""
 
 from __future__ import annotations
 
+import math
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from test_run_once import Harness, job
+from quiz_fakes import settings as quiz_settings
+from test_run_once import LEVEL_ANSWER, LEVEL_ON, Harness, job
 
 from worker.config import WorkerConfig, job_settings
 from worker.lesson import PIPELINE_VERSION, PipelineSteps, build_lesson
+from worker.models.ingest import LevelEstimateSettings
 from worker.pipeline.align import RawWord
 from worker.pipeline.errors import PipelineError
 
@@ -158,3 +162,166 @@ def test_log_lines_start_with_the_given_prefix(tmp_path, caplog):
     messages = [r.getMessage() for r in caplog.records if r.name == "worker.lesson"]
     assert messages and all(m.startswith("file Episode 12.mp3: ") for m in messages)
     assert any("sentence boundaries are tight" in m for m in messages)
+
+
+# ---- end trim (pipeline/boundary.py) -------------------------------------------------------
+
+SR = 16000
+# "there." is stretched by alignment to the start of "I" (1.0): no silence at the boundary
+STRETCHED = [
+    RawWord("Hello", 0.0, 0.4, 0.9),
+    RawWord("there.", 0.5, 1.0, 0.9),
+    RawWord("I", 1.0, 1.1, 0.9),
+    RawWord("am", 1.2, 1.4, 0.9),
+    RawWord("fine.", 1.5, 2.0, 0.9),
+]
+
+
+def audio_with_pause(pause_from: float, pause_to: float, total: float = 2.5) -> list[float]:
+    """A loud tone everywhere except silence from `pause_from` to `pause_to`."""
+    out = []
+    for i in range(round(total * SR)):
+        t = i / SR
+        out.append(0.0 if pause_from <= t < pause_to else 0.5 * math.sin(2 * math.pi * 220 * t))
+    return out
+
+
+def steps_with_samples(h: Harness, loader) -> PipelineSteps:
+    return replace(lesson_steps(h), samples=loader)
+
+
+def build(tmp_path: Path, h: Harness, steps: PipelineSteps, config: WorkerConfig | None = None):
+    config = config or h.config
+    audio = tmp_path / "audio.wav"
+    audio.write_bytes(b"RIFF fake audio")
+    seg, asr, _ = job_settings(config, None)
+    return build_lesson(audio, 10.0, "Title", seg, asr, steps, config, "job x")
+
+
+def test_the_pause_at_the_end_of_a_tight_sentence_is_cut(tmp_path):
+    h = Harness(tmp_path, words=STRETCHED)
+    calls: list[Path] = []
+
+    def loader(path: Path):
+        calls.append(path)
+        return audio_with_pause(0.8, 1.0)
+
+    result = build(tmp_path, h, steps_with_samples(h, loader))
+    assert calls == [tmp_path / "audio.wav"]
+    first = result.segments[0]
+    assert first.text == "Hello there."
+    assert math.isclose(first.end, 0.84, abs_tol=0.011)
+    assert result.words[1].end == first.end
+    assert result.segments[1].start == 1.0
+    assert result.words[2].start == 1.0
+
+
+def test_no_loader_keeps_the_aligned_end(tmp_path):
+    h = Harness(tmp_path, words=STRETCHED)
+    result = build(tmp_path, h, lesson_steps(h))
+    assert result.segments[0].end == 1.0
+
+
+def test_end_trim_max_gap_zero_turns_it_off(tmp_path):
+    h = Harness(tmp_path, words=STRETCHED)
+    config = h.config.model_copy(
+        update={"segmentation": h.config.segmentation.model_copy(update={"endTrimMaxGapS": 0.0})}
+    )
+
+    def loader(path: Path):
+        raise AssertionError("the audio must not be read when the trim is off")
+
+    result = build(tmp_path, h, steps_with_samples(h, loader), config)
+    assert result.segments[0].end == 1.0
+
+
+def test_a_loader_error_keeps_the_aligned_end_and_the_lesson(tmp_path, caplog):
+    h = Harness(tmp_path, words=STRETCHED)
+
+    def loader(path: Path):
+        raise RuntimeError("ffmpeg failed on /secret/path")
+
+    with caplog.at_level("WARNING", logger="worker.lesson"):
+        result = build(tmp_path, h, steps_with_samples(h, loader))
+    assert result.segments[0].end == 1.0
+    messages = [r.getMessage() for r in caplog.records if r.name == "worker.lesson"]
+    assert any("sentence ends not trimmed: RuntimeError" in m for m in messages)
+    # Only the error type is logged, never its message (it can hold a local path)
+    assert not any("/secret/path" in m for m in messages)
+
+
+# ---- listening quiz (spec 007, T020) --------------------------------------------------------
+
+
+def with_quiz(tmp_path: Path, h: Harness, quiz, duration_s: float = 300.0, level=None):
+    audio = tmp_path / "audio.wav"
+    audio.write_bytes(b"RIFF fake audio")
+    seg, asr, _ = job_settings(h.config, None)
+    stages: list[str] = []
+    result = build_lesson(
+        audio,
+        duration_s,
+        "Title",
+        seg,
+        asr,
+        lesson_steps(h),
+        h.config,
+        "job x",
+        on_stage=stages.append,
+        level=level,
+        quiz=quiz,
+    )
+    return result, stages
+
+
+@pytest.mark.parametrize("quiz", [None, quiz_settings(enabled=False)])
+def test_without_quiz_settings_the_lesson_is_as_before(tmp_path, quiz):
+    h = Harness(tmp_path)
+    result, stages = with_quiz(tmp_path, h, quiz)
+    assert "quiz" not in dump(result)
+    assert "writing_quiz" not in stages
+    assert h.steps.llm.quiz.token_limits == []
+
+
+def test_the_quiz_is_written_after_the_level_step_and_for_that_level(tmp_path):
+    h = Harness(tmp_path)
+    h.steps.llm.level_answer = LEVEL_ANSWER
+    level = LevelEstimateSettings.model_validate(LEVEL_ON)
+    result, stages = with_quiz(tmp_path, h, quiz_settings(), level=level)
+    assert stages[-2:] == ["estimating_level", "writing_quiz"]
+    assert result.quiz.level.root == "A2"
+    assert len(result.quiz.questions) == 5  # 6 for this length, one fewer for A2
+    assert dump(result)["quiz"]["questions"][0]["evidence"]
+
+
+def test_without_an_estimate_the_quiz_is_written_for_b1(tmp_path):
+    h = Harness(tmp_path)
+    result, _ = with_quiz(tmp_path, h, quiz_settings())
+    assert result.quiz.level.root == "B1"
+    assert len(result.quiz.questions) == 6
+
+
+def test_a_short_lesson_carries_an_empty_quiz(tmp_path):
+    h = Harness(tmp_path)
+    result, _ = with_quiz(tmp_path, h, quiz_settings(), duration_s=10.0)
+    assert dump(result)["quiz"]["questions"] == []
+
+
+def test_a_broken_model_leaves_the_quiz_out_so_it_is_made_later(tmp_path):
+    h = Harness(tmp_path)
+    h.steps.llm.quiz.error = lambda prompt: RuntimeError("boom")
+    result, _ = with_quiz(tmp_path, h, quiz_settings())
+    assert "quiz" not in dump(result)
+    assert len(result.segments) == len(EXPECTED["segments"])
+
+
+def test_an_unexpected_quiz_error_never_fails_the_lesson(tmp_path, monkeypatch, caplog):
+    def broken(*args, **kwargs):
+        raise ValueError("secret line")
+
+    monkeypatch.setattr("worker.lesson.build_quiz_report", broken)
+    caplog.set_level("DEBUG")
+    h = Harness(tmp_path)
+    result, _ = with_quiz(tmp_path, h, quiz_settings())
+    assert "quiz" not in dump(result)
+    assert "secret line" not in caplog.text

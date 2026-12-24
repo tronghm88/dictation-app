@@ -122,4 +122,66 @@ export const REPORTS_TEXT = {
   prevPage: 'Trang trước',
   nextPage: 'Trang sau',
   pageOf: (page: number, pages: number) => `Trang ${page} / ${pages}`,
+  // Quiz question reports (spec 007 contracts/ui-text.md "Reports view").
+  quizTitle: 'Câu hỏi quiz',
+  accept: 'Chấp nhận (xoá câu hỏi)',
+  reason: {
+    wrong_answer: 'Đáp án đúng bị sai',
+    unclear: 'Câu hỏi khó hiểu',
+    not_in_audio: 'Không có trong bài nghe',
+    other: 'Khác',
+  },
+  // Not in ui-text:
+  accepted: 'Đã chấp nhận',
+  acceptTitle: 'Chấp nhận báo cáo?',
+  acceptBody: 'Câu hỏi sẽ bị xoá khỏi quiz cho mọi người. Không thể hoàn tác.',
+  cancel: 'Huỷ',
+  reportFinal: 'Báo cáo này đã được chấp nhận, không đổi được nữa.',
+  questionChanged: 'Câu hỏi đã thay đổi sau khi có báo cáo (được sửa, bị xoá hoặc quiz được tạo lại). Nếu câu đã được sửa, chấp nhận vẫn sẽ xoá phiên bản hiện tại.',
+  quizEmpty: 'Không có báo cáo câu hỏi nào.',
+  quizLoading: 'Đang tải báo cáo câu hỏi…',
+  quizLoadFailed: 'Không tải được báo cáo câu hỏi.',
+  quizPagination: 'Trang câu hỏi quiz',
+} as const;
+
+/**
+ * Quiz section of the lesson editor (spec 007, contracts/ui-text.md "Lesson editor"). Texts marked
+ * "not in ui-text" were added at implementation (T075).
+ */
+export const QUIZ_TEXT = {
+  tab: 'Câu hỏi',
+  edit: 'Sửa',
+  remove: 'Xoá',
+  recreate: 'Tạo lại quiz',
+  outOfDate: 'Bài đã được sửa sau khi tạo quiz.',
+  levelDiffers: 'Trình độ quiz khác trình độ đã xác nhận.',
+  correct: 'Đáp án đúng',
+  evidence: 'Câu trong bài',
+  /** The quiz tab of the lesson page (ui-text "Quiz tab"). */
+  unavailable: 'Bài học này chưa có quiz.',
+  preparing: 'Quiz đang được tạo. Hãy quay lại sau.',
+  // Not in ui-text:
+  choices: 'Lựa chọn',
+  question: (n: number) => `Câu ${n}`,
+  editQuestion: (n: number) => `Sửa câu ${n}`,
+  questionField: 'Câu hỏi',
+  choiceField: (n: number) => `Lựa chọn ${n}`,
+  choiceIsCorrect: (n: number) => `Lựa chọn ${n} là đáp án đúng`,
+  choicesLegend: 'Lựa chọn và đáp án đúng',
+  cancel: 'Huỷ',
+  emptyField: 'Không được để trống câu hỏi hoặc lựa chọn.',
+  sameChoices: 'Ba lựa chọn phải khác nhau.',
+  invalid: 'Câu hỏi chưa hợp lệ. Hãy kiểm tra lại.',
+  changed: 'Câu hỏi này đã được thay đổi. Danh sách đã được tải lại.',
+  removeTitle: 'Xoá câu hỏi này?',
+  removeBody: 'Câu hỏi sẽ bị xoá khỏi quiz cho mọi người. Không thể hoàn tác.',
+  removeConfirm: 'Xoá câu hỏi',
+  recreateTitle: 'Tạo lại quiz?',
+  recreateBody: 'Khi quiz mới được tạo xong, các câu hỏi hiện tại (kể cả câu đã sửa) sẽ được thay thế.',
+  jobOpen: 'Đang tạo quiz mới…',
+  off: 'Quiz đang tắt. Học viên chưa thấy câu hỏi.',
+  noQuestions: 'Quiz không còn câu hỏi nào.',
+  quizLevel: (level: string) => `Trình độ quiz: ${level}`,
+  loading: 'Đang tải câu hỏi…',
+  loadFailed: 'Không tải được câu hỏi.',
 } as const;

@@ -309,6 +309,8 @@ Defaults live in `packages/grading/src/config.ts` (learning logic, shared by web
 | `segmentation.pauseS`, `maxWords`, `maxSeconds` | 0.6, 30, 15 (was 15, 8; changed 2026-12-11, #20261211-165505: owner accepts longer sentences over cuts inside a phrase) | PRD §7 |
 | `segmentation.cutPauseS` (worker) | 0.15 — among cuts of the same kind, one with this much silence wins (FR-014a, #20261211-165505) | owner decision 2026-12-11 |
 | `segmentation.tightGapS` (worker) | 0.08 — boundaries with less silence are logged (FR-014b, #20261211-165505) | owner decision 2026-12-11 |
+| `segmentation.endTrimMaxGapS` (worker) | 0.05 — boundaries with less silence get the end of the sentence trimmed from the audio; 0 = off (FR-014c) | owner decision 2026-12-23 |
+| `segmentation.endTrimSilenceDb`, `endTrimTailS`, `endTrimMinWordS` (worker) | −20 dB below the word's loudest frame, 0.04 s kept after the last loud frame, the word keeps at least 0.08 s (FR-014c) | owner decision 2026-12-23 |
 | `segmentation.noCutAfter` (worker) | built-in English list (articles, determiners, possessives, prepositions, "to") | `apps/worker/spikes/asr_align.md` |
 | `worker.dailyVideoLimit` | 1 | PRD §7 |
 | `jobs.stuckAfterH`, `jobs.maxAttempts` | 2, 3 | PRD §7 |

@@ -56,6 +56,12 @@ export interface IngestV1 {
   ListYoutubeSourcePayload?: ListYoutubeSourcePayload;
   ListYoutubeSourceItem?: ListYoutubeSourceItem;
   ListYoutubeSourceResult?: ListYoutubeSourceResult;
+  QuizSettings?: QuizSettings;
+  QuizSentence?: QuizSentence;
+  QuizQuestionIn?: QuizQuestionIn;
+  QuizResult?: QuizResult;
+  CreateQuizPayload?: CreateQuizPayload;
+  CreateQuizResult?: CreateQuizResult;
 }
 /**
  * This interface was referenced by `IngestV1`'s JSON-Schema
@@ -247,8 +253,10 @@ export interface JobsNextRequest {
    * @minItems 1
    */
   types: [
-    "transcribe" | "transcribe_audio" | "estimate_level" | "enrich_sentences" | "list_youtube_source",
-    ...("transcribe" | "transcribe_audio" | "estimate_level" | "enrich_sentences" | "list_youtube_source")[]
+    "transcribe" | "transcribe_audio" | "estimate_level" | "enrich_sentences" | "list_youtube_source" | "create_quiz",
+    ...(
+      "transcribe" | "transcribe_audio" | "estimate_level" | "enrich_sentences" | "list_youtube_source" | "create_quiz"
+    )[]
   ];
 }
 /**
@@ -257,7 +265,8 @@ export interface JobsNextRequest {
  */
 export interface JobEnvelope {
   jobId: string;
-  type: "transcribe" | "transcribe_audio" | "estimate_level" | "enrich_sentences" | "list_youtube_source";
+  type:
+    "transcribe" | "transcribe_audio" | "estimate_level" | "enrich_sentences" | "list_youtube_source" | "create_quiz";
   attempt: number;
   payload: {};
 }
@@ -287,6 +296,7 @@ export interface TranscribeResult {
    * transcribe_audio jobs only: key from audio-upload-url of the uploaded playback file
    */
   audioKey?: string;
+  quiz?: QuizResult;
 }
 /**
  * CEFR level estimate by the local model (spec 004 research R12, data-model §9). The api re-checks it: a hardWords item not in the lesson text is removed; an invalid estimate is dropped and the lesson is still stored.
@@ -332,6 +342,42 @@ export interface LevelMetrics {
   meanWords: number;
   unclearShare: number;
   words: number;
+}
+/**
+ * Listening quiz of one lesson (spec 007). The api checks it again; an invalid quiz never rejects the lesson. No question = the lesson has no quiz.
+ *
+ * This interface was referenced by `IngestV1`'s JSON-Schema
+ * via the `definition` "QuizResult".
+ */
+export interface QuizResult {
+  level: Cefr;
+  promptVersion: string;
+  model: string;
+  /**
+   * @maxItems 50
+   */
+  questions: QuizQuestionIn[];
+}
+/**
+ * One question written by the local model (spec 007). evidence holds sentence idx values; the api copies the sentence text and times itself.
+ *
+ * This interface was referenced by `IngestV1`'s JSON-Schema
+ * via the `definition` "QuizQuestionIn".
+ */
+export interface QuizQuestionIn {
+  type: "main" | "detail" | "inference";
+  text: string;
+  /**
+   * @minItems 3
+   * @maxItems 3
+   */
+  options: [string, string, string];
+  answerIdx: number;
+  /**
+   * @minItems 1
+   * @maxItems 3
+   */
+  evidence: [number] | [number, number] | [number, number, number];
 }
 /**
  * This interface was referenced by `IngestV1`'s JSON-Schema
@@ -390,6 +436,47 @@ export interface TranscribePayload {
   config: {};
   limits: JobLimits;
   levelEstimate: LevelEstimateSettings;
+  quiz?: QuizSettings;
+}
+/**
+ * Listening-quiz settings of a job (spec 007 research R12, QUIZ_*). Missing or invalid settings mean off.
+ *
+ * This interface was referenced by `IngestV1`'s JSON-Schema
+ * via the `definition` "QuizSettings".
+ */
+export interface QuizSettings {
+  enabled: boolean;
+  minQuestions: number;
+  maxQuestions: number;
+  minDurationS: number;
+  /**
+   * Question count by lesson length, shortest first; underS null = any longer lesson
+   *
+   * @minItems 1
+   */
+  countByDuration: [
+    {
+      underS: number | null;
+      count: number;
+    },
+    ...{
+      underS: number | null;
+      count: number;
+    }[]
+  ];
+  /**
+   * Change of the question count by lesson level
+   */
+  levelDelta: {
+    A1: number;
+    A2: number;
+    B1: number;
+    B2: number;
+    C1: number;
+    C2: number;
+  };
+  maxWords: number;
+  guessRuns: number;
 }
 /**
  * Payload of a `transcribe_audio` job (learner upload). `audioUrl` is a presigned GET (1 h): a bearer credential, never logged.
@@ -407,6 +494,7 @@ export interface TranscribeAudioPayload {
   config: {};
   limits: JobLimits;
   levelEstimate: LevelEstimateSettings;
+  quiz?: QuizSettings;
 }
 /**
  * Payload of an `estimate_level` job; sentences and metrics computed by the api
@@ -445,7 +533,8 @@ export interface JobStageRequest {
     | "translating"
     | "vocabulary"
     | "estimating_level"
-    | "uploading_audio";
+    | "uploading_audio"
+    | "writing_quiz";
 }
 /**
  * POST /ingest/jobs/{id}/audio-upload-url (transcribe_audio only): presigned PUT for the playback M4A. `url` is a bearer credential, never logged.
@@ -503,6 +592,7 @@ export interface AudioLookupResponse {
   };
   limits: JobLimits;
   levelEstimate?: LevelEstimateSettings1;
+  quiz?: QuizSettings1;
 }
 /**
  * Level estimate settings for this import (LEVEL_ESTIMATE_*)
@@ -511,6 +601,43 @@ export interface LevelEstimateSettings1 {
   enabled: boolean;
   runs: number;
   maxWords: number;
+}
+/**
+ * Listening-quiz settings of a job (spec 007 research R12, QUIZ_*). Missing or invalid settings mean off.
+ */
+export interface QuizSettings1 {
+  enabled: boolean;
+  minQuestions: number;
+  maxQuestions: number;
+  minDurationS: number;
+  /**
+   * Question count by lesson length, shortest first; underS null = any longer lesson
+   *
+   * @minItems 1
+   */
+  countByDuration: [
+    {
+      underS: number | null;
+      count: number;
+    },
+    ...{
+      underS: number | null;
+      count: number;
+    }[]
+  ];
+  /**
+   * Change of the question count by lesson level
+   */
+  levelDelta: {
+    A1: number;
+    A2: number;
+    B1: number;
+    B2: number;
+    C1: number;
+    C2: number;
+  };
+  maxWords: number;
+  guessRuns: number;
 }
 /**
  * This interface was referenced by `IngestV1`'s JSON-Schema
@@ -558,7 +685,34 @@ export interface AudioLessonIn {
    * Create `category` when no category has that name (--create-category; spec 006 R1)
    */
   createCategory?: boolean;
-  result: TranscribeResult;
+  result: TranscribeResult1;
+}
+/**
+ * The lesson; its optional `levelEstimate` and `quiz` are checked on their own
+ */
+export interface TranscribeResult1 {
+  pipelineVersion: string;
+  title?: string | null;
+  durationS: number;
+  /**
+   * @maxItems 50000
+   */
+  words: Word[];
+  /**
+   * @minItems 1
+   * @maxItems 5000
+   */
+  segments: [Segment, ...Segment[]];
+  /**
+   * @maxItems 20000
+   */
+  vocabItems: VocabItem[];
+  levelEstimate?: LevelEstimate;
+  /**
+   * transcribe_audio jobs only: key from audio-upload-url of the uploaded playback file
+   */
+  audioKey?: string;
+  quiz?: QuizResult;
 }
 /**
  * Payload of an `enrich_sentences` job (spec 005 research R7): the active sentences with enrich_pending, built at claim time; at most 500. No account data, no word timings, no audio.
@@ -684,4 +838,40 @@ export interface ListYoutubeSourceResult {
    * @maxItems 500
    */
   items: ListYoutubeSourceItem[];
+}
+/**
+ * One active sentence of a create_quiz payload; text is the corrected text when there is one
+ *
+ * This interface was referenced by `IngestV1`'s JSON-Schema
+ * via the `definition` "QuizSentence".
+ */
+export interface QuizSentence {
+  idx: number;
+  start: number;
+  end: number;
+  text: string;
+}
+/**
+ * Payload of a `create_quiz` job: the active sentences, built by the api. No account data.
+ *
+ * This interface was referenced by `IngestV1`'s JSON-Schema
+ * via the `definition` "CreateQuizPayload".
+ */
+export interface CreateQuizPayload {
+  /**
+   * Confirmed level, else the estimate, else null
+   */
+  level: "A1" | "A2" | "B1" | "B2" | "C1" | "C2" | null;
+  durationS: number;
+  sentences: QuizSentence[];
+  quiz: QuizSettings;
+}
+/**
+ * POST /ingest/jobs/{id}/result body of a `create_quiz` job
+ *
+ * This interface was referenced by `IngestV1`'s JSON-Schema
+ * via the `definition` "CreateQuizResult".
+ */
+export interface CreateQuizResult {
+  quiz: QuizResult;
 }

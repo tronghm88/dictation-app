@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   clampRange,
   createPlayerController,
@@ -6,7 +6,7 @@ import {
   playerConfigFrom,
   speedOptions,
 } from './player-controller';
-import type { FrameScheduler, PlayerLike } from './player-controller';
+import type { FrameScheduler, PlaybackEvent, PlayerLike } from './player-controller';
 
 /** Fake YouTube IFrame player: time moves only when the test advances it. */
 class FakePlayer implements PlayerLike {
@@ -17,6 +17,11 @@ class FakePlayer implements PlayerLike {
   calls: string[] = [];
   /** When set, getCurrentTime keeps returning this value (a seek that has not landed yet). */
   staleTime: number | null = null;
+  /**
+   * When set, getCurrentTime only moves in steps of this many seconds, like the YouTube iframe,
+   * which reports its time a few times per second.
+   */
+  reportStepS: number | null = null;
 
   seekTo(seconds: number) {
     this.calls.push(`seek ${seconds.toFixed(2)}`);
@@ -31,7 +36,9 @@ class FakePlayer implements PlayerLike {
     this.playing = false;
   }
   getCurrentTime() {
-    return this.staleTime ?? this.time;
+    if (this.staleTime !== null) return this.staleTime;
+    if (this.reportStepS === null) return this.time;
+    return Math.floor(this.time / this.reportStepS + 1e-9) * this.reportStepS;
   }
   setPlaybackRate(rate: number) {
     this.calls.push(`rate ${rate}`);
@@ -168,6 +175,40 @@ describe('player controller — sentence play (FR-021, R8)', () => {
   });
 });
 
+describe('player controller — a coarse player clock (YouTube iframe)', () => {
+  it('stops on time although the player reports its time only every 250 ms', () => {
+    const { player, frames, controller } = setup(200);
+    player.reportStepS = 0.25;
+    controller.playSentence({ start: 10, end: 12 });
+    frames.runFor(player, 2.6);
+    expect(player.playing).toBe(false);
+    // Without the estimate it stops only at the next report, up to 250 ms after 12.2
+    expect(player.time).toBeGreaterThanOrEqual(12.2);
+    expect(player.time).toBeLessThan(12.25);
+  });
+
+  it('uses the playback rate in the estimate', () => {
+    const { player, frames, controller } = setup(200);
+    player.reportStepS = 0.25;
+    controller.playSentence({ start: 10, end: 11 }, 0.5);
+    frames.runFor(player, 2.0); // 9.8 + 1.0 = 10.8 < 11.2
+    expect(player.playing).toBe(true);
+    frames.runFor(player, 1.0);
+    expect(player.playing).toBe(false);
+    expect(player.time).toBeGreaterThanOrEqual(11.2);
+    expect(player.time).toBeLessThan(11.22);
+  });
+
+  it('does not stop early when the time stops moving (buffering)', () => {
+    const { player, frames, controller } = setup(200);
+    controller.playSentence({ start: 10, end: 12 });
+    frames.runFor(player, 0.5); // landed, at ~10.3
+    player.staleTime = 10.3; // stuck for a whole second
+    frames.runFor(player, 1);
+    expect(player.playing).toBe(true);
+  });
+});
+
 describe('player controller — padding stays inside the silence (FR-021, #20261211-165505)', () => {
   it('stops at the middle of a short silence before the next sentence', () => {
     const { player, frames, controller } = setup(200);
@@ -290,5 +331,306 @@ describe('playerConfigFrom (Principle VII)', () => {
   it('keeps the pad inside 150–250 ms', () => {
     expect(playerConfigFrom({ player: { padMs: 1000 } }).padMs).toBe(250);
     expect(playerConfigFrom({ player: { padMs: 10 } }).padMs).toBe(150);
+  });
+});
+
+/** The fake player with the events and the rate reading of the listening mode. */
+class ListeningPlayer extends FakePlayer {
+  private listeners = new Set<(event: PlaybackEvent) => void>();
+  onPlaybackEvent(listener: (event: PlaybackEvent) => void) {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+  emit(event: PlaybackEvent) {
+    for (const l of this.listeners) l(event);
+  }
+  getPlaybackRate() {
+    return this.rate;
+  }
+  get subscribers() {
+    return this.listeners.size;
+  }
+}
+
+describe('player controller — listening mode (spec 007 T038, research R6)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  function listening() {
+    const player = new ListeningPlayer();
+    const frames = new FakeFrames();
+    const controller = createPlayerController(player, DEFAULT_PLAYER_CONFIG, frames);
+    const onProgress = vi.fn<(s: number) => void>();
+    const onEnded = vi.fn();
+    const handlers = { onProgress, onEnded };
+    /** Media, clock and timers move together. */
+    const run = (seconds: number) => {
+      for (let i = 0; i < Math.round(seconds * 10); i++) {
+        player.advance(0.1);
+        frames.clock += 100;
+        vi.advanceTimersByTime(100);
+      }
+    };
+    const position = () => onProgress.mock.calls.at(-1)?.[0] ?? Number.NaN;
+    return { player, frames, controller, onProgress, onEnded, handlers, run, position };
+  }
+
+  it('plays from a position at a rate, without a stop time and without animation frames', () => {
+    const { player, frames, controller, handlers, run, position, onEnded } = listening();
+    controller.playFull(0, 0.75, handlers);
+    expect(player.calls).toEqual(['rate 0.75', 'seek 0.00', 'play']);
+    expect(controller.playing).toBe(true);
+    expect(frames.pending).toBe(0);
+    run(60);
+    expect(player.playing).toBe(true);
+    expect(position()).toBeCloseTo(45, 0);
+    expect(onEnded).not.toHaveBeenCalled();
+  });
+
+  it('pauses and resumes from the same place; reports playing', () => {
+    const { player, controller, handlers, run, position, onProgress } = listening();
+    const seen: boolean[] = [];
+    controller.subscribe((p) => seen.push(p));
+    controller.playFull(0, 1, handlers);
+    run(5);
+    controller.pause();
+    expect(player.playing).toBe(false);
+    expect(controller.playing).toBe(false);
+    const reports = onProgress.mock.calls.length;
+    run(10);
+    expect(onProgress).toHaveBeenCalledTimes(reports);
+    controller.resume();
+    expect(player.playing).toBe(true);
+    run(2);
+    expect(position()).toBeCloseTo(7, 0);
+    expect(seen).toEqual([true, false, true]);
+    // No seek back and no new start: only the first one.
+    expect(player.calls.filter((c) => c.startsWith('seek'))).toEqual(['seek 0.00']);
+  });
+
+  it('ends on the player event, not on a time', () => {
+    const { player, controller, handlers, run, onEnded } = listening();
+    controller.playFull(0, 1, handlers);
+    run(10);
+    player.playing = false;
+    player.emit('ended');
+    expect(onEnded).toHaveBeenCalledTimes(1);
+    expect(controller.playing).toBe(false);
+    player.emit('ended');
+    expect(onEnded).toHaveBeenCalledTimes(1);
+  });
+
+  it('follows a pause and a play made on the video itself', () => {
+    const { player, controller, handlers, run, position } = listening();
+    controller.playFull(0, 1, handlers);
+    run(3);
+    player.playing = false;
+    player.emit('paused');
+    expect(controller.playing).toBe(false);
+    player.playing = true;
+    player.emit('playing');
+    expect(controller.playing).toBe(true);
+    run(2);
+    expect(position()).toBeCloseTo(5, 0);
+  });
+
+  it('puts playback back after a jump forward or back (no seeking before submit)', () => {
+    const { player, controller, handlers, run, position, onEnded } = listening();
+    controller.playFull(0, 1, handlers);
+    run(10);
+    player.time = 80;
+    run(0.5);
+    expect(player.calls.at(-1)).toBe('seek 10.00');
+    run(2);
+    expect(position()).toBeLessThan(13);
+    player.time = 1;
+    run(0.5);
+    expect(player.time).toBeGreaterThan(11);
+    expect(onEnded).not.toHaveBeenCalled();
+  });
+
+  it('does not treat a jump to the end as the end of the listen', () => {
+    const { player, controller, handlers, run, onEnded } = listening();
+    controller.playFull(0, 1, handlers);
+    run(10);
+    player.time = 600;
+    player.playing = false;
+    player.emit('ended');
+    expect(onEnded).not.toHaveBeenCalled();
+    expect(player.calls.slice(-2)).toEqual(['seek 10.00', 'play']);
+  });
+
+  it('keeps the position when the pause was followed by a move', () => {
+    const { player, controller, handlers, run } = listening();
+    controller.playFull(0, 1, handlers);
+    run(10);
+    controller.pause();
+    player.time = 90;
+    controller.resume();
+    expect(player.time).toBeCloseTo(10, 0);
+  });
+
+  it('restores the rate when it is changed on the player', () => {
+    const { player, controller, handlers, run } = listening();
+    controller.playFull(0, 1, handlers);
+    run(2);
+    player.rate = 2;
+    run(0.5);
+    expect(player.rate).toBe(1);
+    controller.setRate(0.75);
+    expect(player.rate).toBe(0.75);
+    run(1);
+    expect(player.rate).toBe(0.75);
+  });
+
+  it('plays a short part and stops at its end', () => {
+    const { player, controller, handlers, run, onEnded } = listening();
+    controller.playFull(20, 1, { ...handlers, toS: 50 });
+    run(29);
+    expect(player.playing).toBe(true);
+    run(1.5);
+    expect(player.playing).toBe(false);
+    expect(player.time).toBeGreaterThanOrEqual(50);
+    expect(player.time).toBeLessThan(50.4);
+    expect(onEnded).toHaveBeenCalledTimes(1);
+  });
+
+  it('waits for a seek that has not landed before judging the position', () => {
+    const { player, controller, handlers, run, position } = listening();
+    player.time = 300;
+    player.staleTime = 300;
+    controller.playFull(20, 1, { ...handlers, toS: 50 });
+    run(1);
+    expect(player.playing).toBe(true);
+    expect(player.calls.filter((c) => c.startsWith('seek'))).toEqual(['seek 20.00']);
+    player.staleTime = null;
+    run(2);
+    expect(position()).toBeGreaterThan(20);
+    expect(position()).toBeLessThan(25);
+  });
+
+  it('does not take a slow start as the position of a resumed listen (FR-022)', () => {
+    const { player, controller, handlers, run, position, onProgress } = listening();
+    player.staleTime = 0; // YouTube still starting
+    controller.playFull(300, 1, handlers);
+    run(6);
+    expect(onProgress).not.toHaveBeenCalled();
+    player.staleTime = null;
+    player.time = 300.2;
+    run(1);
+    const seeks = player.calls.filter((c) => c.startsWith('seek'));
+    expect(new Set(seeks)).toEqual(new Set(['seek 300.00']));
+    expect(position()).toBeGreaterThanOrEqual(300);
+  });
+
+  it('accepts a landing a few seconds before the target (a keyframe)', () => {
+    const { player, controller, handlers, run, position } = listening();
+    player.staleTime = 295;
+    controller.playFull(300, 1, handlers);
+    run(6);
+    expect(position()).toBe(295);
+    expect(player.calls.filter((c) => c.startsWith('seek'))).toEqual(['seek 300.00']);
+  });
+
+  it('stop() ends the listening: no more reports and no end', () => {
+    const { player, controller, handlers, run, onProgress, onEnded } = listening();
+    controller.playFull(0, 1, handlers);
+    run(1);
+    controller.stop();
+    const reports = onProgress.mock.calls.length;
+    player.emit('ended');
+    run(3);
+    expect(player.playing).toBe(false);
+    expect(onProgress).toHaveBeenCalledTimes(reports);
+    expect(onEnded).not.toHaveBeenCalled();
+  });
+
+  it('a guarded player pauses a play that the app did not start', () => {
+    const { player, controller, handlers } = listening();
+    player.playing = true;
+    player.emit('playing');
+    expect(player.playing).toBe(true); // not guarded: as before
+
+    controller.setGuard(true);
+    player.playing = true;
+    player.emit('playing');
+    expect(player.playing).toBe(false);
+
+    controller.playFull(0, 1, handlers);
+    player.emit('playing');
+    expect(player.playing).toBe(true);
+    controller.stop();
+    player.playing = true;
+    player.emit('playing');
+    expect(player.playing).toBe(false);
+  });
+
+  it('a guard that starts late pauses a video already started', () => {
+    const { player, controller } = listening();
+    player.time = 0.8;
+    player.playing = true;
+    controller.setGuard(true);
+    expect(player.playing).toBe(false);
+  });
+
+  it('the guard leaves sentence playback alone', () => {
+    const { player, controller } = listening();
+    controller.setGuard(true);
+    controller.playSentence({ start: 10, end: 12 });
+    player.emit('playing');
+    expect(player.playing).toBe(true);
+  });
+
+  it('a sentence play ends the listening', () => {
+    const { controller, handlers, run, onProgress } = listening();
+    controller.playFull(0, 1, handlers);
+    run(1);
+    controller.playSentence({ start: 10, end: 12 });
+    const reports = onProgress.mock.calls.length;
+    run(1);
+    expect(onProgress).toHaveBeenCalledTimes(reports);
+  });
+
+  it('can be suspended and restored around a new media source', () => {
+    const { player, controller, handlers, run, position } = listening();
+    expect(controller.suspendListening()).toBeNull();
+    controller.playFull(0, 0.75, handlers);
+    run(8);
+    const restore = controller.suspendListening();
+    expect(controller.playing).toBe(false);
+    player.playing = false;
+    player.time = 0;
+    player.rate = 1; // load() resets the rate
+    run(2);
+    restore?.();
+    expect(player.playing).toBe(true);
+    expect(player.rate).toBe(0.75);
+    expect(player.time).toBeCloseTo(6, 0);
+    run(4);
+    expect(position()).toBeCloseTo(9, 0);
+  });
+
+  it('a restore after stop() does nothing', () => {
+    const { player, controller, handlers, run } = listening();
+    controller.playFull(0, 1, handlers);
+    run(1);
+    const restore = controller.suspendListening();
+    controller.stop();
+    restore?.();
+    expect(player.playing).toBe(false);
+  });
+
+  it('dispose() leaves no timer and no subscription', () => {
+    const { player, controller, handlers } = listening();
+    controller.playFull(0, 1, handlers);
+    controller.dispose();
+    expect(vi.getTimerCount()).toBe(0);
+    expect(player.subscribers).toBe(0);
   });
 });

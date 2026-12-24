@@ -39,6 +39,7 @@ const STAGE_LABELS: Record<Exclude<JobStage, 'waiting'>, string> = {
   vocabulary: 'tìm từ vựng',
   estimating_level: 'ước lượng trình độ',
   uploading_audio: 'lưu audio',
+  writing_quiz: 'tạo quiz',
 };
 
 const CANCEL_CONFIRM = 'Hủy bài này? Bạn có thể thêm bài khác trong hôm nay.';

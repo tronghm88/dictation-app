@@ -18,6 +18,7 @@ import { MetaModule } from './meta/meta.module';
 import { NotebookModule } from './notebook/notebook.module';
 import { PlaylistImportsModule } from './playlist-imports/playlist-imports.module';
 import { PracticeModule } from './practice/practice.module';
+import { QuizModule } from './quiz/quiz.module';
 import { AiStepModule } from './reports/ai-step.module';
 import { ReportsModule } from './reports/reports.module';
 import { SettingsModule } from './settings/settings.module';
@@ -52,6 +53,8 @@ import { VideosModule } from './videos/videos.module';
     AdminModule,
     // spec 006 Story 3: playlist imports and the Dashboard warnings
     PlaylistImportsModule,
+    // spec 007: listening quiz (backfill sweeper)
+    QuizModule,
   ],
   controllers: [HealthController],
 })

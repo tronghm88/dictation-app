@@ -187,3 +187,28 @@ describe('AuditService.record (spec 005 actor_user_id)', () => {
     expect(rows[0]!.targetEmailMasked).not.toBe('learner@example.com');
   });
 });
+
+describe('spec 007 audit details (T068): ids and changed field names only, never question text', () => {
+  it('quiz_question_edit names the changed fields', () => {
+    const fields = ['text', 'answerIdx'];
+    const detail = auditDetail.quizQuestionEdit('v1', 'q1', 'q2', fields);
+    fields.push('options');
+    expect(detail).toEqual({ videoId: 'v1', questionId: 'q1', newQuestionId: 'q2', fields: ['text', 'answerIdx'] });
+  });
+
+  it('quiz_question_remove and quiz_recreate_request hold ids only', () => {
+    expect(auditDetail.quizQuestionRemove('v1', 'q1')).toEqual({ videoId: 'v1', questionId: 'q1' });
+    expect(auditDetail.quizRecreateRequest('v1', 'j1')).toEqual({ videoId: 'v1', jobId: 'j1' });
+  });
+
+  it('quiz_report_status_set holds the report, the question and the two states', () => {
+    expect(auditDetail.quizReportStatusSet('r1', 'v1', 'q1', 'open', 'accepted', ['r2'])).toEqual({
+      reportId: 'r1',
+      videoId: 'v1',
+      questionId: 'q1',
+      from: 'open',
+      to: 'accepted',
+      closedReportIds: ['r2'],
+    });
+  });
+});

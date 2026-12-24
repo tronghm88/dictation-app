@@ -407,6 +407,16 @@ completed lesson, one with neither) and check the streak and heatmap.
   than `segmentation.tightGapS` of silence (default 0.08 s, configurable) and the overlapping ones,
   with the first examples (sentence index, silence, the words on both sides). The check MUST NOT
   change the sentences or fail the job. (added 2026-12-11, #20261211-165505)
+- **FR-014c**: At a sentence boundary with less than `segmentation.endTrimMaxGapS` of silence
+  (default 0.05 s, configurable; 0 turns it off), the worker MUST move the end of the sentence and
+  of its last word to `segmentation.endTrimTailS` (default 0.04 s) after the last 10 ms frame of
+  that word that is louder than `segmentation.endTrimSilenceDb` (default −20 dB) below the word's
+  loudest frame, keeping at least `segmentation.endTrimMinWordS` (default 0.08 s) of the word. It
+  MUST NOT move any start, the next sentence or the last sentence of the lesson, and MUST leave the
+  end unchanged when the word sounds up to its end, is silent or interpolated, or the audio cannot
+  be read; it MUST NOT fail the job. (added 2026-12-23: word alignment gives the pause after a word
+  to that word, so a sentence played its pause and the start of the next sentence; on the first
+  edited lesson the moderator cut 0.13–0.47 s from the end of 17 of 21 sentences)
 - **FR-015**: The system MUST keep raw word timings and the preparation version, so sentences
   can be re-split later without downloading audio again. [PRD §7]
 - **FR-016**: The worker MUST process at most N videos per day (default 1, configurable), with
@@ -426,6 +436,9 @@ completed lesson, one with neither) and check the streak and heatmap.
   time range uses the same limits. [F-05, F-10] (changed 2026-12-11, #20261211-165505; was: "with
   150–250 ms padding at both ends." — a fixed padding played a word of the neighbouring sentence
   when the silence between them was shorter than the padding)
+  The stop MUST use the media time estimated between two reports of the player (last reported
+  time plus the time passed, times the rate, adding at most 0.25 s), so a player that reports its
+  time only a few times per second (YouTube) does not stop late. (added 2026-12-23)
 - **FR-022**: *(Removed 2026-12-05)* The app MUST NOT auto-repeat the current sentence; the
   learner replays manually. [PRD F-06 removed by owner decision]
 - **FR-023**: Learners MUST be able to select a time range inside the current sentence on its

@@ -27,6 +27,27 @@ export type ReportStatusRequest = Schemas['ReportStatusRequest'];
 export type SegmentReportCore = Schemas['SegmentReportCore'];
 export type SegmentReport = Schemas['SegmentReport'];
 export type SegmentReportCount = Schemas['SegmentReportCount'];
+export type EditorQuiz = Schemas['EditorQuiz'];
+export type EditorQuizQuestion = Schemas['EditorQuizQuestion'];
+export type QuizQuestionEditRequest = Schemas['QuizQuestionEditRequest'];
+export type QuizRecreateAccepted = Schemas['QuizRecreateAccepted'];
+export type QuizReportStatus = Schemas['QuizReportStatus'];
+export type QuizReportCore = Schemas['QuizReportCore'];
+export type QuizReport = Schemas['QuizReport'];
+
+/** One quiz reports page; `Q` is the report row of the caller (the admin's rows add name and email). */
+export interface QuizReportPage<Q extends QuizReportCore = QuizReport> {
+  items: Array<Schemas['QuizReportGroupCore'] & { reports: Q[] }>;
+  page: number;
+  total: number;
+}
+
+export interface QuizReportQuery {
+  /** Without a status the api lists open reports only. */
+  status?: QuizReportStatus;
+  videoId?: string;
+  page?: number;
+}
 
 /** One reports page; `R` is the report row of the caller (the admin's rows add name and email). */
 export interface ReportPage<R extends SegmentReportCore = SegmentReport> {
@@ -79,8 +100,27 @@ export interface EditorApi<R extends SegmentReportCore = SegmentReport> {
   getAudioUrl?(videoId: string): Promise<{ url: string }>;
 }
 
+/**
+ * Quiz questions and quiz question reports of library lessons (spec 007 US5,
+ * contracts/staff-api.md). No answer or score of a learner is ever sent (FR-043).
+ */
+export interface QuizEditorApi<Q extends QuizReportCore = QuizReport> {
+  /** `GET {base}/quiz`: active questions with the correct answer and evidence. */
+  quiz(videoId: string, signal?: AbortSignal): Promise<EditorQuiz>;
+  /** `PUT {quiz-questions}/{id}`: a new version with a new id; `409 question_changed`. */
+  editQuizQuestion(questionId: string, body: QuizQuestionEditRequest): Promise<EditorQuizQuestion>;
+  /** `DELETE {quiz-questions}/{id}`: all versions of the question. */
+  removeQuizQuestion(questionId: string): Promise<void>;
+  /** `POST {base}/quiz/recreate`: the queued or already open job. */
+  recreateQuiz(videoId: string): Promise<QuizRecreateAccepted>;
+  /** `GET {quiz-reports}`: groups by question, newest first, 50 per page. */
+  quizReports(query?: QuizReportQuery, signal?: AbortSignal): Promise<QuizReportPage<Q>>;
+  /** `PUT {quiz-reports}/{reportId}/status`; `accepted` removes the question, `409 report_final`. */
+  setQuizReportStatus(reportId: string, status: QuizReportStatus): Promise<Q>;
+}
+
 /** The editor over the moderator routes (learner token; `403 not_moderator` once the role is gone). */
-export function createModeratorEditorApi(api: ApiClient): EditorApi {
+export function createModeratorEditorApi(api: ApiClient): EditorApi & QuizEditorApi {
   return {
     kind: 'moderator',
     load: (videoId, signal) => api.get('/moderation/lessons/{videoId}', { params: { videoId }, signal }),
@@ -103,6 +143,21 @@ export function createModeratorEditorApi(api: ApiClient): EditorApi {
     reportCount: (signal) => api.get('/moderation/reports/count', { signal }),
     setReportStatus: (reportId, body) =>
       api.put('/moderation/reports/{reportId}/status', { params: { reportId }, body }),
+    quiz: (videoId, signal) =>
+      api.get('/moderation/lessons/{videoId}/quiz', { params: { videoId }, signal }),
+    editQuizQuestion: (questionId, body) =>
+      api.put('/moderation/quiz-questions/{questionId}', { params: { questionId }, body }),
+    removeQuizQuestion: async (questionId) => {
+      await api.delete('/moderation/quiz-questions/{questionId}', { params: { questionId } });
+    },
+    recreateQuiz: (videoId) => api.post('/moderation/lessons/{videoId}/quiz/recreate', { params: { videoId } }),
+    quizReports: (query = {}, signal) =>
+      api.get('/moderation/quiz-reports', {
+        query: { status: query.status, videoId: query.videoId, page: query.page },
+        signal,
+      }),
+    setQuizReportStatus: (reportId, status) =>
+      api.put('/moderation/quiz-reports/{reportId}/status', { params: { reportId }, body: { status } }),
   };
 }
 

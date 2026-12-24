@@ -1,0 +1,98 @@
+<!doctype html>
+<!-- Throwaway spike (spec 007 T034). Not part of the app. See README.md. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Spike: YouTube listening mode</title>
+    <style>
+      body { font-family: system-ui, sans-serif; margin: 0 auto; max-width: 640px; padding: 12px; }
+      .wrap { position: relative; aspect-ratio: 16 / 9; background: #000; }
+      .wrap > div:first-child, .wrap iframe { width: 100%; height: 100%; border: 0; }
+      /* The caption cover the dictation screen already has; off until you switch it on. */
+      #cover { position: absolute; left: 0; right: 0; bottom: 0; height: 24%; background: #0b1118; pointer-events: none; }
+      button, input { font: inherit; min-height: 44px; margin: 4px 4px 0 0; }
+      pre { background: #f4f4f4; padding: 8px; max-height: 40vh; overflow: auto; white-space: pre-wrap; }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <div id="player"></div>
+      <div id="cover" hidden></div>
+    </div>
+    <p>
+      <input id="video" value="M7lc1UVf-VE" aria-label="YouTube video id" />
+      <button id="load">Load video</button>
+    </p>
+    <p>
+      <button id="play">Play (inside tap)</button>
+      <button id="later">Play after 1 s</button>
+      <button id="pause">Pause</button>
+      <button id="end">Go to 5 s before the end</button>
+      <button id="slow">Speed 0.75x</button>
+      <button id="normal">Speed 1x</button>
+      <button id="toggle">Caption cover on/off</button>
+      <button id="copy">Copy log</button>
+    </p>
+    <p id="now">-</p>
+    <pre id="log"></pre>
+    <script>
+      const NAMES = { '-1': 'unstarted', 0: 'ENDED', 1: 'playing', 2: 'paused', 3: 'buffering', 5: 'cued' };
+      const $ = (id) => document.getElementById(id);
+      const started = performance.now();
+      let player;
+      let last = null;
+      const log = (text) => {
+        const t = ((performance.now() - started) / 1000).toFixed(1);
+        $('log').textContent = `${t}s  ${text}\n` + $('log').textContent;
+      };
+      const time = () => (player?.getCurrentTime ? player.getCurrentTime() : 0);
+
+      function create() {
+        player?.destroy();
+        if (!$('player')) {
+          const host = document.createElement('div');
+          host.id = 'player';
+          document.querySelector('.wrap').prepend(host);
+        }
+        last = null;
+        player = new YT.Player('player', {
+          videoId: $('video').value.trim(),
+          // The same parameters as the app (apps/web/src/player/youtube.ts).
+          playerVars: {
+            cc_load_policy: 0, rel: 0, playsinline: 1, controls: 0, disablekb: 1, fs: 0,
+            iv_load_policy: 3, enablejsapi: 1, origin: location.origin,
+          },
+          events: {
+            onReady: () => log('ready'),
+            onStateChange: (e) => log(`state ${NAMES[e.data] ?? e.data} at ${time().toFixed(1)}s of ${player.getDuration().toFixed(1)}s`),
+            onError: (e) => log(`error ${e.data}`),
+            onPlaybackRateChange: (e) => log(`rate changed to ${e.data}`),
+          },
+        });
+      }
+      window.onYouTubeIframeAPIReady = create;
+
+      setInterval(() => {
+        if (!player?.getCurrentTime) return;
+        const t = time();
+        $('now').textContent = `position ${t.toFixed(1)}s, speed ${player.getPlaybackRate?.()}`;
+        // The app treats a move like this as a seek and undoes it: note when it happens.
+        if (last !== null && Math.abs(t - last) > 2) log(`JUMP ${last.toFixed(1)}s -> ${t.toFixed(1)}s`);
+        last = t;
+      }, 500);
+
+      $('load').onclick = create;
+      $('play').onclick = () => { log('tap: play'); player.playVideo(); };
+      $('later').onclick = () => setTimeout(() => { log('timer: play'); player.playVideo(); }, 1000);
+      $('pause').onclick = () => player.pauseVideo();
+      $('end').onclick = () => { player.seekTo(player.getDuration() - 5, true); player.playVideo(); };
+      $('slow').onclick = () => player.setPlaybackRate(0.75);
+      $('normal').onclick = () => player.setPlaybackRate(1);
+      $('toggle').onclick = () => { $('cover').hidden = !$('cover').hidden; };
+      $('copy').onclick = () => navigator.clipboard?.writeText(`${navigator.userAgent}\n${$('log').textContent}`);
+      document.addEventListener('visibilitychange', () => log(`page ${document.visibilityState}`));
+    </script>
+    <script src="https://www.youtube.com/iframe_api"></script>
+  </body>
+</html>

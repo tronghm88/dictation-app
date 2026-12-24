@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { codedProblem, json, mockBackend } from '../test/renderApp';
+import { codedProblem, json, mockBackend, noContent } from '../test/renderApp';
 import { editorFailure } from '../features/lesson-editor/editorApi';
 import { createAdminClient } from './adminClient';
 import { createAdminEditorApi } from './adminEditorApi';
@@ -160,6 +160,49 @@ describe('createAdminEditorApi (spec 005 T082)', () => {
       kind: 'timeline_conflict',
       savedAt: '2026-12-19T10:00:00Z',
       savedBy: 'Admin',
+    });
+  });
+});
+
+describe('createAdminEditorApi quiz calls (spec 007 T074)', () => {
+  const Q = '0193b6a0-0000-7000-8000-000000000701';
+
+  it('uses the admin quiz routes with the session cookie only', async () => {
+    const quiz = { state: 'unavailable', questions: [] };
+    const { editor, call } = setup({
+      [`GET /admin/library/${VID}/editor/quiz`]: [json(200, quiz)],
+      [`PUT /admin/quiz-questions/${Q}`]: [json(200, { id: Q })],
+      [`DELETE /admin/quiz-questions/${Q}`]: [noContent()],
+      [`POST /admin/library/${VID}/editor/quiz/recreate`]: [json(202, { jobId: REPORT })],
+    });
+    await expect(editor.quiz(VID)).resolves.toEqual(quiz);
+    expect(call(0)).toMatchObject({
+      url: `/api/admin/library/${VID}/editor/quiz`,
+      method: 'GET',
+      credentials: 'include',
+      auth: null,
+    });
+    const body = { text: 'What?', options: ['a', 'b', 'c'], answerIdx: 0 };
+    await editor.editQuizQuestion(Q, body);
+    expect(call(1)).toMatchObject({ url: `/api/admin/quiz-questions/${Q}`, method: 'PUT', body, auth: null });
+    await expect(editor.removeQuizQuestion(Q)).resolves.toBeUndefined();
+    expect(call(2)).toMatchObject({ url: `/api/admin/quiz-questions/${Q}`, method: 'DELETE' });
+    await expect(editor.recreateQuiz(VID)).resolves.toEqual({ jobId: REPORT });
+    expect(call(3)).toMatchObject({ url: `/api/admin/library/${VID}/editor/quiz/recreate`, method: 'POST' });
+  });
+
+  it('lists quiz reports and sets a status over the admin routes', async () => {
+    const { editor, call } = setup({
+      'GET /admin/quiz-reports': [json(200, { items: [], page: 1, total: 0 })],
+      [`PUT /admin/quiz-reports/${REPORT}/status`]: [json(200, { id: REPORT, status: 'dismissed' })],
+    });
+    await editor.quizReports({ status: 'open', videoId: VID });
+    expect(call(0).url).toBe(`/api/admin/quiz-reports?status=open&videoId=${VID}`);
+    await editor.setQuizReportStatus(REPORT, 'dismissed');
+    expect(call(1)).toMatchObject({
+      url: `/api/admin/quiz-reports/${REPORT}/status`,
+      method: 'PUT',
+      body: { status: 'dismissed' },
     });
   });
 });

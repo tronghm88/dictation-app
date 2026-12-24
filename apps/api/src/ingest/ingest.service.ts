@@ -15,6 +15,7 @@ import { queueEnrichJob } from '../jobs/enrich-queue';
 import { type ClaimingDevice, type EnrichSentencesPayload, type JobRow, JobsService } from '../jobs/jobs.service';
 import {
   checkTranscribeResult,
+  type CreateQuizPayload,
   type EnrichSentencesResultIn,
   type EnrichVocabItemIn,
   FINAL_FAIL_CODES,
@@ -42,6 +43,16 @@ import { nextCooldown } from './youtube-cooldown';
 import { checkListedItems } from '../playlist-imports/item-checks';
 import { libraryRows } from '../playlist-imports/playlist-queue';
 import { CLOCK, type Clock } from '../common/time/clock';
+import {
+  isReadableQuiz,
+  quizLevel,
+  quizSentences,
+  type QuizSettings,
+  quizSettings,
+  settleQuizState,
+  splitQuiz,
+  storeQuiz,
+} from '../quiz/quiz-store';
 import { sentenceWords, vocabMatchesWords } from './vocab-recheck';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -60,6 +71,7 @@ export interface TranscribePayload {
   config: Record<string, unknown>;
   limits: JobLimits;
   levelEstimate: LevelEstimateSettings;
+  quiz: QuizSettings;
 }
 
 /**
@@ -73,6 +85,7 @@ export interface TranscribeAudioPayload {
   config: Record<string, unknown>;
   limits: JobLimits;
   levelEstimate: LevelEstimateSettings;
+  quiz: QuizSettings;
 }
 
 /** `list_youtube_source` payload (spec 006 contracts/ingest-api-delta.md §3): validated values only. */
@@ -91,7 +104,8 @@ export interface JobEnvelope {
     | TranscribeAudioPayload
     | EstimateLevelPayload
     | EnrichSentencesPayload
-    | ListYoutubeSourcePayload;
+    | ListYoutubeSourcePayload
+    | CreateQuizPayload;
 }
 
 /** `POST /ingest/jobs/{id}/fail` answer for `youtube_limited` (spec 006 research R6). */
@@ -121,6 +135,14 @@ const ESTIMATE_LEVEL_RESULT_SCHEMA = {
   properties: { levelEstimate: {} },
 } as const;
 
+/** `POST /ingest/jobs/{id}/result` of a `create_quiz` job: `{ quiz }` only. */
+const CREATE_QUIZ_RESULT_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['quiz'],
+  properties: { quiz: {} },
+} as const;
+
 /**
  * Worker job calls (contracts/ingest-api.md). All three are safe to repeat, because the worker
  * retries POSTs after network errors: `next` returns the job the device already holds,
@@ -144,16 +166,28 @@ export class IngestService {
     for (let i = 0; i < MAX_EMPTY_CLAIMS; i++) {
       const job = await this.jobs.claim(device, types);
       if (!job) return null;
-      if (job.type !== 'enrich_sentences') return this.envelope(job);
-      // spec 005 R7: the payload is built at claim time; nothing left to do → the job is done
-      const payload = await this.jobs.enrichSentencesPayload(job);
-      if (payload) return { jobId: job.id, type: job.type, attempt: job.attempts, payload };
-      await this.prisma.$transaction((tx) => this.jobs.complete(tx, job));
+      const envelope = await this.envelope(job);
+      if (envelope) return envelope;
+      await this.prisma.$transaction(async (tx) => {
+        // spec 007: a lesson without sentences has no quiz (a removed or missing one is left alone)
+        if (job.type === 'create_quiz') await settleQuizState(tx, job.userId, job.refId);
+        await this.jobs.complete(tx, job);
+      });
     }
     return null;
   }
 
-  private async envelope(job: JobRow): Promise<JobEnvelope> {
+  /** The claimed job with its payload; null when there is nothing left to do (the job is done). */
+  private async envelope(job: JobRow): Promise<JobEnvelope | null> {
+    if (job.type === 'enrich_sentences') {
+      // spec 005 R7: the payload is built at claim time
+      const payload = await this.jobs.enrichSentencesPayload(job);
+      return payload ? { jobId: job.id, type: job.type, attempt: job.attempts, payload } : null;
+    }
+    if (job.type === 'create_quiz') {
+      const payload = await this.createQuizPayload(job);
+      return payload ? { jobId: job.id, type: job.type, attempt: job.attempts, payload } : null;
+    }
     if (job.type === 'transcribe_audio') return this.audioEnvelope(job);
     if (job.type === 'estimate_level') {
       return { jobId: job.id, type: job.type, attempt: job.attempts, payload: await this.estimateLevelPayload(job) };
@@ -178,7 +212,29 @@ export class IngestService {
         config: { segmentation, asr },
         limits: await this.limitsFor(job),
         levelEstimate: levelEstimateSettings(this.config),
+        quiz: quizSettings(this.config),
       },
+    };
+  }
+
+  /**
+   * spec 007 (contracts/ingest-api-delta.md): the lesson's active sentences at claim time, its
+   * level and the settings. Null for a removed or missing lesson, or one without sentences.
+   */
+  private async createQuizPayload(job: JobRow): Promise<CreateQuizPayload | null> {
+    const video = await this.prisma.video.findFirst({
+      where: { id: job.refId, userId: job.userId, removedAt: null },
+      select: { durationS: true, cefrLevel: true, levelEstimate: true },
+    });
+    if (!video) return null;
+    const sentences = await quizSentences(this.prisma, job.userId, job.refId);
+    const last = sentences[sentences.length - 1];
+    if (!last) return null;
+    return {
+      level: quizLevel(video),
+      durationS: video.durationS ?? last.end,
+      sentences,
+      quiz: quizSettings(this.config),
     };
   }
 
@@ -268,6 +324,7 @@ export class IngestService {
         config: { segmentation, asr },
         limits: await this.limitsFor(job),
         levelEstimate: levelEstimateSettings(this.config),
+        quiz: quizSettings(this.config),
       },
     };
   }
@@ -316,8 +373,11 @@ export class IngestService {
     if (type === 'estimate_level') return this.estimateLevelResult(device, jobId, body);
     if (type === 'enrich_sentences') return this.enrichSentencesResult(device, jobId, body);
     if (type === 'list_youtube_source') return this.listResult(device, jobId, body);
-    // spec 004 research R12: the estimate is checked on its own; an invalid one never rejects the lesson
-    const { rest, levelEstimate } = splitLevelEstimate(body);
+    if (type === 'create_quiz') return this.createQuizResult(device, jobId, body);
+    // spec 004 research R12, spec 007 FR-014: the estimate and the quiz are checked on their own; an
+    // invalid one never rejects the lesson
+    const { rest: withoutEstimate, levelEstimate } = splitLevelEstimate(body);
+    const { rest, quiz } = splitQuiz(withoutEstimate);
     let data: TranscribeResultIn | undefined;
     let invalid: ProblemException | undefined;
     try {
@@ -353,6 +413,7 @@ export class IngestService {
         } else {
           await this.storeResult(tx, job, data!, levelEstimate);
         }
+        await this.storePreparedQuiz(tx, job, quiz);
         await this.jobs.complete(tx, job);
         return { job, ended: 'done' };
       },
@@ -407,6 +468,63 @@ export class IngestService {
         segments.map((s) => s.editedText ?? s.text),
       );
       if (estimate && segments.length > 0) await storeLevelEstimate(tx, job.userId, job.refId, estimate);
+      await this.jobs.complete(tx, job);
+    });
+    if (invalid) throw invalid;
+  }
+
+  /**
+   * The quiz made while the lesson was prepared (spec 007 research R2). Not stored when the lesson
+   * editor's sentences were kept (`timeline_version > 0`, see `storeLessonData`): the worker's
+   * sentence numbers would point at other sentences. The sweeper then queues a `create_quiz` job.
+   */
+  private async storePreparedQuiz(tx: Prisma.TransactionClient, job: JobRow, quiz: unknown): Promise<void> {
+    if (quiz === undefined) return;
+    const video = await userScoped(tx.video, job.userId).findFirst({
+      where: { id: job.refId },
+      select: { timelineVersion: true },
+    });
+    if (video?.timelineVersion === 0) await storeQuiz(tx, job.userId, job.refId, quiz, this.config.quiz);
+  }
+
+  /**
+   * Result of a `create_quiz` job (spec 007): `{ quiz }` only. Another shape or an unreadable quiz
+   * → 422 and the attempt counts as failed; bad questions are dropped. A removed lesson gets
+   * nothing. When the lesson's sentences were saved after the claim, the sentence numbers no longer
+   * fit: the job is queued again and the attempt is not counted. A repeated result of a done job is
+   * a no-op.
+   */
+  private async createQuizResult(device: ClaimingDevice, jobId: string, body: unknown): Promise<void> {
+    let invalid: ProblemException | undefined;
+    try {
+      validateBody(CREATE_QUIZ_RESULT_SCHEMA, body, 422);
+      if (!isReadableQuiz((body as { quiz: unknown }).quiz)) {
+        invalid = resultProblem([{ path: '/quiz', message: 'must match QuizResult' }]);
+      }
+    } catch (err) {
+      if (!(err instanceof ProblemException)) throw err;
+      invalid = err;
+    }
+    await this.prisma.$transaction(async (tx) => {
+      const job = await this.lockJob(tx, device, jobId);
+      if (invalid) {
+        if (job.status === 'processing') {
+          await this.jobs.recordFailure(tx, job, `Result rejected by the api: ${summary(invalid)}`, true);
+        }
+        return;
+      }
+      if (job.status === 'done') return; // repeated call: already stored
+      if (job.status !== 'processing') throw notProcessing();
+      const [lesson] = await tx.$queryRaw<Array<{ edited: boolean }>>`
+        SELECT coalesce(v.timeline_saved_at > j.locked_at, false) AS edited
+        FROM jobs j JOIN videos v ON v.id = j.ref_id AND v.user_id = j.user_id
+        WHERE j.id = ${job.id}::uuid AND j.user_id = ${job.userId}::uuid AND v.removed_at IS NULL
+        FOR UPDATE OF v`;
+      if (lesson?.edited) {
+        await this.jobs.requeueUncounted(tx, job, 'The sentences changed while the quiz was written', 'timeline_changed');
+        return;
+      }
+      if (lesson) await storeQuiz(tx, job.userId, job.refId, (body as { quiz: unknown }).quiz, this.config.quiz);
       await this.jobs.complete(tx, job);
     });
     if (invalid) throw invalid;

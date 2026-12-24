@@ -119,6 +119,8 @@ describe('ingest audio lessons (spec 002 US1, folder import into the library)', 
         limits: { maxDurationS: 90 * 60 },
         // LEVEL_ESTIMATE_* defaults (spec 004 research R15)
         levelEstimate: { enabled: true, runs: 1, maxWords: 6000 },
+        // QUIZ_* defaults (spec 007 research R12): off
+        quiz: expect.objectContaining({ enabled: false, minQuestions: 3, maxQuestions: 10 }),
       });
     });
 

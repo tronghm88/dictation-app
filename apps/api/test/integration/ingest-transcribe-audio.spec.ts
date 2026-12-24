@@ -81,7 +81,7 @@ describe('transcribe_audio jobs (spec 002 US5)', () => {
     expect(schemaOf('JobEnvelope')(res.body)).toBe(true);
     const payload = res.body.payload as Record<string, unknown>;
     expect(schemaOf('TranscribeAudioPayload')(payload)).toBe(true);
-    expect(Object.keys(payload).sort()).toEqual(['audioUrl', 'config', 'levelEstimate', 'limits', 'sha256', 'title']);
+    expect(Object.keys(payload).sort()).toEqual(['audioUrl', 'config', 'levelEstimate', 'limits', 'quiz', 'sha256', 'title']);
     expect(payload).toMatchObject({
       sha256: createHash('sha256').update(file).digest('hex'),
       title: 'Interview 3',

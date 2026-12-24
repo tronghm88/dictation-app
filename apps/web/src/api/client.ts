@@ -3,9 +3,15 @@ import type {
   AccessToken,
   AudioUrl,
   HttpMethod,
+  LessonTab,
   MyLimits,
   Operation,
   PathsWith,
+  Quiz,
+  QuizReport,
+  QuizTryResult,
+  QuizTrySave,
+  QuizTryState,
   RequestOptions,
   SuccessBody,
   Video,
@@ -75,6 +81,26 @@ export interface ApiClient {
    * are `ApiError`s like the other calls; `signal` aborts the upload (nothing is kept, FR-019).
    */
   uploadAudio(file: File, onProgress?: (fraction: number) => void, signal?: AbortSignal): Promise<Video>;
+  /** The quiz tab's only read (spec 007). Never carries correct answers or evidence. */
+  getQuiz(videoId: string): Promise<Quiz>;
+  /** The open try of the lesson, else a new one. Uses no listen. */
+  startQuizTry(videoId: string): Promise<QuizTryState>;
+  /** Resumes the unfinished listen or starts the next one; asked before each play (R5). */
+  startQuizListen(tryId: string): Promise<QuizTryState>;
+  /** Saves answers, position or the end of a listen; `keepalive` lets it outlive the page. */
+  saveQuizTry(tryId: string, body: QuizTrySave, options?: { keepalive?: boolean }): Promise<QuizTryState>;
+  /** Uses one short replay of the part that starts at `startS`. */
+  startQuizShortPlay(tryId: string, startS: number): Promise<QuizTryState>;
+  /** Submits the try; idempotent. `409 blank_answers` unless `confirmBlank`. */
+  submitQuizTry(tryId: string, confirmBlank: boolean): Promise<QuizTryResult>;
+  /** Result of a submitted try: the only answer with correct options and the transcript. */
+  getQuizResult(tryId: string): Promise<QuizTryResult>;
+  /** Remembers the tab the learner opened on this lesson (spec 007 FR-032). */
+  saveLessonTab(videoId: string, tab: LessonTab): Promise<void>;
+  /** Reports a question of a library lesson after a submit; a repeat changes nothing. */
+  reportQuizQuestion(questionId: string, report: QuizReport): Promise<void>;
+  /** Asks for a new quiz of an own lesson (FR-037). */
+  recreateQuiz(videoId: string): Promise<void>;
   /** Current access token (memory only, never persisted). */
   getAccessToken(): string | null;
   setAccessToken(token: string | null): void;
@@ -289,6 +315,25 @@ export function createApiClient(config: ApiClientConfig = {}): ApiClient {
       }
       if (!res.ok) throw await toApiError(res);
       return (await readBody(res)) as Video;
+    },
+    getQuiz: (videoId: string) => request('get', '/videos/{videoId}/quiz', { params: { videoId } }),
+    startQuizTry: (videoId: string) => request('post', '/videos/{videoId}/quiz/tries', { params: { videoId } }),
+    startQuizListen: (tryId: string) => request('post', '/quiz-tries/{tryId}/listens', { params: { tryId } }),
+    saveQuizTry: (tryId: string, body: QuizTrySave, options?: { keepalive?: boolean }) =>
+      request('patch', '/quiz-tries/{tryId}', { params: { tryId }, body, keepalive: options?.keepalive }),
+    startQuizShortPlay: (tryId: string, startS: number) =>
+      request('post', '/quiz-tries/{tryId}/short-plays', { params: { tryId }, body: { startS } }),
+    submitQuizTry: (tryId: string, confirmBlank: boolean) =>
+      request('post', '/quiz-tries/{tryId}/submit', { params: { tryId }, body: { confirmBlank } }),
+    getQuizResult: (tryId: string) => request('get', '/quiz-tries/{tryId}', { params: { tryId } }),
+    saveLessonTab: async (videoId: string, tab: LessonTab) => {
+      await request('put', '/videos/{videoId}/tab', { params: { videoId }, body: { tab } });
+    },
+    reportQuizQuestion: async (questionId: string, report: QuizReport) => {
+      await request('post', '/quiz-questions/{questionId}/report', { params: { questionId }, body: report });
+    },
+    recreateQuiz: async (videoId: string) => {
+      await request('post', '/videos/{videoId}/quiz/recreate', { params: { videoId } });
     },
     getAccessToken: () => accessToken,
     setAccessToken: (token: string | null) => {

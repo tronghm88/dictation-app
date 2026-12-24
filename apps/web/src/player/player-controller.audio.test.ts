@@ -1,6 +1,6 @@
 // SC-005 (spec 002): the sentence controller on top of the audio adapter keeps the padding,
 // stop-at-end, range clamp and rate behaviour of `player-controller.test.ts` (T041).
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { fakeAudioElement } from '../test/fakeAudio';
 import { createAudioPlayer } from './audio';
 import { createPlayerController, speedOptions } from './player-controller';
@@ -133,5 +133,58 @@ describe('player controller on the audio adapter (spec 002 SC-005)', () => {
       createElement: () => media.el,
     });
     expect(speedOptions(player.getAvailablePlaybackRates())).toEqual([0.5, 0.75, 1]);
+  });
+});
+
+describe('listening mode on the audio adapter (spec 007 T038)', () => {
+  function listen() {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const ctx = setup();
+    const onProgress = vi.fn<(s: number) => void>();
+    const onEnded = vi.fn();
+    const run = (seconds: number) => {
+      for (let i = 0; i < Math.round(seconds * 10); i++) {
+        ctx.media.advance(0.1);
+        ctx.frames.clock += 100;
+        vi.advanceTimersByTime(100);
+      }
+    };
+    ctx.controller.playFull(0, 1, { onProgress, onEnded });
+    return { ...ctx, onProgress, onEnded, run };
+  }
+
+  it('ends on the `ended` event, also when the browser sends `pause` just before it', () => {
+    const { el, run, onEnded, controller } = listen();
+    run(10);
+    Object.defineProperty(el, 'ended', { value: true, configurable: true });
+    el.pause();
+    el.dispatchEvent(new Event('pause'));
+    el.dispatchEvent(new Event('ended'));
+    expect(onEnded).toHaveBeenCalledTimes(1);
+    expect(controller.playing).toBe(false);
+    vi.useRealTimers();
+  });
+
+  it('follows `pause` and `play` of the element (media keys, lock screen)', () => {
+    const { el, run, controller } = listen();
+    run(2);
+    el.pause();
+    el.dispatchEvent(new Event('pause'));
+    expect(controller.playing).toBe(false);
+    void el.play();
+    el.dispatchEvent(new Event('play'));
+    expect(controller.playing).toBe(true);
+    vi.useRealTimers();
+  });
+
+  it('undoes a seek made outside the app and restores the rate', () => {
+    const { el, run } = listen();
+    run(10);
+    el.currentTime = 200;
+    el.playbackRate = 2;
+    run(0.5);
+    expect(el.currentTime).toBeLessThan(12);
+    expect(el.playbackRate).toBe(1);
+    vi.useRealTimers();
   });
 });

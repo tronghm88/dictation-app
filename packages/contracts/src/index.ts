@@ -32,6 +32,12 @@ export type {
   EnrichSentencesPayload,
   EnrichVocabItem,
   EnrichSentencesResult,
+  QuizSettings,
+  QuizSentence,
+  QuizQuestionIn,
+  QuizResult,
+  CreateQuizPayload,
+  CreateQuizResult,
 } from './generated/ingest';
 
 /** Current major version of the ingest contract (header `X-Ingest-Contract`). */

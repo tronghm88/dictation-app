@@ -4,6 +4,7 @@ import logging
 import httpx
 import pytest
 import respx
+from quiz_fakes import SETTINGS as QUIZ_SETTINGS
 
 from worker.api_client import (
     ApiClient,
@@ -22,7 +23,7 @@ from worker.api_client import (
     ValidationRejected,
 )
 from worker.cli import main
-from worker.models.ingest import AudioLessonIn, JobEnvelope, TranscribeResult
+from worker.models.ingest import AudioLessonIn, CreateQuizResult, JobEnvelope, TranscribeResult
 
 BASE = "http://api.test"
 TOKEN = "secret-device-token"
@@ -697,3 +698,45 @@ def test_post_list_result_sends_the_items():
     body = json.loads(route.calls.last.request.content)
     assert body["items"][0]["title"] is None and body["items"][0]["liveStatus"] is None
     assert body["truncated"] is False
+
+
+# ---- listening quiz (spec 007) -------------------------------------------------------------
+
+
+def quiz_lookup_body(**extra) -> dict:
+    return {
+        "imported": [],
+        "config": {"segmentation": {}, "asr": {}, "audio": {"maxBytes": 1000}},
+        "limits": {"maxDurationS": 1800},
+        **extra,
+    }
+
+
+@respx.mock
+def test_audio_lookup_reads_the_quiz_settings():
+    respx.post(f"{BASE}/api/ingest/audio-lessons/lookup").mock(
+        return_value=httpx.Response(200, json=quiz_lookup_body(quiz=QUIZ_SETTINGS))
+    )
+    client, _ = make_client()
+    assert client.audio_lookup(["a" * 64]).quiz.enabled is True
+
+
+@pytest.mark.parametrize("quiz", [{"enabled": True}, "on", {**QUIZ_SETTINGS, "guessRuns": 99}])
+@respx.mock
+def test_audio_lookup_takes_invalid_quiz_settings_as_off(quiz):
+    respx.post(f"{BASE}/api/ingest/audio-lessons/lookup").mock(
+        return_value=httpx.Response(200, json=quiz_lookup_body(quiz=quiz))
+    )
+    client, _ = make_client()
+    answer = client.audio_lookup(["a" * 64])
+    assert answer.quiz is None
+    assert answer.limits.maxDurationS == 1800
+
+
+@respx.mock
+def test_post_quiz_result_sends_the_quiz():
+    route = respx.post(f"{BASE}/api/ingest/jobs/{JOB_ID}/result").mock(return_value=httpx.Response(204))
+    client, _ = make_client()
+    body = {"quiz": {"level": "B1", "promptVersion": "quiz-v1", "model": "m", "questions": []}}
+    client.post_quiz_result(JOB_ID, CreateQuizResult.model_validate(body))
+    assert json.loads(route.calls.last.request.content) == body

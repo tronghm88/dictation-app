@@ -62,12 +62,22 @@ settings from the api lookup answer; an older api without them gives the default
 
 The estimate is a suggestion for the admin. Transcript text is never logged.
 
+### Quiz step (spec 007)
+
+The listening quiz is written by the same local `llmModel`, after the level step. The api sends
+`quiz { enabled, … }` in each `transcribe*` job payload and in the folder import lookup, and a
+`create_quiz` job asks for the quiz of a lesson that is already ready. All settings are api
+variables (`QUIZ_*`, see `apps/api/README.md`); the worker has none of its own. Missing or invalid
+settings mean off. A failed quiz never fails a lesson. Question and transcript text is never
+logged.
+
 ### Stages
 
 At each step the worker reports the stage to the api (`POST /api/ingest/jobs/{id}/stage`), so
 learners see "Đang xử lý: …" in the lesson list. The call is best effort: a failed call never
 fails the job. Stages, in order: `checking`, `downloading`, `transcribing`, `aligning`,
-`splitting`, `translating`, `vocabulary`, `estimating_level`, `uploading_audio`. A YouTube job
+`splitting`, `translating`, `vocabulary`, `estimating_level`, `writing_quiz`, `uploading_audio`.
+A `create_quiz` job reports `writing_quiz` only. A YouTube job
 reports `checking` before `downloading`; a `transcribe_audio` job reports `downloading` first.
 
 ## Requirements
@@ -347,6 +357,26 @@ Logs contain job IDs, counts and error messages; never the device token or trans
 | api unreachable | logged; the run stops; the api reaper returns the job to the queue after 2 h |
 
 The job's audio folder is deleted in a `finally` block in every case above (FR-017).
+
+## Quiz quality review (spec 007)
+
+Before the quiz is switched on for learners, a person checks the questions of at least 10 lessons
+(`specs/007-listening-comprehension/quickstart.md` §3).
+
+```bash
+# 1. on the machine with the database (library lessons only)
+npm run quiz:export -w apps/api -- --out ~/quiz-review/lessons.json --limit 10
+# 2. build their quizzes with the local model
+(cd apps/worker && uv run python -m worker.pipeline.quiz_eval \
+  --input ~/quiz-review/lessons.json --out ~/quiz-review)
+```
+
+`quiz_eval` writes `review-<time>.md` into `--out` and prints counts and timings only. It uses the
+default `QUIZ_*` values of the api. `--guess-runs 0..5` changes the strictness of the guess check,
+`--model <name>` tries another model, `--config-dir <folder>` reads another worker config. Both
+files hold lesson content: keep them outside the repository (both commands refuse a path inside
+it) and delete them after the review. Exit code: `0` done, `1` the model did not answer for some
+lesson, `2` bad arguments or input.
 
 ## Development
 

@@ -32,7 +32,9 @@ log = logging.getLogger(__name__)
 
 
 class LlmClient(Protocol):
-    def complete(self, prompt: str) -> str: ...
+    def complete(self, prompt: str, max_tokens: int | None = None) -> str:
+        """`max_tokens`: a lower token limit for this call (spec 007 R1); None: the client's."""
+        ...
 
 
 class MlxLmClient:
@@ -43,7 +45,7 @@ class MlxLmClient:
         self.max_tokens = max_tokens
         self._loaded: tuple[Any, Any] | None = None
 
-    def complete(self, prompt: str) -> str:
+    def complete(self, prompt: str, max_tokens: int | None = None) -> str:
         from mlx_lm import generate, load  # heavy, Apple Silicon only
 
         if self._loaded is None:
@@ -59,7 +61,9 @@ class MlxLmClient:
                 # "thinking" text; mlx-lm turns it on by default. Templates without it ignore this.
                 enable_thinking=False,
             )
-        return generate(model, tokenizer, prompt=text, max_tokens=self.max_tokens, verbose=False)
+        # The configured limit (llmMaxTokens) stays the upper limit of a call.
+        limit = self.max_tokens if max_tokens is None else min(max_tokens, self.max_tokens)
+        return generate(model, tokenizer, prompt=text, max_tokens=limit, verbose=False)
 
 
 def build_prompt(batch: Sequence[tuple[int, str]]) -> str:

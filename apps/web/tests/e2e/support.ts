@@ -1,5 +1,6 @@
 // Shared e2e support: an in-memory backend (route interception) and a stub of the YouTube
 // IFrame API, so the specs run without the api and without the internet.
+import type { components } from '@dictation/contracts';
 import type { BrowserContext, Page, Request, Route } from '@playwright/test';
 
 export const VIDEO_ID = '11111111-1111-4111-8111-111111111111';
@@ -65,6 +66,8 @@ export class FakeBackend {
   patches: Record<string, unknown>[] = [];
   finishes: Record<string, unknown>[] = [];
   segmentPatches: Record<string, unknown>[] = [];
+  /** Set before `prepare` to give the lesson a listening quiz (spec 007); none by default. */
+  quiz: FakeQuiz | null = null;
   /** `audio` makes the lesson an audio lesson played from `AUDIO_URL` (spec 002 US2). */
   source: 'youtube' | 'audio' = 'youtube';
   audioUrlRequests = 0;
@@ -215,6 +218,10 @@ export class FakeBackend {
       return json(200, segment);
     }
     if (method === 'POST' && /^\/segments\/[^/]+\/report$/.test(path)) return route.fulfill({ status: 204 });
+    const answer = this.quiz?.handle(method, path, body);
+    if (answer) {
+      return answer.body === undefined ? route.fulfill({ status: answer.status }) : json(answer.status, answer.body);
+    }
     return json(404, { title: `No stub for ${method} ${path}`, status: 404 });
   }
 
@@ -282,9 +289,200 @@ export function seg(
   };
 }
 
+type Schemas = components['schemas'];
+
+export const QUESTION = (n: number) => `55555555-5555-4555-8555-55555555555${n}`;
+const TRY_ID = '66666666-6666-4666-8666-666666666666';
+const QUIZ_LIMITS: Schemas['QuizLimits'] = { listens: 2, shortPlays: 3, fullSpeeds: [1], laterSpeeds: [0.75, 1] };
+
+interface Answer {
+  status: number;
+  body?: unknown;
+}
+
+const problemOf = (status: number, code: string, extra: Record<string, unknown> = {}): Answer => ({
+  status,
+  body: { type: `urn:dictation:problem:${code}`, title: code, status, code, ...extra },
+});
+
+/**
+ * The learner quiz routes of one lesson with three questions, with the rules of the api the page
+ * relies on (contracts/learner-api.md). Its answers follow the OpenAPI schemas. The lesson is
+ * short, so that a listen ends by itself in the stubbed player.
+ */
+export class FakeQuiz {
+  readonly durationS = 4;
+  readonly questions: Schemas['QuizQuestion'][] = [
+    { id: QUESTION(1), type: 'main', text: 'What is the talk about?', options: ['Trains', 'Age', 'Money'] },
+    { id: QUESTION(2), type: 'detail', text: 'How old is the speaker?', options: ['Twenty', 'Thirty', 'Forty'] },
+    { id: QUESTION(3), type: 'inference', text: 'Where are they?', options: ['At home', 'At work', 'Outside'] },
+  ];
+  readonly correct: number[] = [1, 0, 2];
+  readonly sentences: Schemas['QuizSentenceTime'][] = [
+    { text: 'I am twenty years old.', start: 0.5, end: 2 },
+    { text: 'We are sitting in the garden.', start: 2, end: 3.5 },
+  ];
+  open: Schemas['QuizTryState'] | null = null;
+  readonly results: Schemas['QuizTryResult'][] = [];
+  readonly savedTabs: string[] = [];
+  private firstAnswers: Schemas['QuizAnswers'] | null = null;
+
+  handle(method: string, path: string, body: Record<string, unknown>): Answer | null {
+    if (method === 'GET' && path === `/videos/${VIDEO_ID}/quiz`) return { status: 200, body: this.read() };
+    if (method === 'POST' && path === `/videos/${VIDEO_ID}/quiz/tries`) return { status: 200, body: this.start() };
+    if (method === 'PUT' && path === `/videos/${VIDEO_ID}/tab`) {
+      this.savedTabs.push(String(body.tab));
+      return { status: 204 };
+    }
+    if (method === 'POST' && path === '/activity') return { status: 204 };
+    const route = /^\/quiz-tries\/([^/]+)(\/listens|\/short-plays|\/submit)?$/.exec(path);
+    if (!route) return null;
+    const [, id, action] = route;
+    const done = this.results.find((r) => r.tryId === id);
+    if (method === 'GET' && !action) {
+      return done ? { status: 200, body: done } : problemOf(404, 'quiz_try_not_found');
+    }
+    if (done && action === '/submit') return { status: 200, body: done };
+    if (done) return problemOf(409, 'try_submitted');
+    const open = this.open;
+    if (!open || open.id !== id) return problemOf(404, 'quiz_try_not_found');
+    if (method === 'POST' && action === '/listens') return this.listen(open);
+    if (method === 'PATCH' && !action) return this.save(open, body);
+    if (method === 'POST' && action === '/short-plays') return this.shortPlay(open, Number(body.startS));
+    if (method === 'POST' && action === '/submit') return this.submit(open, body.confirmBlank === true);
+    return null;
+  }
+
+  private read(): Schemas['Quiz'] {
+    const summary = (r: Schemas['QuizTryResult'] | undefined): Schemas['QuizResultSummary'] | null =>
+      r
+        ? {
+            tryId: r.tryId,
+            number: r.number,
+            firstScore: r.firstScore,
+            finalScore: r.finalScore,
+            total: r.total,
+            submittedAt: r.submittedAt,
+          }
+        : null;
+    return {
+      lesson: {
+        videoId: VIDEO_ID,
+        title: 'Small talk',
+        source: 'youtube',
+        youtubeId: 'abcdefghijk',
+        durationS: this.durationS,
+        level: 'B1',
+        levelIsEstimate: false,
+      },
+      state: 'ready',
+      canRecreate: false,
+      lastTab: null,
+      hasDictationProgress: false,
+      limits: QUIZ_LIMITS,
+      questions: this.questions,
+      openTry: this.open,
+      results: { first: summary(this.results[0]), latest: summary(this.results.at(-1)) },
+    };
+  }
+
+  private start(): Schemas['QuizTryState'] {
+    this.open ??= {
+      id: TRY_ID,
+      number: this.results.length + 1,
+      answers: {},
+      listensStarted: 0,
+      listensFinished: 0,
+      shortPlaysUsed: 0,
+      positionS: 0,
+      shortParts: [],
+    };
+    return this.open;
+  }
+
+  private listen(open: Schemas['QuizTryState']): Answer {
+    if (open.listensStarted === open.listensFinished) {
+      if (open.listensStarted >= QUIZ_LIMITS.listens) return problemOf(409, 'listen_limit');
+      // The first answers are fixed when the second listen starts.
+      if (open.listensStarted === 1) this.firstAnswers = { ...open.answers };
+      open.listensStarted += 1;
+      open.positionS = 0;
+    }
+    return { status: 200, body: open };
+  }
+
+  private save(open: Schemas['QuizTryState'], body: Record<string, unknown>): Answer {
+    const known = ['answers', 'positionS', 'listenEnded'];
+    if (Object.keys(body).some((k) => !known.includes(k))) return problemOf(400, 'validation_error');
+    const save = body as Schemas['QuizTrySaveRequest'];
+    Object.assign(open.answers, save.answers ?? {});
+    if (open.listensStarted > open.listensFinished) {
+      open.positionS = Math.max(open.positionS, save.positionS ?? 0);
+      if (save.listenEnded) {
+        open.listensFinished += 1;
+        open.positionS = 0;
+      }
+    }
+    if (open.listensFinished >= QUIZ_LIMITS.listens) {
+      open.shortParts = [
+        { startS: 0, endS: 2 },
+        { startS: 2, endS: this.durationS },
+      ];
+    }
+    return { status: 200, body: open };
+  }
+
+  private shortPlay(open: Schemas['QuizTryState'], startS: number): Answer {
+    if (open.listensFinished < QUIZ_LIMITS.listens) return problemOf(409, 'short_plays_locked');
+    if (!open.shortParts.some((p) => p.startS === startS)) return problemOf(400, 'validation_error');
+    if (open.shortPlaysUsed >= QUIZ_LIMITS.shortPlays) return problemOf(409, 'short_play_limit');
+    open.shortPlaysUsed += 1;
+    return { status: 200, body: open };
+  }
+
+  private submit(open: Schemas['QuizTryState'], confirmBlank: boolean): Answer {
+    if (open.listensFinished < 1) return problemOf(409, 'listen_not_finished');
+    const blank = this.questions.filter((q) => open.answers[q.id] === undefined).map((q) => q.id);
+    if (blank.length > 0 && !confirmBlank) return problemOf(409, 'blank_answers', { questionIds: blank });
+    const first = this.firstAnswers ?? open.answers;
+    const score = (answers: Schemas['QuizAnswers']) =>
+      Math.round(
+        (this.questions.filter((q, i) => answers[q.id] === this.correct[i]).length / this.questions.length) * 100,
+      );
+    const result: Schemas['QuizTryResult'] = {
+      tryId: open.id,
+      number: open.number,
+      firstScore: score(first),
+      finalScore: score(open.answers),
+      total: this.questions.length,
+      listensUsed: open.listensStarted,
+      shortPlaysUsed: open.shortPlaysUsed,
+      submittedAt: new Date().toISOString(),
+      questions: this.questions.map((q, i) => ({
+        id: q.id,
+        text: q.text,
+        options: q.options,
+        firstAnswer: first[q.id] ?? null,
+        finalAnswer: open.answers[q.id] ?? null,
+        correct: this.correct[i] ?? 0,
+        evidence: [this.sentences[i % this.sentences.length]!],
+        removed: false,
+        reported: false,
+        reportable: false,
+      })),
+      transcript: this.sentences,
+    };
+    this.results.push(result);
+    this.open = null;
+    return { status: 200, body: result };
+  }
+}
+
 /**
  * Stub of the YouTube IFrame API: a player whose clock runs while "playing". It records calls
- * in `window.__ytCalls` and calls `onYouTubeIframeAPIReady` like the real script.
+ * in `window.__ytCalls`, reports play, pause and end through `onStateChange` and calls
+ * `onYouTubeIframeAPIReady` like the real script. The media ends only when
+ * `window.__ytDurationS` is set.
  */
 const YT_STUB = `
 (() => {
@@ -295,18 +493,27 @@ const YT_STUB = `
     frame.setAttribute('data-testid', 'yt-stub');
     frame.setAttribute('data-vars', JSON.stringify(opts.playerVars || {}));
     host.replaceWith(frame);
-    let base = 0, since = null, rate = 1;
+    let base = 0, since = null, rate = 1, endTimer;
+    const end = window.__ytDurationS || Infinity;
     const now = () => performance.now() / 1000;
-    const time = () => since === null ? base : base + (now() - since) * rate;
+    const time = () => Math.min(end, since === null ? base : base + (now() - since) * rate);
+    // YT.PlayerState: ENDED 0, PLAYING 1, PAUSED 2.
+    const report = (data) => setTimeout(() => opts.events && opts.events.onStateChange && opts.events.onStateChange({ target: self, data }), 0);
+    const armEnd = () => {
+      clearTimeout(endTimer);
+      if (since === null || end === Infinity) return;
+      endTimer = setTimeout(() => { base = end; since = null; report(0); }, ((end - time()) / rate) * 1000);
+    };
     const self = {
-      seekTo(s) { window.__ytCalls.push('seek ' + s.toFixed(2)); base = s; if (since !== null) since = now(); },
-      playVideo() { window.__ytCalls.push('play'); if (since === null) since = now(); },
-      pauseVideo() { window.__ytCalls.push('pause'); base = time(); since = null; },
+      seekTo(s) { window.__ytCalls.push('seek ' + s.toFixed(2)); base = s; if (since !== null) since = now(); armEnd(); },
+      playVideo() { window.__ytCalls.push('play'); if (since === null) since = now(); armEnd(); report(1); },
+      pauseVideo() { window.__ytCalls.push('pause'); base = time(); since = null; armEnd(); report(2); },
       getCurrentTime() { return time(); },
-      setPlaybackRate(r) { window.__ytCalls.push('rate ' + r); base = time(); if (since !== null) since = now(); rate = r; },
+      setPlaybackRate(r) { window.__ytCalls.push('rate ' + r); base = time(); if (since !== null) since = now(); rate = r; armEnd(); },
+      getPlaybackRate() { return rate; },
       getAvailablePlaybackRates() { return [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2]; },
       getIframe() { return frame; },
-      destroy() { frame.remove(); },
+      destroy() { clearTimeout(endTimer); frame.remove(); },
     };
     setTimeout(() => opts.events && opts.events.onReady && opts.events.onReady({ target: self }), 0);
     return self;
@@ -368,6 +575,11 @@ async function serveRange(route: Route, request: Request, file: Buffer, contentT
 }
 
 export async function prepare(context: BrowserContext, backend: FakeBackend) {
+  if (backend.quiz) {
+    await context.addInitScript((seconds) => {
+      Object.assign(window, { __ytDurationS: seconds });
+    }, backend.quiz.durationS);
+  }
   // No real network: block everything external except the stubbed YouTube script.
   await context.route(/^https?:\/\/(?!localhost)/, (route) => route.abort());
   const wav = wavFixture();

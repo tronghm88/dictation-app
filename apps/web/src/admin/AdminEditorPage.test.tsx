@@ -150,3 +150,37 @@ describe('AdminEditorPage (spec 005 US5, T083, T084)', () => {
     expect(await screen.findByText('Trình sửa bài học cần màn hình lớn hơn. Hãy dùng máy tính.')).toBeInTheDocument();
   });
 });
+
+describe('AdminEditorPage quiz section (spec 007 T075)', () => {
+  const QUIZ = {
+    state: 'ready',
+    outOfDate: true,
+    levelDiffers: false,
+    level: 'B1',
+    promptVersion: 'quiz-v1',
+    model: 'local',
+    jobOpen: false,
+    questions: [
+      {
+        id: '44444444-4444-4444-8444-000000000001',
+        type: 'main',
+        text: 'What is it about?',
+        options: ['A', 'B', 'C'],
+        answerIdx: 0,
+        evidence: [{ text: 'It is about A.', start: 3, end: 5 }],
+      },
+    ],
+  };
+
+  it('reads the quiz over the admin route', async () => {
+    const { fetch } = renderEditor(
+      { [`GET /admin/library/${VID}/editor/quiz`]: [json(200, QUIZ)] },
+      `/admin/library/${VID}/edit?section=quiz`,
+    );
+    const card = await screen.findByRole('article', { name: 'Câu 1' });
+    expect(within(card).getByText('What is it about?')).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Câu hỏi' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByText('Bài đã được sửa sau khi tạo quiz.')).toBeInTheDocument();
+    expect(fetch.mock.calls.some(([u]) => String(u).startsWith('/api/moderation'))).toBe(false);
+  });
+});

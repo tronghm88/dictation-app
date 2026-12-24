@@ -399,7 +399,7 @@ paths:
               required: [activeSeconds, kind]
               properties:
                 activeSeconds: { type: integer, minimum: 1, maximum: 120 }
-                kind: { type: string, enum: [dictation, flashcards] }
+                kind: { type: string, enum: [dictation, flashcards, quiz] }
       responses: { '204': { description: Recorded } }
 
   /notebook:
@@ -461,6 +461,111 @@ paths:
       responses:
         '200': { description: OK, content: { application/json: { schema: { type: array, maxItems: 50, items: { $ref: '#/components/schemas/Report' } } } } }
         '400': { description: Invalid query, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+
+  # Spec 007 listening quiz (contracts/learner-api.md). Lesson routes: 404 when the lesson is not
+  # readable, 409 video_not_ready. Try routes are scoped by user_id: another learner's try is 404.
+  # No response before submit carries a correct answer or evidence (FR-021).
+  /videos/{videoId}/quiz:
+    get:
+      summary: The quiz tab's only read; never returns correct answers or evidence
+      parameters: [ { $ref: '#/components/parameters/VideoId' } ]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Quiz' } } } }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { description: 'Code video_not_ready', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+  /videos/{videoId}/quiz/tries:
+    post:
+      summary: Return the open try, else create one (200 in both cases)
+      parameters: [ { $ref: '#/components/parameters/VideoId' } ]
+      responses:
+        '200': { description: The open try, content: { application/json: { schema: { $ref: '#/components/schemas/QuizTryState' } } } }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { description: 'Code quiz_unavailable (no startable quiz, or quizzes are off) or video_not_ready', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+  /videos/{videoId}/quiz/recreate:
+    post:
+      summary: Ask for a new quiz of an own lesson (FR-037); queues a create_quiz job
+      parameters: [ { $ref: '#/components/parameters/VideoId' } ]
+      responses:
+        '204': { description: Queued }
+        '403': { description: 'Code not_owner', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { description: 'Code recreate_limit, quiz_job_open, video_not_ready or quiz_unavailable (quizzes are off)', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+  /quiz-tries/{tryId}:
+    get:
+      summary: Result of a submitted try; the only learner response with correct answers
+      parameters: [ { $ref: '#/components/parameters/TryId' } ]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/QuizTryResult' } } } }
+        '404': { description: 'Unknown try or a try of another learner, or the learner may no longer read the lesson', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+        '409': { description: 'Code try_not_submitted, or quiz_unavailable (quizzes are off)', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+    patch:
+      summary: Save answers and position; positionS only moves forward; listenEnded closes the current listen
+      parameters: [ { $ref: '#/components/parameters/TryId' } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/QuizTrySaveRequest' } } }
+      responses:
+        '200': { description: Saved, content: { application/json: { schema: { $ref: '#/components/schemas/QuizTryState' } } } }
+        '404': { description: 'Unknown try or a try of another learner, or the learner may no longer read the lesson', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+        '409': { description: 'Code listen_limit, quiz_changed, try_submitted, or quiz_unavailable (quizzes are off)', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+        '400': { description: 'Invalid body shape (unknown field, negative positionS, answers not an object)', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+        '422': { description: 'An answer for a question that is not of this try, or an unknown option', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+  /quiz-tries/{tryId}/listens:
+    post:
+      summary: Resume the unfinished listen, or start the next one; starting listen 2 fixes the first answers
+      parameters: [ { $ref: '#/components/parameters/TryId' } ]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/QuizTryState' } } } }
+        '404': { description: 'Unknown try or a try of another learner, or the learner may no longer read the lesson', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+        '409': { description: 'Code listen_limit, quiz_changed, try_submitted, or quiz_unavailable (quizzes are off)', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+  /quiz-tries/{tryId}/short-plays:
+    post:
+      summary: Use one play of a short part; startS must be the start of a part of shortParts
+      parameters: [ { $ref: '#/components/parameters/TryId' } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/QuizShortPlayRequest' } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/QuizTryState' } } } }
+        '400': { description: 'Invalid body, or startS is not a short part', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+        '404': { description: 'Unknown try or a try of another learner, or the learner may no longer read the lesson', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+        '409': { description: 'Code short_play_limit, short_plays_locked, quiz_changed, try_submitted, or quiz_unavailable (quizzes are off)', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+  /quiz-tries/{tryId}/submit:
+    post:
+      summary: Fix the answers; idempotent (a second submit returns the same result)
+      parameters: [ { $ref: '#/components/parameters/TryId' } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/QuizSubmitRequest' } } }
+      responses:
+        '200': { description: 'Result, the same shape as GET /quiz-tries/{tryId}', content: { application/json: { schema: { $ref: '#/components/schemas/QuizTryResult' } } } }
+        '400': { description: 'Invalid body', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+        '404': { description: 'Unknown try or a try of another learner, or the learner may no longer read the lesson', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+        '409': { description: 'Code listen_not_finished, blank_answers (with questionIds), quiz_changed, or quiz_unavailable (quizzes are off)', content: { application/problem+json: { schema: { $ref: '#/components/schemas/QuizBlankAnswersProblem' } } } }
+  /videos/{videoId}/tab:
+    put:
+      summary: Remember the tab the learner opened on this lesson (FR-032)
+      parameters: [ { $ref: '#/components/parameters/VideoId' } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/LessonTabRequest' } } }
+      responses:
+        '204': { description: Saved }
+        '400': { description: 'Invalid body', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { description: 'Code video_not_ready', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+  /quiz-questions/{questionId}/report:
+    post:
+      summary: Report a quiz question of a library lesson; needs a submitted try with it; a repeat changes nothing
+      parameters: [ { name: questionId, in: path, required: true, schema: { type: string, format: uuid } } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/QuizReportRequest' } } }
+      responses:
+        '204': { description: Recorded }
+        '400': { description: 'Invalid body', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { description: 'Code not_reportable', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
 
   # Spec 005 moderator routes (contracts/editor-api.md): learner JWT + moderator role, checked per
   # request (403 not_moderator). Library lessons only (ready, not removed); every other lesson is
@@ -534,7 +639,7 @@ paths:
   /moderation/reports/count:
     get:
       tags: [moderation]
-      summary: Open reports on library lessons, for the button badges (spec 005 FR-009)
+      summary: Open wrong-answer and quiz question reports on library lessons, for the button badges (spec 005 FR-009, spec 007)
       responses:
         '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/SegmentReportCount' } } } }
         '401': { $ref: '#/components/responses/Problem' }
@@ -553,6 +658,100 @@ paths:
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/NotModerator' }
         '404': { description: Unknown report, or a report on a lesson that is not a library lesson (code not_found), content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+        '422': { $ref: '#/components/responses/Problem' }
+
+  # Spec 007 quiz, moderator routes (contracts/staff-api.md): same rules as the spec 005 moderator
+  # routes above. Library lessons only; 404 when LIBRARY_ENABLED=false. No answers or scores.
+  /moderation/lessons/{videoId}/quiz:
+    get:
+      tags: [moderation]
+      summary: The quiz of a library lesson, with correct answers and evidence (spec 007 FR-038)
+      description: >-
+        Never holds a learner's answers, scores or listen counts (FR-043).
+      parameters: [ { $ref: '#/components/parameters/VideoId' } ]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/EditorQuiz' } } } }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/NotModerator' }
+        '404': { description: 'Code not_found: no library lesson with this id (learners'' own lessons and removed lessons too)', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+  /moderation/lessons/{videoId}/quiz/recreate:
+    post:
+      tags: [moderation]
+      summary: Queue a create_quiz job for a library lesson; no learner limit (spec 007 FR-038); audit quiz_recreate_request
+      description: >-
+        When a create_quiz job of the lesson is already queued or processing, answers 202 with that job's id
+        and queues nothing. The current quiz stays in use until the new one arrives.
+      parameters: [ { $ref: '#/components/parameters/VideoId' } ]
+      responses:
+        '202': { description: Job queued, or already open, content: { application/json: { schema: { $ref: '#/components/schemas/QuizRecreateAccepted' } } } }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/NotModerator' }
+        '404': { description: 'Code not_found: no library lesson with this id (learners'' own lessons and removed lessons too)', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+  /moderation/quiz-questions/{questionId}:
+    put:
+      tags: [moderation]
+      summary: Edit a quiz question of a library lesson; audit quiz_question_edit (spec 007 FR-038)
+      description: >-
+        The edit inserts a new row with a new id (position, type and evidence kept) and supersedes the old one,
+        so submitted tries do not change. The api trims the strings; the three options must differ ignoring case.
+      parameters: [ { $ref: '#/components/parameters/QuestionId' } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/QuizQuestionEditRequest' } } }
+      responses:
+        '200': { description: The new version of the question, content: { application/json: { schema: { $ref: '#/components/schemas/EditorQuizQuestion' } } } }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/NotModerator' }
+        '404': { description: 'Code not_found: unknown question, or not a question of a library lesson', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+        '409': { description: 'Code question_changed: this id is no longer active (edited, removed or its quiz replaced); nothing written', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+        '422': { description: 'Code validation_error: a length, the number of options, two equal options or answerIdx', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+    delete:
+      tags: [moderation]
+      summary: Remove a quiz question of a library lesson, all its versions; audit quiz_question_remove (spec 007 FR-038)
+      description: >-
+        Sets removed_at on every version of the question (same quiz and position), so it also leaves the scores of
+        past tries. A repeat, or the id of an older version, also answers 204.
+      parameters: [ { $ref: '#/components/parameters/QuestionId' } ]
+      responses:
+        '204': { description: Removed }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/NotModerator' }
+        '404': { description: 'Code not_found: unknown question, or not a question of a library lesson', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+  /moderation/quiz-reports:
+    get:
+      tags: [moderation]
+      summary: Quiz question reports on library lessons, grouped by question, newest first, 50 groups per page (spec 007 FR-040)
+      description: >-
+        Reporters are shown by `reporterLabel` only; moderator answers never contain a full email or a user id.
+        Without `status` only open reports are listed; a group holds the reports of the asked status only.
+        Never holds a learner's answers or scores (FR-043).
+      parameters:
+        - { $ref: '#/components/parameters/QuizReportStatusQuery' }
+        - { $ref: '#/components/parameters/ReportVideoIdQuery' }
+        - { name: page, in: query, schema: { type: integer, minimum: 1 } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/QuizReportPage' } } } }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/NotModerator' }
+        '404': { $ref: '#/components/responses/Problem' }
+  /moderation/quiz-reports/{reportId}/status:
+    put:
+      tags: [moderation]
+      summary: Accept, dismiss or reopen a quiz question report (spec 007 FR-041); audit quiz_report_status_set
+      description: >-
+        `accepted` removes the question (all versions, as DELETE does), sets the other open reports of that
+        question to accepted too, and is final. `open` and `dismissed` can be changed into each other.
+      parameters: [ { $ref: '#/components/parameters/ReportId' } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/QuizReportStatusRequest' } } }
+      responses:
+        '200': { description: Updated report, content: { application/json: { schema: { $ref: '#/components/schemas/QuizReport' } } } }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/NotModerator' }
+        '404': { description: 'Code not_found: unknown report, or a report on a lesson that is not a library lesson', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+        '409': { description: 'Code report_final: the report is already accepted; nothing written', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
         '422': { $ref: '#/components/responses/Problem' }
 
   /admin/login:
@@ -960,7 +1159,7 @@ paths:
     get:
       tags: [admin]
       security: [ { adminSession: [] } ]
-      summary: Open reports on library lessons, for the button badges (spec 005 FR-009)
+      summary: Open wrong-answer and quiz question reports on library lessons, for the button badges (spec 005 FR-009, spec 007)
       responses:
         '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/SegmentReportCount' } } } }
         '401': { $ref: '#/components/responses/Problem' }
@@ -978,6 +1177,102 @@ paths:
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/Problem' }
         '404': { description: Unknown report, or a report on a lesson that is not a library lesson (code not_found), content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+        '422': { $ref: '#/components/responses/Problem' }
+
+  # Spec 007 quiz, admin routes (contracts/staff-api.md): same bodies as the /moderation quiz routes.
+  /admin/library/{videoId}/editor/quiz:
+    get:
+      tags: [admin]
+      security: [ { adminSession: [] } ]
+      summary: The quiz of a library lesson, with correct answers and evidence (spec 007 FR-038)
+      description: >-
+        Never holds a learner's answers, scores or listen counts (FR-043).
+      parameters: [ { $ref: '#/components/parameters/VideoId' } ]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/EditorQuiz' } } } }
+        '401': { $ref: '#/components/responses/Problem' }
+        '404': { description: 'Code not_found: no library lesson with this id (learners'' own lessons and removed lessons too)', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+  /admin/library/{videoId}/editor/quiz/recreate:
+    post:
+      tags: [admin]
+      security: [ { adminSession: [] } ]
+      summary: Queue a create_quiz job for a library lesson; no learner limit (spec 007 FR-038); audit quiz_recreate_request
+      description: >-
+        When a create_quiz job of the lesson is already queued or processing, answers 202 with that job's id
+        and queues nothing. The current quiz stays in use until the new one arrives.
+      parameters: [ { $ref: '#/components/parameters/VideoId' } ]
+      responses:
+        '202': { description: Job queued, or already open, content: { application/json: { schema: { $ref: '#/components/schemas/QuizRecreateAccepted' } } } }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { description: 'Code not_found: no library lesson with this id (learners'' own lessons and removed lessons too)', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+  /admin/quiz-questions/{questionId}:
+    put:
+      tags: [admin]
+      security: [ { adminSession: [] } ]
+      summary: Edit a quiz question of a library lesson; audit quiz_question_edit (spec 007 FR-038)
+      description: >-
+        The edit inserts a new row with a new id (position, type and evidence kept) and supersedes the old one,
+        so submitted tries do not change. The api trims the strings; the three options must differ ignoring case.
+      parameters: [ { $ref: '#/components/parameters/QuestionId' } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/QuizQuestionEditRequest' } } }
+      responses:
+        '200': { description: The new version of the question, content: { application/json: { schema: { $ref: '#/components/schemas/EditorQuizQuestion' } } } }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { description: 'Code not_found: unknown question, or not a question of a library lesson', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+        '409': { description: 'Code question_changed: this id is no longer active (edited, removed or its quiz replaced); nothing written', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+        '422': { description: 'Code validation_error: a length, the number of options, two equal options or answerIdx', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+    delete:
+      tags: [admin]
+      security: [ { adminSession: [] } ]
+      summary: Remove a quiz question of a library lesson, all its versions; audit quiz_question_remove (spec 007 FR-038)
+      description: >-
+        Sets removed_at on every version of the question (same quiz and position), so it also leaves the scores of
+        past tries. A repeat, or the id of an older version, also answers 204.
+      parameters: [ { $ref: '#/components/parameters/QuestionId' } ]
+      responses:
+        '204': { description: Removed }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { description: 'Code not_found: unknown question, or not a question of a library lesson', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+  /admin/quiz-reports:
+    get:
+      tags: [admin]
+      security: [ { adminSession: [] } ]
+      summary: Quiz question reports on library lessons, grouped by question, newest first, 50 groups per page (spec 007 FR-040)
+      description: >-
+        Admin answers add reporterName and reporterEmail (the full email) to every report.
+        Without `status` only open reports are listed; a group holds the reports of the asked status only.
+        Never holds a learner's answers or scores (FR-043).
+      parameters:
+        - { $ref: '#/components/parameters/QuizReportStatusQuery' }
+        - { $ref: '#/components/parameters/ReportVideoIdQuery' }
+        - { name: page, in: query, schema: { type: integer, minimum: 1 } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/AdminQuizReportPage' } } } }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+  /admin/quiz-reports/{reportId}/status:
+    put:
+      tags: [admin]
+      security: [ { adminSession: [] } ]
+      summary: Accept, dismiss or reopen a quiz question report (spec 007 FR-041); audit quiz_report_status_set
+      description: >-
+        `accepted` removes the question (all versions, as DELETE does), sets the other open reports of that
+        question to accepted too, and is final. `open` and `dismissed` can be changed into each other.
+      parameters: [ { $ref: '#/components/parameters/ReportId' } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/QuizReportStatusRequest' } } }
+      responses:
+        '200': { description: Updated report, content: { application/json: { schema: { $ref: '#/components/schemas/AdminQuizReport' } } } }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { description: 'Code not_found: unknown report, or a report on a lesson that is not a library lesson', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+        '409': { description: 'Code report_final: the report is already accepted; nothing written', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
         '422': { $ref: '#/components/responses/Problem' }
 
   /admin/categories:
@@ -1298,7 +1593,10 @@ components:
   parameters:
     Id: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
     VideoId: { name: videoId, in: path, required: true, schema: { type: string, format: uuid } }
+    TryId: { name: tryId, in: path, required: true, schema: { type: string, format: uuid } }
     ReportId: { name: reportId, in: path, required: true, schema: { type: string, format: uuid } }
+    QuestionId: { name: questionId, in: path, required: true, schema: { type: string, format: uuid } }
+    QuizReportStatusQuery: { name: status, in: query, schema: { $ref: '#/components/schemas/QuizReportStatus' } }
     ReportStatusQuery: { name: status, in: query, schema: { $ref: '#/components/schemas/SegmentReportStatus' } }
     ReportVideoIdQuery: { name: videoId, in: query, description: Reports of one lesson only, schema: { type: string, format: uuid } }
   responses:
@@ -1453,7 +1751,7 @@ components:
     JobStage:
       type: string
       description: waiting = the job is queued; the other values are set by the worker (spec 004 research R8)
-      enum: [waiting, checking, downloading, transcribing, aligning, splitting, translating, vocabulary, estimating_level, uploading_audio]
+      enum: [waiting, checking, downloading, transcribing, aligning, splitting, translating, vocabulary, estimating_level, uploading_audio, writing_quiz]
     Category:
       type: object
       additionalProperties: false
@@ -1743,7 +2041,8 @@ components:
                 queuePosition: { type: [integer, 'null'], minimum: 1, description: Position in the worker queue while waiting }
                 capReached: { type: boolean, description: "Today's worker cap is used up; the lesson waits for tomorrow" }
         cancellable: { type: boolean, description: true only while queued and the lesson is mine (FR-028a) }
-        openReports: { type: integer, minimum: 0, description: 'Moderators only, library lessons only: open wrong-answer reports on the lesson (spec 005 FR-009); absent for other learners' }
+        openReports: { type: integer, minimum: 0, description: 'Moderators only, library lessons only: open wrong-answer and quiz question reports on the lesson (spec 005 FR-009, spec 007); absent for other learners' }
+        practice: { $ref: '#/components/schemas/LessonPractice' }
     VideoAdded:
       description: Answer of POST /videos
       allOf:
@@ -2394,6 +2693,330 @@ components:
         open: { type: integer, minimum: 0 }
         byVideo:
           type: object
-          description: Open reports per library lesson id; lessons without open reports are absent
+          description: Open reports (wrong-answer and quiz question) per library lesson id; lessons without open reports are absent
           propertyNames: { format: uuid }
           additionalProperties: { type: integer, minimum: 1 }
+
+    # Spec 007 listening quiz (contracts/learner-api.md)
+    LessonPractice:
+      type: object
+      additionalProperties: false
+      description: State of both exercises of a lesson, on each item of GET /videos (spec 007)
+      required: [dictation, quiz, quizScore]
+      properties:
+        dictation: { type: string, enum: [not_started, in_progress, done] }
+        quiz: { type: string, enum: [unavailable, not_started, in_progress, done] }
+        quizScore: { type: [integer, 'null'], minimum: 0, maximum: 100 }
+    QuizState: { type: string, enum: [ready, preparing, unavailable, 'off'] }
+    QuizQuestionType: { type: string, enum: [main, detail, inference] }
+    LessonTab: { type: string, enum: [quiz, dictation] }
+    QuizOptions: { type: array, minItems: 3, maxItems: 3, items: { type: string } }
+    QuizAnswer: { type: integer, minimum: 0, maximum: 2, description: Index of the chosen option }
+    QuizAnswers:
+      type: object
+      description: Chosen option by question id; a blank question is absent
+      propertyNames: { format: uuid }
+      additionalProperties: { $ref: '#/components/schemas/QuizAnswer' }
+    QuizLesson:
+      type: object
+      additionalProperties: false
+      required: [videoId, title, source, youtubeId, durationS, level, levelIsEstimate]
+      properties:
+        videoId: { type: string, format: uuid }
+        title: { type: [string, 'null'] }
+        source: { $ref: '#/components/schemas/LessonSource' }
+        youtubeId: { type: [string, 'null'], description: null if and only if source is audio }
+        durationS: { type: number, minimum: 0 }
+        level: { oneOf: [ { $ref: '#/components/schemas/Cefr' }, { type: 'null' } ] }
+        levelIsEstimate:
+          type: boolean
+          description: level is the AI estimate (own lesson), to be shown as one (spec 004 FR-043); false for a confirmed level or no level
+    QuizLimits:
+      type: object
+      additionalProperties: false
+      required: [listens, shortPlays, fullSpeeds, laterSpeeds]
+      properties:
+        listens: { type: integer, minimum: 1 }
+        shortPlays: { type: integer, minimum: 0 }
+        fullSpeeds: { type: array, items: { type: number, exclusiveMinimum: 0 }, description: Speeds of listen 1 }
+        laterSpeeds: { type: array, items: { type: number, exclusiveMinimum: 0 }, description: Speeds of later listens }
+    QuizQuestion:
+      type: object
+      additionalProperties: false
+      description: A question before submit; no correct answer and no evidence (FR-021)
+      required: [id, type, text, options]
+      properties:
+        id: { type: string, format: uuid }
+        type: { $ref: '#/components/schemas/QuizQuestionType' }
+        text: { type: string }
+        options: { $ref: '#/components/schemas/QuizOptions' }
+    QuizShortPart:
+      type: object
+      additionalProperties: false
+      required: [startS, endS]
+      properties:
+        startS: { type: number, minimum: 0 }
+        endS: { type: number, minimum: 0 }
+    QuizTryState:
+      type: object
+      additionalProperties: false
+      required: [id, number, answers, listensStarted, listensFinished, shortPlaysUsed, positionS, shortParts]
+      properties:
+        id: { type: string, format: uuid }
+        number: { type: integer, minimum: 1 }
+        answers: { $ref: '#/components/schemas/QuizAnswers' }
+        listensStarted: { type: integer, minimum: 0 }
+        listensFinished: { type: integer, minimum: 0 }
+        shortPlaysUsed: { type: integer, minimum: 0 }
+        positionS: { type: number, minimum: 0, description: Resume point of the unfinished listen }
+        shortParts:
+          type: array
+          description: Empty until the last listen has finished
+          items: { $ref: '#/components/schemas/QuizShortPart' }
+    QuizResultSummary:
+      type: object
+      additionalProperties: false
+      required: [tryId, number, firstScore, finalScore, total, submittedAt]
+      properties:
+        tryId: { type: string, format: uuid }
+        number: { type: integer, minimum: 1 }
+        firstScore: { type: [integer, 'null'], minimum: 0, maximum: 100, description: null when no question is counted }
+        finalScore: { type: [integer, 'null'], minimum: 0, maximum: 100, description: null when no question is counted }
+        total: { type: integer, minimum: 0, description: Counted questions (removed ones are not counted) }
+        submittedAt: { type: string, format: date-time }
+    Quiz:
+      type: object
+      additionalProperties: false
+      description: Answer of GET /videos/{videoId}/quiz
+      required: [lesson, state, canRecreate, lastTab, hasDictationProgress, limits, questions, openTry, results]
+      properties:
+        lesson: { $ref: '#/components/schemas/QuizLesson' }
+        state: { $ref: '#/components/schemas/QuizState' }
+        canRecreate: { type: boolean, description: Own lesson and recreations left }
+        lastTab: { oneOf: [ { $ref: '#/components/schemas/LessonTab' }, { type: 'null' } ] }
+        hasDictationProgress: { type: boolean }
+        limits: { $ref: '#/components/schemas/QuizLimits' }
+        questions:
+          type: array
+          description: Empty unless state is ready; with an open try, the questions of that try
+          items: { $ref: '#/components/schemas/QuizQuestion' }
+        openTry: { oneOf: [ { $ref: '#/components/schemas/QuizTryState' }, { type: 'null' } ] }
+        results:
+          type: object
+          additionalProperties: false
+          required: [first, latest]
+          properties:
+            first: { oneOf: [ { $ref: '#/components/schemas/QuizResultSummary' }, { type: 'null' } ] }
+            latest: { oneOf: [ { $ref: '#/components/schemas/QuizResultSummary' }, { type: 'null' } ] }
+    QuizSentenceTime:
+      type: object
+      additionalProperties: false
+      required: [text, start, end]
+      properties:
+        text: { type: string }
+        start: { type: number, minimum: 0 }
+        end: { type: number, minimum: 0 }
+    QuizResultQuestion:
+      type: object
+      additionalProperties: false
+      required: [id, text, options, firstAnswer, finalAnswer, correct, evidence, removed, reported, reportable]
+      properties:
+        id: { type: string, format: uuid }
+        text: { type: string }
+        options: { $ref: '#/components/schemas/QuizOptions' }
+        firstAnswer: { oneOf: [ { $ref: '#/components/schemas/QuizAnswer' }, { type: 'null' } ] }
+        finalAnswer: { oneOf: [ { $ref: '#/components/schemas/QuizAnswer' }, { type: 'null' } ] }
+        correct: { $ref: '#/components/schemas/QuizAnswer' }
+        evidence: { type: array, items: { $ref: '#/components/schemas/QuizSentenceTime' } }
+        removed: { type: boolean }
+        reported: { type: boolean }
+        reportable: { type: boolean }
+    QuizTryResult:
+      type: object
+      additionalProperties: false
+      description: Answer of submit and of GET /quiz-tries/{tryId} (submitted tries only)
+      required: [tryId, number, firstScore, finalScore, total, listensUsed, shortPlaysUsed, submittedAt, questions, transcript]
+      properties:
+        tryId: { type: string, format: uuid }
+        number: { type: integer, minimum: 1 }
+        firstScore: { type: [integer, 'null'], minimum: 0, maximum: 100 }
+        finalScore: { type: [integer, 'null'], minimum: 0, maximum: 100 }
+        total: { type: integer, minimum: 0 }
+        listensUsed: { type: integer, minimum: 0 }
+        shortPlaysUsed: { type: integer, minimum: 0 }
+        submittedAt: { type: string, format: date-time }
+        questions: { type: array, items: { $ref: '#/components/schemas/QuizResultQuestion' } }
+        transcript:
+          type: array
+          description: Active sentences, without translation or vocabulary
+          items: { $ref: '#/components/schemas/QuizSentenceTime' }
+    QuizTrySaveRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        answers: { $ref: '#/components/schemas/QuizAnswers' }
+        positionS: { type: number, minimum: 0 }
+        listenEnded: { type: boolean }
+    QuizShortPlayRequest:
+      type: object
+      additionalProperties: false
+      required: [startS]
+      properties: { startS: { type: number, minimum: 0 } }
+    QuizSubmitRequest:
+      type: object
+      additionalProperties: false
+      required: [confirmBlank]
+      properties: { confirmBlank: { type: boolean } }
+    QuizBlankAnswersProblem:
+      description: Problem details; with code blank_answers it also lists the blank questions
+      allOf:
+        - { $ref: '#/components/schemas/Problem' }
+        - type: object
+          properties:
+            code: { type: string }
+            questionIds: { type: array, items: { type: string, format: uuid } }
+          if: { required: [code], properties: { code: { const: blank_answers } } }
+          then: { required: [questionIds] }
+    LessonTabRequest:
+      type: object
+      additionalProperties: false
+      required: [tab]
+      properties: { tab: { $ref: '#/components/schemas/LessonTab' } }
+    QuizReportRequest:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason: { type: string, enum: [wrong_answer, unclear, not_in_audio, other] }
+        note: { type: string, maxLength: 500 }
+
+    # Spec 007 quiz, moderator and admin (contracts/staff-api.md). No learner answers or scores (FR-043).
+    EditorQuizQuestion:
+      type: object
+      additionalProperties: false
+      description: An active question as staff see it, with the correct answer and the evidence
+      required: [id, type, text, options, answerIdx, evidence]
+      properties:
+        id: { type: string, format: uuid }
+        type: { $ref: '#/components/schemas/QuizQuestionType' }
+        text: { type: string }
+        options: { $ref: '#/components/schemas/QuizOptions' }
+        answerIdx: { $ref: '#/components/schemas/QuizAnswer' }
+        evidence: { type: array, items: { $ref: '#/components/schemas/QuizSentenceTime' } }
+    EditorQuiz:
+      type: object
+      additionalProperties: false
+      required: [state, outOfDate, levelDiffers, level, promptVersion, model, jobOpen, questions]
+      properties:
+        state:
+          allOf: [ { $ref: '#/components/schemas/QuizState' } ]
+          description: 'As on the learner route: off when QUIZ_ENABLED=false (the questions are still sent); preparing for quiz_state queued or null'
+        outOfDate: { type: boolean, description: 'quiz.timeline_version < video.timeline_version; false without a quiz' }
+        levelDiffers: { type: boolean, description: 'The lesson has a confirmed level and it is not the quiz level; false without a quiz' }
+        level: { oneOf: [ { $ref: '#/components/schemas/Cefr' }, { type: 'null' } ], description: Level the questions were written for; null without a quiz }
+        promptVersion: { type: [string, 'null'], description: null without a quiz }
+        model: { type: [string, 'null'], description: null without a quiz }
+        jobOpen: { type: boolean, description: A create_quiz job of the lesson is queued or processing }
+        questions:
+          type: array
+          description: Active questions of the active quiz in quiz order; empty without a quiz
+          items: { $ref: '#/components/schemas/EditorQuizQuestion' }
+    QuizQuestionEditRequest:
+      type: object
+      additionalProperties: false
+      required: [text, options, answerIdx]
+      properties:
+        text: { type: string, minLength: 1, maxLength: 300 }
+        options:
+          type: array
+          minItems: 3
+          maxItems: 3
+          description: Different ignoring case
+          items: { type: string, minLength: 1, maxLength: 200 }
+        answerIdx: { $ref: '#/components/schemas/QuizAnswer' }
+    QuizRecreateAccepted:
+      type: object
+      additionalProperties: false
+      required: [jobId]
+      properties:
+        jobId: { type: string, format: uuid }
+    QuizReportReason: { type: string, enum: [wrong_answer, unclear, not_in_audio, other] }
+    QuizReportStatus: { type: string, enum: [open, accepted, dismissed] }
+    QuizReportStatusRequest:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status: { $ref: '#/components/schemas/QuizReportStatus' }
+    QuizReportCore:
+      type: object
+      description: Fields shared by QuizReport (moderator) and AdminQuizReport
+      required: [id, reason, note, createdAt, status, reporterLabel]
+      properties:
+        id: { type: string, format: uuid }
+        reason: { $ref: '#/components/schemas/QuizReportReason' }
+        note: { type: [string, 'null'] }
+        createdAt: { type: string, format: date-time }
+        status: { $ref: '#/components/schemas/QuizReportStatus' }
+        reporterLabel: { type: string, description: "The reporter's name, or the masked email (a***@gmail.com) when they have no name (as SegmentReport)" }
+    QuizReport:
+      description: A quiz question report as moderators see it; never a full email, a user id, answers or scores
+      allOf: [ { $ref: '#/components/schemas/QuizReportCore' } ]
+      unevaluatedProperties: false
+    AdminQuizReport:
+      description: A quiz question report as the admin sees it; no answers or scores
+      unevaluatedProperties: false
+      allOf:
+        - { $ref: '#/components/schemas/QuizReportCore' }
+        - type: object
+          required: [reporterName, reporterEmail]
+          properties:
+            reporterName: { type: [string, 'null'] }
+            reporterEmail: { type: string }
+    QuizReportGroupCore:
+      type: object
+      description: Reports on one question, with the question as the reporters saw it (fields shared by both groups)
+      required: [questionId, videoId, videoTitle, text, options, answerIdx, evidence, count, latestAt, changed]
+      properties:
+        questionId: { type: string, format: uuid, description: The reported version of the question }
+        videoId: { type: string, format: uuid }
+        videoTitle: { type: [string, 'null'] }
+        text: { type: string }
+        options: { $ref: '#/components/schemas/QuizOptions' }
+        answerIdx: { $ref: '#/components/schemas/QuizAnswer' }
+        evidence: { type: array, items: { $ref: '#/components/schemas/QuizSentenceTime' } }
+        count: { type: integer, minimum: 1, description: Number of reports in the group }
+        latestAt: { type: string, format: date-time, description: createdAt of the newest report in the group }
+        changed:
+          type: boolean
+          description: 'The reported version is no longer the active question (edited, removed, or its quiz was replaced). Accepting still removes every version of the question, a corrected one too.'
+    QuizReportGroup:
+      unevaluatedProperties: false
+      allOf:
+        - { $ref: '#/components/schemas/QuizReportGroupCore' }
+        - type: object
+          required: [reports]
+          properties: { reports: { type: array, items: { $ref: '#/components/schemas/QuizReport' } } }
+    AdminQuizReportGroup:
+      unevaluatedProperties: false
+      allOf:
+        - { $ref: '#/components/schemas/QuizReportGroupCore' }
+        - type: object
+          required: [reports]
+          properties: { reports: { type: array, items: { $ref: '#/components/schemas/AdminQuizReport' } } }
+    QuizReportPage:
+      type: object
+      additionalProperties: false
+      required: [items, page, total]
+      properties:
+        items: { type: array, maxItems: 50, items: { $ref: '#/components/schemas/QuizReportGroup' } }
+        page: { type: integer, minimum: 1 }
+        total: { type: integer, minimum: 0, description: Number of groups }
+    AdminQuizReportPage:
+      type: object
+      additionalProperties: false
+      required: [items, page, total]
+      properties:
+        items: { type: array, maxItems: 50, items: { $ref: '#/components/schemas/AdminQuizReportGroup' } }
+        page: { type: integer, minimum: 1 }
+        total: { type: integer, minimum: 0, description: Number of groups }

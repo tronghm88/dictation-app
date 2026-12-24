@@ -1,6 +1,6 @@
 // Thin wrapper over the YouTube IFrame Player API (FR-020, research R8). Only the calls the app
 // needs are typed. The script is loaded once per page.
-import type { PlayerLike } from './player-controller';
+import type { PlaybackEvent, PlayerLike } from './player-controller';
 
 export interface YouTubePlayer extends PlayerLike {
   destroy(): void;
@@ -19,8 +19,12 @@ interface YouTubePlayerOptions {
   events?: {
     onReady?: (e: PlayerEvent) => void;
     onError?: (e: PlayerEvent) => void;
+    onStateChange?: (e: PlayerEvent) => void;
   };
 }
+
+/** `YT.PlayerState` values the app reacts to (buffering and cued are not events for it). */
+const STATE_EVENTS: Partial<Record<number, PlaybackEvent>> = { 0: 'ended', 1: 'playing', 2: 'paused' };
 
 export interface YouTubeNamespace {
   Player: new (host: HTMLElement, options: YouTubePlayerOptions) => YouTubePlayer;
@@ -85,14 +89,25 @@ export async function createYouTubePlayer(
 ): Promise<YouTubePlayer> {
   const YT = await loadYouTubeApi();
   return new Promise<YouTubePlayer>((resolve) => {
+    const listeners = new Set<(event: PlaybackEvent) => void>();
+    const onPlaybackEvent = (listener: (event: PlaybackEvent) => void) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    };
     new YT.Player(host, {
       videoId: youtubeId,
       width: '100%',
       height: '100%',
       playerVars: playerVars(window.location.origin),
       events: {
-        onReady: (e) => resolve(e.target),
+        onReady: (e) => resolve(Object.assign(e.target, { onPlaybackEvent })),
         onError: (e) => handlers.onError(e.data),
+        onStateChange: (e) => {
+          const event = e.data === undefined ? undefined : STATE_EVENTS[e.data];
+          if (event) for (const listener of listeners) listener(event);
+        },
       },
     });
   });

@@ -66,6 +66,7 @@ function backend(extra: Parameters<typeof mockBackend>[0] = {}) {
     'GET /me/role': [json(200, { isModerator: true })],
     'GET /moderation/reports/count': [json(200, { open: 3, byVideo: { [VID]: 2, [VID2]: 1 } })],
     'GET /moderation/reports': [page([ACTIVE_GROUP, RETIRED_GROUP])],
+    'GET /moderation/quiz-reports': [page([])],
     ...extra,
   });
 }
@@ -296,5 +297,185 @@ describe('"Báo lỗi bài học" nav item (spec 005 T077)', () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(screen.queryByRole('link', { name: /Báo lỗi bài học/ })).not.toBeInTheDocument();
     expect(callsTo(fetch, 'GET', '/moderation/reports/count')).toHaveLength(0);
+  });
+});
+
+const QR1 = '55555555-5555-4555-8555-000000000001';
+const QR2 = '55555555-5555-4555-8555-000000000002';
+const quizReport = (id: string, over: Record<string, unknown> = {}) => ({
+  id,
+  reason: 'wrong_answer',
+  note: null,
+  createdAt: '2026-12-18T10:00:00Z',
+  status: 'open',
+  reporterLabel: 'Lan',
+  ...over,
+});
+const QUIZ_GROUP = {
+  questionId: '44444444-4444-4444-8444-000000000001',
+  videoId: VID,
+  videoTitle: 'Small talk',
+  text: 'How old is she?',
+  options: ['Ten', 'Twenty', 'Thirty'],
+  answerIdx: 1,
+  evidence: [{ text: 'I am twenty years old.', start: 40, end: 43 }],
+  changed: false,
+  count: 2,
+  latestAt: '2026-12-18T10:00:00Z',
+  reports: [quizReport(QR1, { note: 'Should be Ten' }), quizReport(QR2, { reason: 'not_in_audio' })],
+};
+
+const quizSection = () => screen.findByRole('region', { name: 'Câu hỏi quiz' });
+
+describe('ReportsPage quiz question reports (spec 007 T076)', () => {
+  it('lists them in a second group with the question, correct option, evidence and reports', async () => {
+    const fetch = backend({ 'GET /moderation/quiz-reports': [page([QUIZ_GROUP])] });
+    renderApp('/moderation/reports', fetch);
+    const section = await quizSection();
+    const g = await within(section).findByRole('article', { name: /Small talk/ });
+    expect(within(g).getByText('How old is she?')).toBeInTheDocument();
+    const options = within(within(g).getByRole('list', { name: 'Lựa chọn' })).getAllByRole('listitem');
+    expect(options[1]).toHaveTextContent('Đáp án đúng');
+    expect(within(g).getByText('I am twenty years old.')).toBeInTheDocument();
+    expect(within(g).getByText('2 báo cáo')).toBeInTheDocument();
+    expect(within(g).getAllByText('Người báo: Lan')).toHaveLength(2);
+    expect(within(g).getByText('Đáp án đúng bị sai')).toBeInTheDocument();
+    expect(within(g).getByText('Không có trong bài nghe')).toBeInTheDocument();
+    expect(within(g).getByText('Should be Ten')).toBeInTheDocument();
+    expect(within(g).getByRole('link', { name: 'Mở trong trình sửa' })).toHaveAttribute(
+      'href',
+      `/videos/${VID}/edit?section=quiz`,
+    );
+    const q = callsTo(fetch, 'GET', '/moderation/quiz-reports')[0]!;
+    expect(queryOf(q[0]).get('status')).toBe('open');
+  });
+
+  it('accepts a report only after the confirm dialog, then reloads the list and the count', async () => {
+    const user = userEvent.setup();
+    const fetch = backend({
+      'GET /moderation/quiz-reports': [page([QUIZ_GROUP])],
+      [`PUT /moderation/quiz-reports/${QR1}/status`]: [json(200, quizReport(QR1, { status: 'accepted' }))],
+    });
+    renderApp('/moderation/reports', fetch);
+    const g = await within(await quizSection()).findByRole('article', { name: /Small talk/ });
+    const first = within(g).getByText('Should be Ten').closest('li')!;
+    const put = () => callsTo(fetch, 'PUT', `/moderation/quiz-reports/${QR1}/status`);
+
+    await user.click(within(first).getByRole('button', { name: 'Chấp nhận (xoá câu hỏi)' }));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Huỷ' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(put()).toHaveLength(0);
+
+    const countBefore = callsTo(fetch, 'GET', '/moderation/reports/count').length;
+    const listBefore = callsTo(fetch, 'GET', '/moderation/quiz-reports').length;
+    await user.click(within(first).getByRole('button', { name: 'Chấp nhận (xoá câu hỏi)' }));
+    await user.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Chấp nhận (xoá câu hỏi)' }),
+    );
+    await waitFor(() => expect(put()).toHaveLength(1));
+    expect(JSON.parse(String(put()[0]![1].body))).toEqual({ status: 'accepted' });
+    await waitFor(() =>
+      expect(callsTo(fetch, 'GET', '/moderation/quiz-reports').length).toBeGreaterThan(listBefore),
+    );
+    await waitFor(() =>
+      expect(callsTo(fetch, 'GET', '/moderation/reports/count').length).toBeGreaterThan(countBefore),
+    );
+  });
+
+  it('dismisses without a dialog', async () => {
+    const user = userEvent.setup();
+    const fetch = backend({
+      'GET /moderation/quiz-reports': [page([{ ...QUIZ_GROUP, count: 1, reports: [quizReport(QR1)] }])],
+      [`PUT /moderation/quiz-reports/${QR1}/status`]: [json(200, quizReport(QR1, { status: 'dismissed' }))],
+    });
+    renderApp('/moderation/reports', fetch);
+    const section = await quizSection();
+    await user.click(await within(section).findByRole('button', { name: 'Bỏ qua' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await waitFor(() => expect(callsTo(fetch, 'PUT', `/moderation/quiz-reports/${QR1}/status`)).toHaveLength(1));
+    expect(JSON.parse(String(callsTo(fetch, 'PUT', `/moderation/quiz-reports/${QR1}/status`)[0]![1].body))).toEqual({
+      status: 'dismissed',
+    });
+  });
+
+  it('maps "Đã xử lý" to accepted reports, which cannot be changed', async () => {
+    const accepted = { ...QUIZ_GROUP, count: 1, reports: [quizReport(QR1, { status: 'accepted' })] };
+    const fetch = backend({ 'GET /moderation/quiz-reports': [page([accepted])] });
+    renderApp('/moderation/reports?status=resolved', fetch);
+    const section = await quizSection();
+    const g = await within(section).findByRole('article', { name: /Small talk/ });
+    expect(queryOf(callsTo(fetch, 'GET', '/moderation/quiz-reports')[0]![0]).get('status')).toBe('accepted');
+    expect(within(g).getByText('Đã chấp nhận')).toBeInTheDocument();
+    expect(within(g).queryByRole('button')).not.toBeInTheDocument();
+  });
+
+  it('reopens a dismissed report', async () => {
+    const user = userEvent.setup();
+    const dismissed = { ...QUIZ_GROUP, count: 1, reports: [quizReport(QR1, { status: 'dismissed' })] };
+    const fetch = backend({
+      'GET /moderation/quiz-reports': [page([dismissed])],
+      [`PUT /moderation/quiz-reports/${QR1}/status`]: [json(200, quizReport(QR1))],
+    });
+    renderApp('/moderation/reports?status=dismissed', fetch);
+    await user.click(await within(await quizSection()).findByRole('button', { name: 'Mở lại' }));
+    await waitFor(() => expect(callsTo(fetch, 'PUT', `/moderation/quiz-reports/${QR1}/status`)).toHaveLength(1));
+    expect(JSON.parse(String(callsTo(fetch, 'PUT', `/moderation/quiz-reports/${QR1}/status`)[0]![1].body))).toEqual({
+      status: 'open',
+    });
+  });
+
+  it('reloads the list when the report is already accepted (409 report_final)', async () => {
+    const user = userEvent.setup();
+    let final = false;
+    const fetch = backend({
+      'GET /moderation/quiz-reports': () =>
+        page(final ? [] : [{ ...QUIZ_GROUP, count: 1, reports: [quizReport(QR1)] }]),
+      [`PUT /moderation/quiz-reports/${QR1}/status`]: () => {
+        final = true;
+        return codedProblem(409, 'report_final');
+      },
+    });
+    renderApp('/moderation/reports', fetch);
+    const section = await quizSection();
+    await user.click(await within(section).findByRole('button', { name: 'Bỏ qua' }));
+    expect(await within(section).findByText('Không có báo cáo câu hỏi nào.')).toBeInTheDocument();
+  });
+});
+
+describe('ReportsPage quiz question edited after the report (spec 007 T076)', () => {
+  const NOTICE = 'Câu hỏi đã thay đổi sau khi có báo cáo (được sửa, bị xoá hoặc quiz được tạo lại). Nếu câu đã được sửa, chấp nhận vẫn sẽ xoá phiên bản hiện tại.';
+  const groupOf = async (over: Record<string, unknown>, status = '') => {
+    renderApp(
+      `/moderation/reports${status}`,
+      backend({ 'GET /moderation/quiz-reports': [page([{ ...QUIZ_GROUP, count: 1, ...over }])] }),
+    );
+    return within(await quizSection()).findByRole('article', { name: /Small talk/ });
+  };
+
+  it('marks the group and repeats the notice in the accept dialog, with icon and text', async () => {
+    const user = userEvent.setup();
+    const g = await groupOf({ changed: true, reports: [quizReport(QR1)] });
+    expect(within(g).getByText('Đã thay đổi')).toBeInTheDocument();
+    expect(within(g).getByText(NOTICE).querySelector('svg')).not.toBeNull();
+    await user.click(within(g).getByRole('button', { name: 'Chấp nhận (xoá câu hỏi)' }));
+    expect(within(screen.getByRole('dialog')).getByText(NOTICE).querySelector('svg')).not.toBeNull();
+  });
+
+  it('shows no notice for a question that was not edited', async () => {
+    const user = userEvent.setup();
+    const g = await groupOf({ changed: false, reports: [quizReport(QR1)] });
+    await user.click(within(g).getByRole('button', { name: 'Chấp nhận (xoá câu hỏi)' }));
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(screen.queryByText(NOTICE)).not.toBeInTheDocument();
+    expect(within(g).queryByText('Đã thay đổi')).not.toBeInTheDocument();
+  });
+
+  it('keeps only the mark when nothing can be accepted any more', async () => {
+    const g = await groupOf(
+      { changed: true, reports: [quizReport(QR1, { status: 'accepted' })] },
+      '?status=resolved',
+    );
+    expect(within(g).getByText('Đã thay đổi')).toBeInTheDocument();
+    expect(within(g).queryByText(NOTICE)).not.toBeInTheDocument();
   });
 });

@@ -255,6 +255,143 @@ describe('loadConfig', () => {
     });
   });
 
+  describe('listening quiz (spec 007 research R12)', () => {
+    const problem = (env: Record<string, string>): ConfigError => {
+      try {
+        loadConfig({ ...base, ...env });
+      } catch (e) {
+        if (e instanceof ConfigError) return e;
+        throw e;
+      }
+      throw new Error('expected a ConfigError');
+    };
+
+    it('applies every default, with the quiz switched off', () => {
+      expect(loadConfig(base).quiz).toEqual({
+        enabled: false,
+        maxListens: 2,
+        maxShortPlays: 3,
+        shortPartMinS: 20,
+        shortPartMaxS: 40,
+        laterSpeeds: [0.75, 1],
+        countByDuration: [
+          { underS: 180, count: 4 },
+          { underS: 420, count: 6 },
+          { underS: 900, count: 8 },
+          { underS: null, count: 10 },
+        ],
+        levelDelta: { A1: -1, A2: -1, B1: 0, B2: 0, C1: 1, C2: 1 },
+        minQuestions: 3,
+        maxQuestions: 10,
+        minDurationS: 45,
+        maxRecreate: 2,
+        maxWords: 6000,
+        guessRuns: 2,
+        sweepIntervalMin: 10,
+      });
+    });
+
+    it('reads every variable from the environment; 0 turns the guess check off', () => {
+      const c = loadConfig({
+        ...base,
+        QUIZ_ENABLED: 'true',
+        QUIZ_MAX_LISTENS: '3',
+        QUIZ_MAX_SHORT_PLAYS: '0',
+        QUIZ_SHORT_PART_MIN_S: '10',
+        QUIZ_SHORT_PART_MAX_S: '30',
+        QUIZ_LATER_SPEEDS: ' 1, 0.5 ,0.75',
+        QUIZ_COUNT_BY_DURATION: '120:3, 600:5, *:7',
+        QUIZ_LEVEL_DELTA: 'C2:2, C1:1, B2:0, B1:0, A2:-2, A1:-2',
+        QUIZ_MIN_QUESTIONS: '2',
+        QUIZ_MAX_QUESTIONS: '8',
+        QUIZ_MIN_DURATION_S: '0',
+        QUIZ_MAX_RECREATE: '0',
+        QUIZ_MAX_WORDS: '500',
+        QUIZ_GUESS_RUNS: '0',
+        QUIZ_SWEEP_INTERVAL_MIN: '1',
+      });
+      expect(c.quiz).toEqual({
+        enabled: true,
+        maxListens: 3,
+        maxShortPlays: 0,
+        shortPartMinS: 10,
+        shortPartMaxS: 30,
+        laterSpeeds: [0.5, 0.75, 1],
+        countByDuration: [
+          { underS: 120, count: 3 },
+          { underS: 600, count: 5 },
+          { underS: null, count: 7 },
+        ],
+        levelDelta: { A1: -2, A2: -2, B1: 0, B2: 0, C1: 1, C2: 2 },
+        minQuestions: 2,
+        maxQuestions: 8,
+        minDurationS: 0,
+        maxRecreate: 0,
+        maxWords: 500,
+        guessRuns: 0,
+        sweepIntervalMin: 1,
+      });
+    });
+
+    it('accepts a single "*" entry as the whole table', () => {
+      expect(loadConfig({ ...base, QUIZ_COUNT_BY_DURATION: '*:6' }).quiz.countByDuration).toEqual([
+        { underS: null, count: 6 },
+      ]);
+    });
+
+    it.each([
+      ['QUIZ_ENABLED', 'yes'],
+      ['QUIZ_MAX_LISTENS', '0'],
+      ['QUIZ_MAX_SHORT_PLAYS', '-1'],
+      ['QUIZ_SHORT_PART_MIN_S', '0'],
+      ['QUIZ_SHORT_PART_MAX_S', '2.5'],
+      ['QUIZ_MIN_QUESTIONS', '0'],
+      ['QUIZ_MAX_QUESTIONS', '21'],
+      ['QUIZ_MIN_DURATION_S', '-1'],
+      ['QUIZ_MAX_RECREATE', '-1'],
+      ['QUIZ_MAX_WORDS', '499'],
+      ['QUIZ_GUESS_RUNS', '6'],
+      ['QUIZ_SWEEP_INTERVAL_MIN', '0'],
+      // speeds: numbers from 0.25 to 2, no value twice
+      ['QUIZ_LATER_SPEEDS', 'fast'],
+      ['QUIZ_LATER_SPEEDS', '0.75,,1'],
+      ['QUIZ_LATER_SPEEDS', '0.1,1'],
+      ['QUIZ_LATER_SPEEDS', '1,3'],
+      ['QUIZ_LATER_SPEEDS', '1,1'],
+      // table: "seconds:count" with rising seconds, one "*" entry at the end
+      ['QUIZ_COUNT_BY_DURATION', '180:4,420:6'],
+      ['QUIZ_COUNT_BY_DURATION', '*:10,180:4'],
+      ['QUIZ_COUNT_BY_DURATION', '420:6,180:4,*:10'],
+      ['QUIZ_COUNT_BY_DURATION', '180:4,180:6,*:10'],
+      ['QUIZ_COUNT_BY_DURATION', '180:0,*:10'],
+      ['QUIZ_COUNT_BY_DURATION', '0:4,*:10'],
+      ['QUIZ_COUNT_BY_DURATION', '180:4:1,*:10'],
+      ['QUIZ_COUNT_BY_DURATION', '180,*:10'],
+      ['QUIZ_COUNT_BY_DURATION', '180:4,*:2.5'],
+      // level change: each of the six levels once, a whole number
+      ['QUIZ_LEVEL_DELTA', 'A1:-1,A2:-1,B1:0,B2:0,C1:1'],
+      ['QUIZ_LEVEL_DELTA', 'A1:-1,A1:-1,B1:0,B2:0,C1:1,C2:1'],
+      ['QUIZ_LEVEL_DELTA', 'A1:-1,A2:-1,B1:0,B2:0,C1:1,D1:1'],
+      ['QUIZ_LEVEL_DELTA', 'A1:-1,A2:-1,B1:,B2:0,C1:1,C2:1'],
+      ['QUIZ_LEVEL_DELTA', 'A1:-1,A2:-1,B1:0.5,B2:0,C1:1,C2:1'],
+      ['QUIZ_LEVEL_DELTA', 'A1:-11,A2:-1,B1:0,B2:0,C1:1,C2:1'],
+    ])('stops start-up for %s=%s, naming the variable and not the value', (name, value) => {
+      const error = problem({ [name]: value });
+      expect(error.invalid.join(' ')).toContain(name);
+      expect(error.message).not.toContain(`=${value}`);
+      if (value.length > 3) expect(error.message).not.toContain(value);
+    });
+
+    it('refuses a minimum above its maximum, naming both variables', () => {
+      expect(problem({ QUIZ_MIN_QUESTIONS: '6', QUIZ_MAX_QUESTIONS: '5' }).invalid.join(' ')).toMatch(
+        /QUIZ_MIN_QUESTIONS.*QUIZ_MAX_QUESTIONS/,
+      );
+      expect(problem({ QUIZ_SHORT_PART_MIN_S: '41' }).invalid.join(' ')).toMatch(
+        /QUIZ_SHORT_PART_MIN_S.*QUIZ_SHORT_PART_MAX_S/,
+      );
+    });
+  });
+
   it('has the sign-up, shared-worker and admin settings, with both switches off (spec 003 R1)', () => {
     const c = loadConfig(base);
     expect(c.signup).toEqual({ enabled: false, rateLimit: { max: 5, windowS: 900 }, dataNoteVersion: '2026-12-2' });

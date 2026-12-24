@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Video } from '../../api';
 import { codedProblem, json, mockBackend, renderApp } from '../../test/renderApp';
-import { VIDEO_LIST_POLL_MS, videoListPollInterval } from './VideoListPage';
+import { VIDEO_LIST_POLL_MS, progressText, videoListPollInterval } from './VideoListPage';
 
 const video = (over: Partial<Video>): Video => ({
   id: '00000000-0000-0000-0000-000000000000',
@@ -385,6 +385,14 @@ describe('VideoListPage progress and cancel (spec 004 US2, T039)', () => {
     await waitFor(() => expect(itemFor('Long talk')).toHaveTextContent('Video này dài hơn 30 phút.'));
   });
 
+  it('names the quiz writing stage (spec 007)', () => {
+    const lesson = video({
+      status: 'processing',
+      progress: { stage: 'writing_quiz', queuePosition: null, capReached: false },
+    });
+    expect(progressText(lesson)).toBe('Đang xử lý: tạo quiz');
+  });
+
   it('keeps polling while a lesson is waiting and stops when it is ready', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const fetch = mockBackend({
@@ -547,5 +555,53 @@ describe('VideoListPage audio lessons and delete (spec 002 US3, T053)', () => {
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Xóa bài' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Không xóa được bài. Hãy thử lại.');
     expect(screen.getByText('Episode 12 - Daily Routines')).toBeInTheDocument();
+  });
+});
+
+describe('exercise status on lesson tiles (spec 007 T061, FR-034)', () => {
+  type Practice = NonNullable<Video['practice']>;
+  const practised = (title: string, practice: Practice, over: Partial<Video> = {}) =>
+    video({ id: `aaaaaaaa-0000-0000-0000-${title.padStart(12, '0')}`, title, practice, ...over });
+
+  it('shows both exercises of a ready lesson inside its link, with the latest final score', async () => {
+    const fetch = mockBackend({
+      ...signedIn,
+      'GET /videos': [
+        json(200, [
+          practised('new', { dictation: 'not_started', quiz: 'not_started', quizScore: null }),
+          practised('busy', { dictation: 'in_progress', quiz: 'in_progress', quizScore: null }),
+          practised('done', { dictation: 'done', quiz: 'done', quizScore: 80 }),
+          practised('zero', { dictation: 'done', quiz: 'done', quizScore: 0 }),
+          practised('gone', { dictation: 'done', quiz: 'done', quizScore: null }),
+          practised('none', { dictation: 'in_progress', quiz: 'unavailable', quizScore: null }),
+        ]),
+      ],
+    });
+    renderApp('/videos', fetch);
+    await screen.findByRole('link', { name: /new/ });
+    const text = (title: string) => within(itemFor(title)).getByRole('link');
+    expect(text('new')).toHaveTextContent('Nghe hiểu: chưa làm');
+    expect(text('new')).toHaveTextContent('Nghe chép: chưa làm');
+    expect(text('busy')).toHaveTextContent('Nghe hiểu: đang làm');
+    expect(text('busy')).toHaveTextContent('Nghe chép: đang làm');
+    expect(text('done')).toHaveTextContent('Nghe hiểu: 80');
+    expect(text('done')).toHaveTextContent('Nghe chép: xong');
+    expect(text('zero')).toHaveTextContent('Nghe hiểu: 0');
+    // Every question of the latest try was removed: done, with no score left.
+    expect(text('gone')).toHaveTextContent('Nghe hiểu: xong');
+    expect(text('none')).not.toHaveTextContent('Nghe hiểu');
+    expect(text('none')).toHaveTextContent('Nghe chép: đang làm');
+  });
+
+  it('shows no status on a lesson that is not ready', async () => {
+    const fetch = mockBackend({
+      ...signedIn,
+      'GET /videos': [
+        json(200, [practised('wait', { dictation: 'not_started', quiz: 'unavailable', quizScore: null }, { status: 'queued' })]),
+      ],
+    });
+    renderApp('/videos', fetch);
+    await screen.findByText('Đang chờ');
+    expect(itemFor('wait')).not.toHaveTextContent('Nghe chép');
   });
 });

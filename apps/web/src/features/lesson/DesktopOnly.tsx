@@ -32,6 +32,8 @@ interface DesktopOnlyProps {
   text?: string | null;
   /** Where the button goes and what it says. */
   link?: { to: string; label: string };
+  /** `h2` when the page already has its `h1` (the lesson page with tabs). */
+  heading?: 'h1' | 'h2';
 }
 
 const DICTATION_TEXT =
@@ -45,13 +47,14 @@ export function DesktopOnly({
   title = 'Hãy dùng máy tính để luyện nghe chép',
   text = DICTATION_TEXT,
   link = { to: '/videos', label: 'Về danh sách video' },
+  heading: Heading = 'h1',
 }: DesktopOnlyProps = {}) {
   return (
     <section className={styles.desktopOnly} aria-labelledby="desktop-only-title">
       <span className={styles.desktopIcon} aria-hidden="true">
         💻
       </span>
-      <h1 id="desktop-only-title">{title}</h1>
+      <Heading id="desktop-only-title">{title}</Heading>
       {text !== null && <p>{text}</p>}
       <Link to={link.to} className="btn">
         {link.label}

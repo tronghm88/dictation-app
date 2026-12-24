@@ -8,8 +8,17 @@ import { openReportCountKey } from '../../app/reportCount';
 import { roleQueryKey } from '../../app/role';
 import { editorSearch } from './EditorPage';
 import { createModeratorEditorApi, editorFailure } from './editorApi';
-import type { EditorApi, ReportPage, SegmentReportCore, SegmentReportStatus } from './editorApi';
+import type {
+  EditorApi,
+  QuizEditorApi,
+  QuizReportCore,
+  QuizReportStatus,
+  ReportPage,
+  SegmentReportCore,
+  SegmentReportStatus,
+} from './editorApi';
 import { REPORTS_TEXT as T, TEXT } from './editorText';
+import { QuizReportGroup, quizReportsQueryKey } from './QuizReports';
 import styles from './reports.module.css';
 
 /** Groups per page of `GET {reports}` (contracts/editor-api.md). */
@@ -24,6 +33,19 @@ export const reportsQueryKey = (kind: EditorApi['kind']) => ['segment-reports', 
 type Group<R extends SegmentReportCore> = ReportPage<R>['items'][number];
 
 const STATUSES: readonly SegmentReportStatus[] = ['open', 'resolved', 'dismissed'];
+
+/** The status filter for quiz reports: "Đã xử lý" = accepted. */
+const QUIZ_STATUS: Record<SegmentReportStatus, QuizReportStatus> = {
+  open: 'open',
+  resolved: 'accepted',
+  dismissed: 'dismissed',
+};
+
+/** A page number from the URL; 1 when absent or not a positive integer. */
+const pageFrom = (raw: string | null) => {
+  const n = Number(raw);
+  return Number.isInteger(n) && n >= 1 ? n : 1;
+};
 
 const isStatus = (v: string | null): v is SegmentReportStatus =>
   v !== null && (STATUSES as readonly string[]).includes(v);
@@ -47,12 +69,14 @@ export function reportEditorSearch(
     : editorSearch('timeline', { segment: group.segmentId });
 }
 
-export interface ReportsViewProps<R extends SegmentReportCore> {
-  api: EditorApi<R>;
+export interface ReportsViewProps<R extends SegmentReportCore, Q extends QuizReportCore> {
+  api: EditorApi<R> & QuizEditorApi<Q>;
   /** Path of a lesson's editor (learner: `/videos/:id/edit`, admin: `/admin/library/:id/edit`). */
   editorPath(videoId: string): string;
   /** Who reported (default "Người báo: {reporterLabel}"); the admin adds the full email (FR-034). */
   renderReporter?(report: R): ReactNode;
+  /** The same for a quiz question report. */
+  renderQuizReporter?(report: Q): ReactNode;
   /** Called after a status change (for example to refresh a nav badge). */
   onChanged?(): void;
 }
@@ -74,23 +98,26 @@ export function ReportsPage() {
 /**
  * Wrong-answer reports on library lessons (spec 005 US4, FR-033 to FR-037, research R9): filters
  * by status (open by default) and by lesson, rows grouped by sentence, newest first, 50 groups per
- * page. Moderators see only `reporterLabel` (FR-034). Filters live in the URL, so "back" from the
- * editor keeps them. Used by both apps with their own `EditorApi`.
+ * page. A second group holds the quiz question reports (spec 007 FR-040) with the same filters and
+ * its own pages. Moderators see only `reporterLabel` (FR-034). Filters live in the URL, so "back"
+ * from the editor keeps them. Used by both apps with their own `EditorApi`.
  */
-export function ReportsView<R extends SegmentReportCore>({
+export function ReportsView<R extends SegmentReportCore, Q extends QuizReportCore>({
   api,
   editorPath,
   renderReporter,
+  renderQuizReporter,
   onChanged,
-}: ReportsViewProps<R>) {
+}: ReportsViewProps<R, Q>) {
   const queryClient = useQueryClient();
   const [params, setParams] = useSearchParams();
   const statusParam = params.get('status');
   const status: SegmentReportStatus = isStatus(statusParam) ? statusParam : 'open';
   const videoId = params.get('videoId') || undefined;
-  const pageParam = Number(params.get('page'));
-  const page = Number.isInteger(pageParam) && pageParam >= 1 ? pageParam : 1;
+  const page = pageFrom(params.get('page'));
+  const quizPage = pageFrom(params.get('qpage'));
   const lessonSelectId = useId();
+  const quizHeadingId = useId();
 
   const list = useQuery({
     queryKey: [...reportsQueryKey(api.kind), { status, videoId: videoId ?? null, page }],
@@ -99,10 +126,19 @@ export function ReportsView<R extends SegmentReportCore>({
     retry: false,
   });
 
+  const quizList = useQuery({
+    queryKey: [...quizReportsQueryKey(api.kind), { status, videoId: videoId ?? null, page: quizPage }],
+    queryFn: ({ signal }) => api.quizReports({ status: QUIZ_STATUS[status], videoId, page: quizPage }, signal),
+    placeholderData: keepPreviousData,
+    retry: false,
+  });
+
   // Lessons offered by the "Bài học" filter: every lesson seen in an answer (the api has no list
   // of lessons with reports), kept while the page is open.
   const [lessons, setLessons] = useState<ReadonlyMap<string, string>>(new Map());
-  const missing = (list.data?.items ?? []).filter((g) => !lessons.has(g.videoId));
+  const missing = [...(list.data?.items ?? []), ...(quizList.data?.items ?? [])].filter(
+    (g) => !lessons.has(g.videoId),
+  );
   if (missing.length > 0) {
     // Adjusting state while rendering (no effect): runs once per new answer.
     const next = new Map(lessons);
@@ -111,17 +147,21 @@ export function ReportsView<R extends SegmentReportCore>({
   }
 
   const failure = list.isError ? editorFailure(list.error) : null;
-  const roleGone = failure?.kind === 'not_moderator';
+  const quizFailure = quizList.isError ? editorFailure(quizList.error) : null;
+  const roleGone = failure?.kind === 'not_moderator' || quizFailure?.kind === 'not_moderator';
   useEffect(() => {
     if (roleGone) void queryClient.invalidateQueries({ queryKey: roleQueryKey });
   }, [roleGone, queryClient]);
 
-  const setFilter = (name: 'status' | 'videoId' | 'page', value: string | null) =>
+  const setFilter = (name: 'status' | 'videoId' | 'page' | 'qpage', value: string | null) =>
     setParams((p) => {
       const next = new URLSearchParams(p);
       if (value === null) next.delete(name);
       else next.set(name, value);
-      if (name !== 'page') next.delete('page');
+      if (name === 'status' || name === 'videoId') {
+        next.delete('page');
+        next.delete('qpage');
+      }
       return next;
     });
 
@@ -133,6 +173,8 @@ export function ReportsView<R extends SegmentReportCore>({
 
   const data = list.data;
   const pages = data ? Math.max(1, Math.ceil(data.total / REPORT_PAGE_SIZE)) : 1;
+  const quizData = quizList.data;
+  const quizPages = quizData ? Math.max(1, Math.ceil(quizData.total / REPORT_PAGE_SIZE)) : 1;
   const selectedTitle = videoId ? (lessons.get(videoId) ?? T.untitled) : null;
 
   return (
@@ -208,27 +250,88 @@ export function ReportsView<R extends SegmentReportCore>({
         </ul>
       )}
       {data && !failure && pages > 1 && (
-        <nav aria-label={T.pagination} className={styles.pager}>
-          <button
-            type="button"
-            className="btn btn-secondary"
-            disabled={page <= 1}
-            onClick={() => setFilter('page', page - 1 <= 1 ? null : String(page - 1))}
-          >
-            {T.prevPage}
-          </button>
-          <span>{T.pageOf(page, pages)}</span>
-          <button
-            type="button"
-            className="btn btn-secondary"
-            disabled={page >= pages}
-            onClick={() => setFilter('page', String(page + 1))}
-          >
-            {T.nextPage}
-          </button>
-        </nav>
+        <Pager label={T.pagination} page={page} pages={pages} onPage={(v) => setFilter('page', v)} />
       )}
+      {roleGone && !failure && (
+        <p role="alert" className="alert-error">
+          {TEXT.roleRemoved}
+        </p>
+      )}
+
+      <section aria-labelledby={quizHeadingId} className={styles.quizSection}>
+        <h2 id={quizHeadingId}>{T.quizTitle}</h2>
+        {quizList.isPending && (
+          <p role="status" className="page-status">
+            {T.quizLoading}
+          </p>
+        )}
+        {quizFailure && quizFailure.kind !== 'not_moderator' && (
+          <p role="alert" className="alert-error">
+            {T.quizLoadFailed}{' '}
+            <button type="button" className="btn btn-secondary" onClick={() => void quizList.refetch()}>
+              {TEXT.retry}
+            </button>
+          </p>
+        )}
+        {quizData && !quizFailure && quizData.items.length === 0 && <p className="hint">{T.quizEmpty}</p>}
+        {quizData && !quizFailure && quizData.items.length > 0 && (
+          <ul className={styles.groups} aria-busy={quizList.isPlaceholderData}>
+            {quizData.items.map((g) => (
+              <li key={g.questionId}>
+                <QuizReportGroup
+                  api={api}
+                  group={g}
+                  editorHref={`${editorPath(g.videoId)}${editorSearch('quiz')}`}
+                  formatDate={formatDate}
+                  renderReporter={renderQuizReporter}
+                  onChanged={onChanged}
+                />
+              </li>
+            ))}
+          </ul>
+        )}
+        {quizData && !quizFailure && quizPages > 1 && (
+          <Pager
+            label={T.quizPagination}
+            page={quizPage}
+            pages={quizPages}
+            onPage={(v) => setFilter('qpage', v)}
+          />
+        )}
+      </section>
     </section>
+  );
+}
+
+interface PagerProps {
+  label: string;
+  page: number;
+  pages: number;
+  /** The new value of the page parameter; `null` = page 1. */
+  onPage(value: string | null): void;
+}
+
+function Pager({ label, page, pages, onPage }: PagerProps) {
+  return (
+    <nav aria-label={label} className={styles.pager}>
+      <button
+        type="button"
+        className="btn btn-secondary"
+        disabled={page <= 1}
+        onClick={() => onPage(page - 1 <= 1 ? null : String(page - 1))}
+      >
+        {T.prevPage}
+      </button>
+      <span>{T.pageOf(page, pages)}</span>
+      <button
+        type="button"
+        className="btn btn-secondary"
+        disabled={page >= pages}
+        onClick={() => onPage(String(page + 1))}
+      >
+        {T.nextPage}
+      </button>
+    </nav>
   );
 }
 
