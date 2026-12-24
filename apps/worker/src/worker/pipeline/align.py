@@ -80,6 +80,21 @@ class WhisperxAligner:
         ]
 
 
+SAMPLE_RATE = 16000  # whisperx.load_audio decodes to mono 16 kHz
+
+
+class SampleLoader(Protocol):
+    """Mono samples of the audio at `SAMPLE_RATE`, for pipeline/boundary.py."""
+
+    def __call__(self, audio_path: Path) -> Sequence[float]: ...
+
+
+def whisperx_samples(audio_path: Path) -> Sequence[float]:
+    import whisperx  # heavy
+
+    return whisperx.load_audio(str(audio_path))
+
+
 # ---- post-processing (pure code, unit tested) ---------------------------------------------
 
 

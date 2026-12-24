@@ -17,6 +17,11 @@ class FakePlayer implements PlayerLike {
   calls: string[] = [];
   /** When set, getCurrentTime keeps returning this value (a seek that has not landed yet). */
   staleTime: number | null = null;
+  /**
+   * When set, getCurrentTime only moves in steps of this many seconds, like the YouTube iframe,
+   * which reports its time a few times per second.
+   */
+  reportStepS: number | null = null;
 
   seekTo(seconds: number) {
     this.calls.push(`seek ${seconds.toFixed(2)}`);
@@ -31,7 +36,9 @@ class FakePlayer implements PlayerLike {
     this.playing = false;
   }
   getCurrentTime() {
-    return this.staleTime ?? this.time;
+    if (this.staleTime !== null) return this.staleTime;
+    if (this.reportStepS === null) return this.time;
+    return Math.floor(this.time / this.reportStepS + 1e-9) * this.reportStepS;
   }
   setPlaybackRate(rate: number) {
     this.calls.push(`rate ${rate}`);
@@ -165,6 +172,40 @@ describe('player controller — sentence play (FR-021, R8)', () => {
     frames.runFor(player, 10);
     expect(player.playing).toBe(false);
     expect(frames.pending).toBe(0);
+  });
+});
+
+describe('player controller — a coarse player clock (YouTube iframe)', () => {
+  it('stops on time although the player reports its time only every 250 ms', () => {
+    const { player, frames, controller } = setup(200);
+    player.reportStepS = 0.25;
+    controller.playSentence({ start: 10, end: 12 });
+    frames.runFor(player, 2.6);
+    expect(player.playing).toBe(false);
+    // Without the estimate it stops only at the next report, up to 250 ms after 12.2
+    expect(player.time).toBeGreaterThanOrEqual(12.2);
+    expect(player.time).toBeLessThan(12.25);
+  });
+
+  it('uses the playback rate in the estimate', () => {
+    const { player, frames, controller } = setup(200);
+    player.reportStepS = 0.25;
+    controller.playSentence({ start: 10, end: 11 }, 0.5);
+    frames.runFor(player, 2.0); // 9.8 + 1.0 = 10.8 < 11.2
+    expect(player.playing).toBe(true);
+    frames.runFor(player, 1.0);
+    expect(player.playing).toBe(false);
+    expect(player.time).toBeGreaterThanOrEqual(11.2);
+    expect(player.time).toBeLessThan(11.22);
+  });
+
+  it('does not stop early when the time stops moving (buffering)', () => {
+    const { player, frames, controller } = setup(200);
+    controller.playSentence({ start: 10, end: 12 });
+    frames.runFor(player, 0.5); // landed, at ~10.3
+    player.staleTime = 10.3; // stuck for a whole second
+    frames.runFor(player, 1);
+    expect(player.playing).toBe(true);
   });
 });
 

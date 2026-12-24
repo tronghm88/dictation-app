@@ -19,7 +19,8 @@ from pathlib import Path
 from worker import __version__
 from worker.config import AsrSettings, SegmentationSettings, WorkerConfig
 from worker.models.ingest import LevelEstimate, LevelEstimateSettings, Segment, TranscribeResult, Word
-from worker.pipeline.align import Aligner, finalize_words, low_confidence_indexes
+from worker.pipeline.align import SAMPLE_RATE, Aligner, SampleLoader, finalize_words, low_confidence_indexes
+from worker.pipeline.boundary import trim_sentence_ends
 from worker.pipeline.convert import Converter
 from worker.pipeline.download import Downloader
 from worker.pipeline.errors import PipelineError
@@ -28,7 +29,7 @@ from worker.pipeline.level_metrics import compute_metrics
 from worker.pipeline.list_source import Lister
 from worker.pipeline.phrases import PhraseAnalyzer
 from worker.pipeline.proper_nouns import ProperNounExtractor, extract_all
-from worker.pipeline.segment import split_sentences, tight_boundaries
+from worker.pipeline.segment import SegmentSpan, split_sentences, tight_boundaries
 from worker.pipeline.tail import drop_hallucinated_tail
 from worker.pipeline.transcribe import Transcriber
 from worker.pipeline.translate import LlmClient, translate_sentences
@@ -54,6 +55,9 @@ class PipelineSteps:
     converter: Converter | None = None
     # yt-dlp flat listing of a playlist or channel (spec 006 R3); None: listing jobs fail retryable
     lister: Lister | None = None
+    # audio samples for trimming the silence at the end of tight sentences (pipeline/boundary.py);
+    # None: sentences keep the end alignment gave them
+    samples: SampleLoader | None = None
 
 
 StageHook = Callable[[str], None]
@@ -110,6 +114,7 @@ def build_lesson(
     stage("splitting")
     phrases = steps.phrases.analyze([w.w for w in words]) if steps.phrases else None
     spans = split_sentences(words, seg_config, phrases)
+    words, spans = trim_ends(audio_path, words, spans, seg_settings, steps, log_prefix)
     tight = tight_boundaries(spans, seg_settings.tightGapS)
     if tight:
         # Only positions and gaps: transcript text is never logged.
@@ -183,6 +188,39 @@ def build_lesson(
         # Set only when made: results are sent with exclude_unset, so no `levelEstimate: null`.
         result.levelEstimate = estimate
     return result
+
+
+def trim_ends(
+    audio_path: Path,
+    words: list[Word],
+    spans: list[SegmentSpan],
+    seg_settings: SegmentationSettings,
+    steps: PipelineSteps,
+    log_prefix: str,
+) -> tuple[list[Word], list[SegmentSpan]]:
+    """Cut the pause alignment gave to the last word of tight sentences. Never raises."""
+    config = seg_settings.to_end_trim_config()
+    if steps.samples is None or config.max_gap_s <= 0 or len(spans) < 2:
+        return words, spans
+    try:
+        samples = steps.samples(audio_path)
+        new_words, new_spans = trim_sentence_ends(words, spans, samples, SAMPLE_RATE, config)
+    except Exception as exc:  # a better end is optional: the lesson must not fail for it
+        log.warning("%s: sentence ends not trimmed: %s", log_prefix, type(exc).__name__)
+        return words, spans
+    trimmed = [
+        round(old.end - new.end, 3) for old, new in zip(spans, new_spans, strict=True) if new.end < old.end
+    ]
+    if trimmed:
+        log.info(
+            "%s: trimmed the end of %d of %d sentences (mean %.2f s, max %.2f s)",
+            log_prefix,
+            len(trimmed),
+            len(spans),
+            sum(trimmed) / len(trimmed),
+            max(trimmed),
+        )
+    return new_words, new_spans
 
 
 def run_level_step(

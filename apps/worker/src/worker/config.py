@@ -16,6 +16,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
+from worker.pipeline.boundary import EndTrimConfig
 from worker.pipeline.segment import SegmentationConfig
 
 ENV_API_URL = "DICTATION_API_URL"
@@ -79,6 +80,13 @@ class SegmentationSettings(BaseModel):
     # boundaries with less silence than tightGapS are logged after splitting.
     cutPauseS: float = Field(default=0.15, ge=0)
     tightGapS: float = Field(default=0.08, ge=0)
+    # pipeline/boundary.py: at a boundary with less silence than endTrimMaxGapS, the last word of
+    # the sentence ends endTrimTailS after its last frame louder than endTrimSilenceDb below its
+    # loudest frame (alignment gives the pause to that word). endTrimMaxGapS 0 turns it off.
+    endTrimMaxGapS: float = Field(default=0.05, ge=0)
+    endTrimSilenceDb: float = Field(default=-20.0, lt=0)
+    endTrimTailS: float = Field(default=0.04, ge=0)
+    endTrimMinWordS: float = Field(default=0.08, ge=0)
     connectors: list[str] | None = None  # None = built-in English list (pipeline/segment.py)
     noCutAfter: list[str] | None = None  # None = built-in English list (pipeline/segment.py)
 
@@ -95,6 +103,14 @@ class SegmentationSettings(BaseModel):
             min_words=self.minWords,
             cut_pause_s=self.cutPauseS,
             **extra,
+        )
+
+    def to_end_trim_config(self) -> EndTrimConfig:
+        return EndTrimConfig(
+            max_gap_s=self.endTrimMaxGapS,
+            silence_db=self.endTrimSilenceDb,
+            tail_s=self.endTrimTailS,
+            min_word_s=self.endTrimMinWordS,
         )
 
 

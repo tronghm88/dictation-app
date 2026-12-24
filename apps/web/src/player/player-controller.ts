@@ -52,6 +52,13 @@ export const SPEED_CHOICES: readonly number[] = [0.5, 0.75, 1];
 const STOP_GRACE_MS = 3000;
 /** How far before the start a reported time still counts as "the seek has landed". */
 const SEEK_TOLERANCE_S = 0.3;
+/**
+ * The YouTube iframe reports its time only a few times per second, so the last reported time
+ * can be up to that long behind the real one and the stop came late, into the next sentence.
+ * Between two reports the loop adds the time that passed (times the rate). The estimate never
+ * adds more than this, so a stuck clock (buffering) cannot stop a sentence early by more.
+ */
+const MAX_ESTIMATE_S = 0.25;
 
 const isNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
@@ -149,6 +156,9 @@ export function createPlayerController(
     // Give up after the expected duration plus a grace time (time stuck, video ended…).
     const deadline = frames.now() + ((stopAt - startAt) / rate) * 1000 + STOP_GRACE_MS;
     let landed = false;
+    // Last reported time and when it was first seen, for the estimate between two reports.
+    let reported = Number.NaN;
+    let reportedAt = 0;
 
     player.setPlaybackRate(rate);
     player.seekTo(startAt, true);
@@ -157,10 +167,16 @@ export function createPlayerController(
 
     const tick = () => {
       const t = player.getCurrentTime();
+      const now = frames.now();
+      if (t !== reported) {
+        reported = t;
+        reportedAt = now;
+      }
       // Right after seekTo the player may still report the old position (for example the end of
       // the previous play). Only stop once the new position was seen inside the sentence.
       if (!landed && t >= startAt - SEEK_TOLERANCE_S && t < stopAt) landed = true;
-      if ((landed && t >= stopAt) || frames.now() > deadline) {
+      const estimate = t + Math.min(MAX_ESTIMATE_S, ((now - reportedAt) / 1000) * rate);
+      if ((landed && estimate >= stopAt) || now > deadline) {
         frameId = null;
         player.pauseVideo();
         setPlaying(false);

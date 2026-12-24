@@ -107,7 +107,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 def build_steps(config: WorkerConfig) -> PipelineSteps:
     """Real pipeline. Heavy libraries are imported only when a step first runs."""
-    from worker.pipeline.align import WhisperxAligner
+    from worker.pipeline.align import WhisperxAligner, whisperx_samples
     from worker.pipeline.convert import FfmpegConverter
     from worker.pipeline.download import YtDlpDownloader
     from worker.pipeline.list_source import YtDlpLister
@@ -123,6 +123,7 @@ def build_steps(config: WorkerConfig) -> PipelineSteps:
         lister=YtDlpLister(config.ytDlpPath, sleep_requests_s=config.listSleepRequestsS),
         transcriber=MlxWhisperTranscriber(config.asrModel),
         aligner=WhisperxAligner(config.alignModel),
+        samples=whisperx_samples,
         ner=SpacyProperNouns(config.spacyModel),
         llm=MlxLmClient(config.llmModel, config.llmMaxTokens),
         analyzer=SpacyAnalyzer(config.spacyModel),
