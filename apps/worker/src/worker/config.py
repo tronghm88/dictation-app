@@ -149,10 +149,10 @@ _EXTENSION = re.compile(r"^\.[a-z0-9]{1,10}$")
 class WorkerConfig(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
-    # Machine safety limit for claimed jobs per local day (spec 004 R7). The api has its own
-    # global cap (`WORKER_DAILY_JOB_CAP`, default 50); the lower of the two applies.
-    # `null` = no machine limit (development; fast 20261225-121500).
-    dailyVideoLimit: int | None = Field(default=50, ge=0)
+    # Optional machine limit for claimed jobs per local day (spec 004 R7). Missing or `null` = no
+    # machine limit: only the api cap (`WORKER_DAILY_JOB_CAP`) applies (fast 20261225-220000).
+    # When both are set, the lower of the two applies.
+    dailyVideoLimit: int | None = Field(default=None, ge=0)
     randomDelayMaxS: float = Field(default=600.0, ge=0)
     asrModel: str | None = None
     alignModel: str | None = None
