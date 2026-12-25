@@ -1,8 +1,9 @@
 <!-- SPECKIT START -->
 For additional context about technologies to be used, project structure,
 shell commands, and other important information, read the current plan:
-specs/007-listening-comprehension/plan.md
-(it is a delta on specs/006-worker-continuous-import/plan.md, which is a delta on
+specs/008-shadowing-practice/plan.md
+(it is a delta on specs/007-listening-comprehension/plan.md, which is a delta on
+specs/006-worker-continuous-import/plan.md, which is a delta on
 specs/005-moderator-lesson-editor/plan.md, which is a delta on
 specs/004-master-library/plan.md, which is a delta on
 specs/003-sign-up-user-admin/plan.md, specs/002-audio-file-dictation/plan.md

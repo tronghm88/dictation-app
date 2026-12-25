@@ -50,6 +50,14 @@ describe('POST /activity (FR-070, FR-071, FR-073)', () => {
     expect(await days()).toEqual([['2026-12-15', 105, false]]);
   });
 
+  it('counts shadowing seconds like the other kinds (spec 008 FR-013)', async () => {
+    const { post, days } = await client();
+    const res = await post({ activeSeconds: 90, kind: 'shadowing' });
+    expect(res.status).toBe(204);
+    expectMatchesContract(res, 'POST', '/activity');
+    expect(await days()).toEqual([['2026-12-15', 90, false]]);
+  });
+
   it('uses the local day of the learner at receipt', async () => {
     const { userId, study, days } = await client();
     now = new Date('2026-12-15T16:58:00Z'); // 23:58 in Asia/Ho_Chi_Minh

@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { codedProblem, json, mockBackend, renderApp } from '../../test/renderApp';
 
 /** Fast change 20261219-113633: the learner's name in Settings → Hồ sơ. */
-const me = (name: string | null) => ({ locale: 'vi', name, activity: { idleGapS: 120, flushS: 60 } });
+const me = (name: string | null) => ({ locale: 'vi', name, activity: { idleGapS: 120, flushS: 60 }, shadowing: { maxMinutes: 30 } });
 const signedIn = { 'POST /auth/refresh': [json(200, { accessToken: 'tok' })] };
 const RULE = 'Tên chỉ gồm chữ cái không dấu, số và dấu cách, dài 1–30 ký tự.';
 

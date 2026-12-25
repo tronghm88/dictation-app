@@ -1544,7 +1544,7 @@ export interface paths {
                     "application/json": {
                         activeSeconds: number;
                         /** @enum {string} */
-                        kind: "dictation" | "flashcards" | "quiz";
+                        kind: "dictation" | "flashcards" | "quiz" | "shadowing";
                     };
                 };
             };
@@ -6259,6 +6259,10 @@ export interface components {
                 /** @description How often the client sends POST /activity */
                 flushS: number;
             };
+            shadowing: {
+                /** @description Longest shadowing recording, without pauses (spec 008, SHADOWING_MAX_MINUTES) */
+                maxMinutes: number;
+            };
         };
         Lesson: {
             video?: components["schemas"]["Video"];
@@ -6811,7 +6815,7 @@ export interface components {
         /** @enum {string} */
         QuizQuestionType: "main" | "detail" | "inference";
         /** @enum {string} */
-        LessonTab: "quiz" | "dictation";
+        LessonTab: "quiz" | "dictation" | "shadowing";
         QuizOptions: string[];
         /** @description Index of the chosen option */
         QuizAnswer: number;

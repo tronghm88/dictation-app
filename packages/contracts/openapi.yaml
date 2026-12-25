@@ -418,7 +418,7 @@ paths:
               required: [activeSeconds, kind]
               properties:
                 activeSeconds: { type: integer, minimum: 1, maximum: 120 }
-                kind: { type: string, enum: [dictation, flashcards, quiz] }
+                kind: { type: string, enum: [dictation, flashcards, quiz, shadowing] }
       responses: { '204': { description: Recorded } }
 
   /notebook:
@@ -2184,7 +2184,7 @@ components:
     MySettings:
       type: object
       additionalProperties: false
-      required: [locale, name, activity]
+      required: [locale, name, activity, shadowing]
       properties:
         locale: { type: string, enum: [vi, en], description: Default vi }
         name: { type: [string, 'null'], description: The learner's name (fast 20261219-113633); null when none is set }
@@ -2195,6 +2195,12 @@ components:
           properties:
             idleGapS: { type: integer, minimum: 1, description: 'Time without interaction longer than this is not active time (streak.idleGapS)' }
             flushS: { type: integer, minimum: 1, maximum: 120, description: How often the client sends POST /activity }
+        shadowing:
+          type: object
+          additionalProperties: false
+          required: [maxMinutes]
+          properties:
+            maxMinutes: { type: integer, minimum: 1, description: 'Longest shadowing recording, without pauses (spec 008, SHADOWING_MAX_MINUTES)' }
     Lesson:
       type: object
       properties:
@@ -2789,7 +2795,7 @@ components:
         quizScore: { type: [integer, 'null'], minimum: 0, maximum: 100 }
     QuizState: { type: string, enum: [ready, preparing, unavailable, 'off'] }
     QuizQuestionType: { type: string, enum: [main, detail, inference] }
-    LessonTab: { type: string, enum: [quiz, dictation] }
+    LessonTab: { type: string, enum: [quiz, dictation, shadowing] }
     QuizOptions: { type: array, minItems: 3, maxItems: 3, items: { type: string } }
     QuizAnswer: { type: integer, minimum: 0, maximum: 2, description: Index of the chosen option }
     QuizAnswers:

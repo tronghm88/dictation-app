@@ -91,7 +91,7 @@ async function prepare(context: BrowserContext, fake: FakeAccounts) {
         return ok(route, 200, {
           locale: 'vi',
           name: fake.signedIn.name,
-          activity: { idleGapS: 120, flushS: 60 },
+          activity: { idleGapS: 120, flushS: 60 }, shadowing: { maxMinutes: 30 },
         });
       if (method === 'GET' && path === '/videos') return ok(route, 200, []);
       if (method === 'GET' && path === '/devices') return ok(route, 200, []);
@@ -180,7 +180,7 @@ test('sign up, approval, sign-in and disable', async ({ browser }) => {
   // 4. The learner signs in and sees an empty lesson list
   await learner.getByRole('button', { name: 'Đăng nhập' }).click();
   await expect(learner).toHaveURL(/\/videos$/);
-  await expect(learner.getByRole('heading', { name: 'Luyện nghe', exact: true })).toBeVisible();
+  await expect(learner.getByRole('heading', { name: 'Luyện tập', exact: true })).toBeVisible();
 
   // 5. The admin disables the account (with confirmation); row actions are in the row's menu
   //    (fast 20261225-114838)

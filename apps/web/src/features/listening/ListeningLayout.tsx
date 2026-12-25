@@ -1,4 +1,4 @@
-// "Luyện nghe" (fast 20261217-223000): the library and the learner's own lessons as two tabs.
+// "Luyện tập" (fast 20261217-223000): the library and the learner's own lessons as two tabs.
 import { useQuery } from '@tanstack/react-query';
 import { NavLink, Outlet } from 'react-router';
 import { useApi } from '../../app/auth/AuthContext';
@@ -14,9 +14,9 @@ export function ListeningLayout() {
 
   return (
     <div className={styles.page}>
-      <h1>Luyện nghe</h1>
+      <h1>Luyện tập</h1>
       {canSeeLibrary(limits.data) && (
-        <nav className={styles.tabs} aria-label="Luyện nghe">
+        <nav className={styles.tabs} aria-label="Luyện tập">
           <NavLink to="/library" className={tabClass}>
             Thư viện
           </NavLink>

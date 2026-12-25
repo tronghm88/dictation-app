@@ -157,6 +157,8 @@ export interface AppConfig {
   levelEstimate: { enabled: boolean; runs: number; maxWords: number };
   /** Listening quiz (spec 007 research R12). Off by default until the quality review passes. */
   quiz: QuizConfig;
+  /** Shadowing (spec 008 FR-005): the longest recording; sent to the web with the learner's settings. */
+  shadowing: { maxMinutes: number };
   /**
    * Orphan sweep of the audio store (security review follow-up): every `intervalMin` minutes
    * (`0` = off), objects under `audio/` and `uploads/` older than `graceH` hours that no row
@@ -374,6 +376,7 @@ export function loadConfig(env: Env = process.env): AppConfig {
       runs: int('LEVEL_ESTIMATE_RUNS', 1, 1, 5),
       maxWords: int('LEVEL_ESTIMATE_MAX_WORDS', 6000, 500),
     },
+    shadowing: { maxMinutes: int('SHADOWING_MAX_MINUTES', 30) },
     quiz: {
       enabled: bool('QUIZ_ENABLED', false),
       maxListens: int('QUIZ_MAX_LISTENS', 2, 1, 10),

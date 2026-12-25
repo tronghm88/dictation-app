@@ -35,7 +35,7 @@ const TAB_SCHEMA = {
   type: 'object',
   additionalProperties: false,
   required: ['tab'],
-  properties: { tab: { enum: ['quiz', 'dictation'] } },
+  properties: { tab: { enum: ['quiz', 'dictation', 'shadowing'] } },
 } as const;
 
 /** Learner routes of the listening quiz (spec 007 contracts/learner-api.md). */

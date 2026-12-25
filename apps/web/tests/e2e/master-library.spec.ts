@@ -452,9 +452,9 @@ async function openAdmin(browser: Browser, backend: LibraryBackend) {
 const row = (page: Page, title: string) => page.getByRole('listitem').filter({ hasText: title });
 const lastQuery = (who: Learner) => who.listQueries.at(-1)?.toString();
 
-/** A tab of "Luyện nghe". */
+/** A tab of "Luyện tập". */
 const tab = (page: Page, name: string) =>
-  page.getByRole('navigation', { name: 'Luyện nghe' }).getByRole('link', { name });
+  page.getByRole('navigation', { name: 'Luyện tập' }).getByRole('link', { name });
 
 test('a learner with library access sees library lessons; a learner without it does not', async ({
   browser,
@@ -711,7 +711,7 @@ test('@fast-20261214-203557 a learner browses library categories and chooses an 
 
   const anna = await openLearner(browser, backend, 'anna');
   await anna.page.goto('/videos');
-  await anna.page.getByRole('navigation').getByRole('link', { name: /Luyện nghe/ }).click();
+  await anna.page.getByRole('navigation').getByRole('link', { name: /Luyện tập/ }).click();
   await expect(anna.page).toHaveURL(/\/library$/);
   const categories = anna.page.getByRole('list', { name: 'Chủ đề' });
   // Travel has only a lesson that is not ready: hidden. Lessons without a category come last.
@@ -758,7 +758,7 @@ test('@fast-20261216-212457 the admin sets one category for a video and an audio
   await admin.context.close();
 });
 
-test('@fast-20261217-223000 "Luyện nghe": tabs, at most 4 tiles in a row, add in a modal', async ({ browser }) => {
+test('@fast-20261217-223000 "Luyện tập": tabs, at most 4 tiles in a row, add in a modal', async ({ browser }) => {
   const backend = new LibraryBackend();
   for (let n = 1; n <= 5; n += 1) {
     backend.library.push(libraryItem(n, { title: `Talk ${n}`, source: n === 2 ? 'audio' : 'youtube' }));
@@ -767,7 +767,7 @@ test('@fast-20261217-223000 "Luyện nghe": tabs, at most 4 tiles in a row, add 
   const { context, page } = await openLearner(browser, backend, 'anna');
   await page.setViewportSize({ width: 1600, height: 900 });
   await page.goto('/videos');
-  await page.getByRole('navigation').getByRole('link', { name: /Luyện nghe/ }).click();
+  await page.getByRole('navigation').getByRole('link', { name: /Luyện tập/ }).click();
   await page.getByRole('link', { name: /Chưa phân loại/ }).click();
 
   // 5 tiles on a wide screen: 4 in the first row, 1 in the second.
