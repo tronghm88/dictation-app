@@ -37,7 +37,12 @@ test('the admin sees the job being processed and the queue in order @fast-202612
   await context.route(/^https?:\/\/(?!localhost)/, (route) => route.abort());
   await context.route(
     (url) => url.pathname.startsWith('/api/') && !url.pathname.startsWith('/api/admin/'),
-    (route) => problem(route, 401, 'unauthorized'),
+    (route) => {
+      // the one sign-in page (fast 20261225-074000): the admin password starts the admin session
+      if (!route.request().url().endsWith('/api/auth/login')) return problem(route, 401, 'unauthorized');
+      signedIn = true;
+      return ok(route, { accessToken: 'learner-token', expiresIn: 900 });
+    },
   );
   await context.route(
     (url) => url.pathname.startsWith('/api/admin/'),
@@ -46,10 +51,6 @@ test('the admin sees the job being processed and the queue in order @fast-202612
       const path = new URL(request.url()).pathname.replace(/^\/api\/admin/, '');
       if (request.method() === 'GET' && path === '/session')
         return signedIn ? ok(route, SESSION) : problem(route, 401, 'admin_session_required');
-      if (request.method() === 'POST' && path === '/login') {
-        signedIn = true;
-        return ok(route, SESSION);
-      }
       if (!signedIn) return problem(route, 401, 'admin_session_required');
       if (path === '/reports/count') return ok(route, { open: 0, byVideo: {} });
       if (path === '/dashboard/warnings') return ok(route, { items: [] });
@@ -73,7 +74,8 @@ test('the admin sees the job being processed and the queue in order @fast-202612
   const page = await context.newPage();
   await page.clock.install();
 
-  await page.goto('/admin/login');
+  await page.goto('/admin');
+  await expect(page).toHaveURL('/login');
   await page.getByLabel('Email').fill('admin@example.com');
   await page.getByLabel('Mật khẩu').fill('admin password 1');
   await page.getByRole('button', { name: 'Đăng nhập' }).click();

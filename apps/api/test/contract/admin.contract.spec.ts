@@ -12,11 +12,12 @@ const user = {
   libraryAccess: false,
   // spec 005 FR-001, FR-004
   isModerator: false,
+  isAdmin: false,
   dailyLessonQuota: { mode: 'default', value: 1 },
 };
 
 describe('admin api contract (spec 003 FR-032, spec 004 FR-011/FR-021)', () => {
-  it('AdminUser has exactly id, name, email, status, createdAt, lastSignInAt, libraryAccess, isModerator, dailyLessonQuota', () => {
+  it('AdminUser has exactly id, name, email, status, createdAt, lastSignInAt, libraryAccess, isModerator, isAdmin, dailyLessonQuota', () => {
     const page = { items: [user], page: 1, pageSize: 50, total: 1, pendingCount: 1 };
     expect(validateResponse('GET', '/admin/users', 200, page).valid).toBe(true);
     expect(

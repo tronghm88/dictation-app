@@ -9,10 +9,11 @@ export class MetaController {
 
   @Get()
   @Header('Cache-Control', 'no-store')
-  meta(): { signupEnabled: boolean; sharedWorkerEnabled: boolean } {
+  meta(): { signupEnabled: boolean; sharedWorkerEnabled: boolean; googleClientId: string | null } {
     return {
       signupEnabled: this.config.signup.enabled,
       sharedWorkerEnabled: this.config.sharedWorker.enabled,
+      googleClientId: this.config.google.clientId,
     };
   }
 }

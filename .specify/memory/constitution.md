@@ -1,6 +1,28 @@
 <!--
 Sync Impact Report
 ==================
+Version change: 7.0.0 → 8.0.0
+Bump rationale: MAJOR — Principle III is redefined for fast change
+20261225-074000-google-signin-single-login: one account table with one role (learner, moderator,
+administrator) and one sign-in page. Approved by the project owner on 2026-12-25 ("ok hãy update
+constitution"), and changed before release the same day on the owner's instruction to keep admins
+and learners in one table as one account, with a role column ("B").
+
+Modified principles:
+  III. Per-User Isolation — an administrator is an account with the administrator role, no longer
+       a separate account. Administrator functions keep their own session.
+
+Modified constraints: Auth — Google Sign-In for learners and administrators.
+Added sections: none. Removed sections: none.
+
+Templates:
+  ✅ .specify/templates/*                  — gates read from this file; no change needed
+  ✅ specs/003-sign-up-user-admin/spec.md  — updated (FR-020, FR-022, User Stories 1, 3, 8)
+
+Deferred TODOs: none
+
+Previous report (7.0.0)
+-----------------------
 Version change: 6.1.0 → 7.0.0
 Bump rationale: MAJOR — Principles I and III are redefined for feature
 007-listening-comprehension (listening quiz): a second kind of learner report (wrong quiz
@@ -174,7 +196,7 @@ Rationale: prevents fabricated vocabulary and statistics (PRD §5, F-22, F-35, R
 
 - Every table that holds learner data MUST carry `user_id`, and every query on it MUST be
   scoped by it.
-- System tables (administrator accounts, administrator sessions, audit events, counters,
+- System tables (administrator sessions, audit events, counters,
   library categories) MAY have no `user_id`. They MUST NOT hold learning content (lessons,
   transcripts, audio, notebook items, statistics, reports).
 - Library lessons MUST belong to one system "library" account, which can never sign in, so
@@ -184,9 +206,16 @@ Rationale: prevents fabricated vocabulary and statistics (PRD §5, F-22, F-35, R
   the library. Administrators MAY read wrong-answer reports on library lessons. Administrators
   MUST NOT see learners' practice data (answers, scores, notebook, statistics, AI evaluation
   reports); counts are allowed.
-- Learner and administrator accounts MUST be separate. A learner credential MUST NOT reach an
-  administrator function, and an administrator credential MUST NOT reach a learner function.
-- Moderators are learner accounts that the admin gave the moderator role; only the admin sets
+- One person has one account, with exactly one role: learner, moderator or administrator.
+  The administrator role MUST be given only by the deployment (`ADMIN_EMAIL`) or the operator
+  (`seed:admin`), never from the web. Administrator functions MUST be reached only with a
+  server-side administrator session, separate from the learner session: a learner session MUST
+  NOT reach an administrator function, and an administrator session MUST NOT reach a learner
+  function. An administrator session MUST be started only by signing in to an account with the
+  administrator role: with its password, or with a Google identity that has a verified,
+  Google-run address. An account that gets the role at start-up MUST NOT keep an earlier
+  password, Google link or session.
+- Moderators are accounts that the admin gave the moderator role; only the admin sets
   or removes it, and the role is checked on every request. Moderator functions MUST be separate
   from administrator functions (own routes and guard). A moderator MAY read and change the
   content of library lessons (title, level, category, tags, sentences and their words, quiz
@@ -274,7 +303,8 @@ Rationale: many values in the PRD are marked "tạm, để test" (temporary, for
   in the plan of any feature that adds audio.
 - **Hosting**: one VPS with Docker Compose. Postgres listens only on the internal Compose
   network. Only ports 80, 443 and key-based SSH are open; HTTPS through a reverse proxy.
-- **Auth**: JWT for learners; separate administrator accounts with server-side sessions;
+- **Auth**: JWT for learners; email and password or Google Sign-In (ID token verified on the
+  server); server-side sessions for administrator functions;
   device flow and hashed, revocable tokens for workers.
 - **Time**: day boundaries for streaks are computed on the server in the user's time zone
   (default Asia/Ho_Chi_Minh).
@@ -340,4 +370,4 @@ status; no third-party calls that expose administrators (Principle I); simplicit
 - Code review MUST check compliance with these principles. `CLAUDE.md` and the current
   `plan.md` provide runtime development guidance.
 
-**Version**: 7.0.0 | **Ratified**: 2026-12-05 | **Last Amended**: 2026-12-24
+**Version**: 8.0.0 | **Ratified**: 2026-12-05 | **Last Amended**: 2026-12-25

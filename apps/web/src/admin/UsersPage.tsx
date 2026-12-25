@@ -87,7 +87,7 @@ export const accessConfirmText = (u: AdminUser, enable: boolean) =>
     : `Tắt quyền xem thư viện của ${u.email}? Các bài thư viện sẽ biến mất khỏi danh sách; tiến độ vẫn được giữ.`;
 
 /** The moderator role can be given to active learners only; it can always be removed (spec 005 FR-001). */
-const canGiveModerator = (u: AdminUser) => u.status === 'active' && !u.isModerator;
+const canGiveModerator = (u: AdminUser) => u.status === 'active' && !u.isModerator && !u.isAdmin;
 
 /** Confirmation before giving the moderator role (spec 005 contracts/ui-text.md). */
 export const moderatorConfirmText = (u: AdminUser) =>
@@ -288,7 +288,7 @@ export function UsersPage() {
                   <th scope="col">Ngày đăng ký</th>
                   <th scope="col">Đăng nhập gần nhất</th>
                   <th scope="col">Thư viện</th>
-                  <th scope="col">Moderator</th>
+                  <th scope="col">Vai trò</th>
                   <th scope="col">Bài mới mỗi ngày</th>
                   <th scope="col">Thao tác</th>
                 </tr>
@@ -308,7 +308,15 @@ export function UsersPage() {
                     <td>
                       {u.libraryAccess ? <Badge tone="blue">Có</Badge> : <Badge tone="plain">Không</Badge>}
                     </td>
-                    <td>{u.isModerator ? <Badge tone="pink">Moderator</Badge> : '—'}</td>
+                    <td>
+                      {u.isAdmin ? (
+                        <Badge tone="blue">Quản trị viên</Badge>
+                      ) : u.isModerator ? (
+                        <Badge tone="pink">Moderator</Badge>
+                      ) : (
+                        '—'
+                      )}
+                    </td>
                     <td className={`${ui.mono} ${css.nowrap}`}>{quotaLabel(u.dailyLessonQuota)}</td>
                     <td>
                       <div className={css.rowActions}>
@@ -327,7 +335,8 @@ export function UsersPage() {
                         )}
                         <ActionMenu label={`Thao tác cho ${u.email}`}>
                           {ACTIONS_FOR[u.status]
-                            .filter((a) => a !== 'approve')
+                            // an admin account cannot be locked here (the api answers 409 admin_account)
+                            .filter((a) => a !== 'approve' && !(u.isAdmin && a === 'disable'))
                             .map((a) => (
                               <button
                                 key={a}
@@ -341,14 +350,16 @@ export function UsersPage() {
                                 {ACTION_LABEL[a]}
                               </button>
                             ))}
-                          <button
-                            type="button"
-                            aria-label={`Đặt mật khẩu mới ${u.email}`}
-                            onClick={() => setPasswordFor(u)}
-                          >
-                            <Icon name="key" size={16} />
-                            Đặt mật khẩu mới
-                          </button>
+                          {!u.isAdmin && (
+                            <button
+                              type="button"
+                              aria-label={`Đặt mật khẩu mới ${u.email}`}
+                              onClick={() => setPasswordFor(u)}
+                            >
+                              <Icon name="key" size={16} />
+                              Đặt mật khẩu mới
+                            </button>
+                          )}
                           <button
                             type="button"
                             aria-label={`Đặt số bài mỗi ngày ${u.email}`}

@@ -133,17 +133,17 @@ describe('who may read a lesson (readableVideoWhere)', () => {
   it.each(roleCases)('library lesson: %s', async (_name, c) => {
     const app = c.libraryOn ? appOn : appOff;
     const { userId, accessToken } = await loginAs(app, 'me@example.com');
-    await prisma.user.update({ where: { id: userId }, data: { isModerator: true, libraryAccess: false } });
+    await prisma.user.update({ where: { id: userId }, data: { role: 'moderator', libraryAccess: false } });
     const lesson = await seed('library', userId);
     // a disabled account keeps a valid access token until it expires; the role must not count then
     if (c.status === 'disabled') await prisma.user.update({ where: { id: userId }, data: { status: 'disabled' } });
     expect(await reads(app, accessToken, lesson)).toEqual(c.allowed ? ALLOWED : DENIED);
   });
 
-  it('loadViewer: isModerator = learner AND active AND is_moderator; libraryAccess = learner AND (library_access OR isModerator)', async () => {
+  it('loadViewer: isModerator = learner AND active AND role moderator; libraryAccess = learner AND (library_access OR isModerator)', async () => {
     const libraryId = await libraryAccountIdForTest();
     const { id } = await createUser('me@example.com');
-    const set = (data: { isModerator?: boolean; libraryAccess?: boolean; status?: 'active' | 'pending' | 'disabled' }) =>
+    const set = (data: { role?: 'learner' | 'moderator'; libraryAccess?: boolean; status?: 'active' | 'pending' | 'disabled' }) =>
       prisma.user.update({ where: { id }, data });
     const view = async () => {
       const v = await loadViewer(prisma, id);
@@ -153,7 +153,7 @@ describe('who may read a lesson (readableVideoWhere)', () => {
     expect(await view()).toEqual({ isModerator: false, libraryAccess: false, libraryId });
     await set({ libraryAccess: true });
     expect(await view()).toEqual({ isModerator: false, libraryAccess: true, libraryId });
-    await set({ libraryAccess: false, isModerator: true });
+    await set({ libraryAccess: false, role: 'moderator' });
     expect(await view()).toEqual({ isModerator: true, libraryAccess: true, libraryId });
     await set({ status: 'disabled' });
     expect(await view()).toEqual({ isModerator: false, libraryAccess: false, libraryId });

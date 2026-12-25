@@ -26,8 +26,8 @@ afterEach(() => {
 describe('useRole (spec 005 US1, T036)', () => {
   it('is not a moderator until loaded, then reads GET /me/role', async () => {
     const { result } = setup({ 'GET /me/role': [json(200, { isModerator: true })] });
-    expect(result.current).toEqual({ isModerator: false, loaded: false });
-    await waitFor(() => expect(result.current).toEqual({ isModerator: true, loaded: true }));
+    expect(result.current).toEqual({ isModerator: false, isAdmin: false, loaded: false, settled: false });
+    await waitFor(() => expect(result.current).toEqual({ isModerator: true, isAdmin: false, loaded: true, settled: true }));
   });
 
   it('reads the role again when the window gets the focus back (FR-003)', async () => {
@@ -40,7 +40,7 @@ describe('useRole (spec 005 US1, T036)', () => {
       focusManager.setFocused(false);
       focusManager.setFocused(true);
     });
-    await waitFor(() => expect(result.current).toEqual({ isModerator: false, loaded: true }));
+    await waitFor(() => expect(result.current).toEqual({ isModerator: false, isAdmin: false, loaded: true, settled: true }));
     expect(roleCalls()).toBe(2);
   });
 
@@ -54,7 +54,7 @@ describe('useRole (spec 005 US1, T036)', () => {
       await new Promise((r) => setTimeout(r, 20));
     });
     expect(roleCalls()).toBe(0);
-    expect(result.current).toEqual({ isModerator: false, loaded: false });
+    expect(result.current).toEqual({ isModerator: false, isAdmin: false, loaded: false, settled: false });
   });
 
   it('treats an error as not a moderator', async () => {

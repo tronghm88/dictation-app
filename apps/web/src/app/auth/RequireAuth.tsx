@@ -3,6 +3,10 @@ import { useAuth } from './AuthContext';
 
 export interface LoginLocationState {
   from?: string;
+  /** An admin page sent the person here (fast 20261225-074000). */
+  admin?: boolean;
+  /** The admin session ended on the server. */
+  expired?: boolean;
 }
 
 /** Route guard: shows a loader during the silent refresh, then redirects anonymous users. */

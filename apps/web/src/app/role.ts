@@ -10,7 +10,11 @@ export const roleQueryKey = ['me', 'role'] as const;
 export interface Role {
   /** `true` only while the api says so; `false` until loaded, when signed out and on errors. */
   isModerator: boolean;
+  /** The account is an admin's: show the admin button (the admin api still checks its session). */
+  isAdmin: boolean;
   loaded: boolean;
+  /** The question was answered, or failed. */
+  settled: boolean;
 }
 
 /**
@@ -29,5 +33,10 @@ export function useRole(): Role {
     enabled: status === 'authenticated',
     refetchOnWindowFocus: 'always',
   });
-  return { isModerator: q.data?.isModerator === true, loaded: q.isSuccess };
+  return {
+    isModerator: q.data?.isModerator === true,
+    isAdmin: q.data?.isAdmin === true,
+    loaded: q.isSuccess,
+    settled: q.isSuccess || q.isError,
+  };
 }

@@ -190,3 +190,9 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+/* fast 20261225-074000: the admin button is a link */
+.adminLink {
+  text-decoration: none;
+  white-space: nowrap;
+}

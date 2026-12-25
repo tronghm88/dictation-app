@@ -21,6 +21,7 @@ import {
 describe('admin user management (spec 003 US4, US6, US7)', () => {
   let app: INestApplication;
   let cookie: string;
+  let adminId: string;
   const http = () => request(app.getHttpServer());
   const list = (query: Record<string, string | number> = {}) =>
     http().get('/api/admin/users').query(query).set('Cookie', cookie);
@@ -57,7 +58,7 @@ describe('admin user management (spec 003 US4, US6, US7)', () => {
     await truncateAll();
     app.get(LoginRateLimiter).reset();
     app.get(SignupRateLimiter).reset();
-    await createAdmin();
+    adminId = (await createAdmin()).id;
     cookie = await adminLogin(app);
   });
 
@@ -69,16 +70,19 @@ describe('admin user management (spec 003 US4, US6, US7)', () => {
       const first = await list();
       expect(first.status).toBe(200);
       expectMatchesContract(first, 'GET', '/admin/users');
-      expect(first.body).toMatchObject({ page: 1, pageSize: 50, total: 101, pendingCount: 100 });
+      expect(first.body).toMatchObject({ page: 1, pageSize: 50, total: 102, pendingCount: 100 });
       expect(first.body.items).toHaveLength(50);
       expect(first.body.items[0].email).toBe('owner@example.com');
-      expect(first.body.items[1].email).toBe('user099@example.com');
+      // the admin's account is on the list too: one account table (fast 20261225-074000)
+      expect(first.body.items[1].email).toBe('admin@example.com');
+      expect(first.body.items[2].email).toBe('user099@example.com');
       // spec 004 FR-011, FR-021 add libraryAccess and dailyLessonQuota (contracts/admin-api-delta.md)
       expect(Object.keys(first.body.items[0]).sort()).toEqual([
         'createdAt',
         'dailyLessonQuota',
         'email',
         'id',
+        'isAdmin',
         'isModerator',
         'lastSignInAt',
         'libraryAccess',
@@ -87,8 +91,7 @@ describe('admin user management (spec 003 US4, US6, US7)', () => {
       ]);
 
       const third = await list({ page: 3 });
-      expect(third.body.items).toHaveLength(1);
-      expect(third.body.items[0].email).toBe('user000@example.com');
+      expect(third.body.items.map((u: { email: string }) => u.email)).toEqual(['user001@example.com', 'user000@example.com']);
     });
 
     it('filters by status and searches the email (case-insensitive, % and _ literal)', async () => {
@@ -107,7 +110,7 @@ describe('admin user management (spec 003 US4, US6, US7)', () => {
         'c%d@example.com',
       ]);
       const active = await list({ status: 'active' });
-      expect(active.body.total).toBe(2);
+      expect(active.body.total).toBe(3); // two learners and the admin
       expect(active.body.pendingCount).toBe(1);
     });
 
@@ -120,7 +123,12 @@ describe('admin user management (spec 003 US4, US6, US7)', () => {
       const all = await list();
       expectMatchesContract(all, 'GET', '/admin/users');
       const byEmail = Object.fromEntries(all.body.items.map((u: { email: string; name: string | null }) => [u.email, u.name]));
-      expect(byEmail).toEqual({ 'mai@example.com': 'Windy H', 'windyx@example.com': null, 'other@example.com': null });
+      expect(byEmail).toEqual({
+        'admin@example.com': null,
+        'mai@example.com': 'Windy H',
+        'windyx@example.com': null,
+        'other@example.com': null,
+      });
 
       const found = await list({ q: 'WIND' });
       expect(found.body.items.map((u: { email: string }) => u.email).sort()).toEqual(['mai@example.com', 'windyx@example.com']);
@@ -331,7 +339,7 @@ describe('admin user management (spec 003 US4, US6, US7)', () => {
       const res = await list();
       expect(res.status).toBe(200);
       expectMatchesContract(res, 'GET', '/admin/users');
-      expect(res.body.items).toHaveLength(1);
+      expect(res.body.items).toHaveLength(2); // the learner (newest) and the admin
       expect(res.body.items[0]).toMatchObject({
         id: u.id,
         libraryAccess: true,
@@ -566,7 +574,7 @@ describe('admin user management (spec 003 US4, US6, US7)', () => {
         .set('Cookie', cookie)
         .send(body as object);
     const stored = async (id: string) =>
-      (await testPrisma().user.findUniqueOrThrow({ where: { id }, select: { isModerator: true } })).isModerator;
+      (await testPrisma().user.findUniqueOrThrow({ where: { id }, select: { role: true } })).role === 'moderator';
 
     it('turns the role on and off with one audit row each; isModerator is in the row', async () => {
       const u = await createUser('mod@example.com', 'some password 1');
@@ -635,7 +643,7 @@ describe('admin user management (spec 003 US4, US6, US7)', () => {
       expectMatchesContract(all, 'GET', '/admin/users');
       expect(
         Object.fromEntries(all.body.items.map((u: { email: string; isModerator: boolean }) => [u.email, u.isModerator])),
-      ).toEqual({ 'a@example.com': true, 'b@example.com': false, 'c@example.com': false });
+      ).toEqual({ 'admin@example.com': false, 'a@example.com': true, 'b@example.com': false, 'c@example.com': false });
 
       const mods = await list({ moderator: 'true' });
       expect(mods.status).toBe(200);
@@ -645,7 +653,7 @@ describe('admin user management (spec 003 US4, US6, US7)', () => {
       expect(mods.body.pendingCount).toBe(1);
 
       const others = await list({ moderator: 'false', status: 'active' });
-      expect(others.body.items.map((u: { id: string }) => u.id)).toEqual([b.id]);
+      expect(others.body.items.map((u: { id: string }) => u.id)).toEqual([b.id, adminId]);
       expect((await list({ moderator: 'yes' })).status).toBe(422);
     });
 

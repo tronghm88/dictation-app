@@ -11,6 +11,7 @@ export function useMeta(): Meta & { loaded: boolean } {
   return {
     signupEnabled: q.data?.signupEnabled ?? false,
     sharedWorkerEnabled: q.data?.sharedWorkerEnabled ?? false,
+    googleClientId: q.data?.googleClientId ?? null,
     loaded: q.isSuccess,
   };
 }

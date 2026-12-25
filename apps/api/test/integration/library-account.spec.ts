@@ -81,7 +81,7 @@ describe('library account rules', () => {
         expect((res.body.items as Array<{ email: string }>).map((u) => u.email)).not.toContain(LIBRARY_EMAIL);
       }
       const all = await http().get('/api/admin/users').set('Cookie', cookie);
-      expect(all.body.total).toBe(1);
+      expect(all.body.total).toBe(2); // the learner and the admin; not the library account
     });
 
     it('cannot be disabled or given a new password by an admin (404)', async () => {

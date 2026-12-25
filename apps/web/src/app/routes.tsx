@@ -29,15 +29,16 @@ const lessonEditor = () => import('../features/lesson-editor/EditorPage');
 const moderationReports = () => import('../features/lesson-editor/ReportsPage');
 
 /**
- * Admin area (spec 003 US3–US7): its own lazy chunk, its own session (cookie) and layout.
- * No learner page links here.
+ * Admin area (spec 003 US3–US7): its own lazy chunk, its own session (cookie) and layout. It has
+ * no sign-in page of its own (fast 20261225-074000); the learner header links here for admins.
  */
 const adminRoute: RouteObject = {
   path: '/admin',
   lazy: async () => ({ Component: (await admin()).AdminRoot }),
   children: [
     { index: true, element: <Navigate to="/admin/dashboard" replace /> },
-    { path: 'login', lazy: async () => ({ Component: (await admin()).AdminLoginPage }) },
+    // the old admin sign-in address: the guard of the dashboard leads to the one sign-in page
+    { path: 'login', element: <Navigate to="/admin/dashboard" replace /> },
     {
       lazy: async () => ({ Component: (await admin()).RequireAdmin }),
       children: [

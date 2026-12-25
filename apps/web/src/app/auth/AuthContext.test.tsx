@@ -27,6 +27,17 @@ describe('AuthProvider and protected routes', () => {
     expect(fetch.mock.calls.filter(([u]) => u === '/api/auth/refresh')).toHaveLength(1);
   });
 
+  it('revokes the session even when the access token has expired (fast 20261225-074000)', async () => {
+    const fetch = mockBackend({
+      'POST /auth/refresh': [json(200, { accessToken: 'old' }), json(200, { accessToken: 'new' })],
+      'POST /auth/logout': [problem(401, 'Unauthorized'), noContent()],
+    });
+    renderApp('/videos', fetch);
+    await userEvent.click(await screen.findByRole('button', { name: 'Đăng xuất' }));
+    expect(await screen.findByRole('heading', { name: 'Đăng nhập' })).toBeInTheDocument();
+    expect(fetch.mock.calls.filter(([u]) => u === '/api/auth/logout')).toHaveLength(2);
+  });
+
   it('sends the user to login after logout', async () => {
     const fetch = mockBackend({
       'POST /auth/refresh': [json(200, { accessToken: 'tok' })],

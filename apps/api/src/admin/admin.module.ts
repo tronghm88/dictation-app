@@ -13,7 +13,9 @@ import { AdminJobsController } from './admin-jobs.controller';
 import { AdminJobsService } from './admin-jobs.service';
 import { AdminLibraryController, AdminTagsController } from './admin-library.controller';
 import { AdminLibraryService } from './admin-library.service';
+import { AdminSeeder } from './admin-seeder';
 import { AdminSessionGuard } from './admin-session.guard';
+import { AdminSessionsModule } from './admin-sessions.module';
 import { AdminSessionsReaper } from './admin-sessions-reaper';
 import { AdminSuggestionsController } from './admin-suggestions.controller';
 import { AdminSuggestionsService } from './admin-suggestions.service';
@@ -25,7 +27,7 @@ import { AdminUsersService } from './admin-users.service';
  * LoginRateLimiter; AuthModule never imports this module.
  */
 @Module({
-  imports: [AuditModule, AuthModule, AudioModule, LessonEditorModule],
+  imports: [AuditModule, AdminSessionsModule, AuthModule, AudioModule, LessonEditorModule],
   controllers: [
     AdminAuthController,
     AdminUsersController,
@@ -41,6 +43,8 @@ import { AdminUsersService } from './admin-users.service';
     AdminJobsController,
   ],
   providers: [
+    // fast 20261225-074000: the admin of ADMIN_EMAIL, created at start-up
+    AdminSeeder,
     AdminAuthService,
     AdminSessionGuard,
     AdminUsersService,

@@ -1,15 +1,15 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { uuidv7 } from 'uuidv7';
 import { AuditService } from '../audit/audit.service';
 import { normalizeEmail } from '../auth/email';
 import { LoginRateLimiter } from '../auth/login-rate-limiter';
 import { burnPasswordCheck, verifyPassword } from '../auth/password';
 import type { AppConfig } from '../common/config/config';
 import { APP_CONFIG } from '../common/config/config.module';
-import { randomToken, sha256Hex } from '../common/crypto';
+import { sha256Hex } from '../common/crypto';
 import { PrismaService } from '../common/db/prisma.service';
 import { ProblemException } from '../common/http/problem';
 import { sessionState, shouldTouch } from './admin-session';
+import { AdminSessionsService } from './admin-sessions.service';
 
 export interface AdminIdentity {
   adminId: string;
@@ -17,8 +17,9 @@ export interface AdminIdentity {
 }
 
 /**
- * Admin sign-in with server-side sessions (spec 003 R4). Separate from learner auth: admins live
- * in `admins`, and a learner email/password never signs in here (same 401 as a wrong password).
+ * Admin sign-in with server-side sessions (spec 003 R4). Admins are accounts with role `admin`
+ * (fast 20261225-074000); any other account gets the same 401 as a wrong password here, and its
+ * learner token never reaches the admin api.
  */
 @Injectable()
 export class AdminAuthService {
@@ -26,6 +27,7 @@ export class AdminAuthService {
     private readonly prisma: PrismaService,
     private readonly limiter: LoginRateLimiter,
     private readonly audit: AuditService,
+    private readonly sessions: AdminSessionsService,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
 
@@ -34,7 +36,8 @@ export class AdminAuthService {
     password: string,
     ip: string | undefined,
   ): Promise<AdminIdentity & { token: string }> {
-    const key = `admin|${LoginRateLimiter.key(email, ip)}`;
+    // the same budget as the learner sign-in, which also accepts the admin password
+    const key = LoginRateLimiter.key(email, ip);
     const wait = this.limiter.retryAfterS(key);
     if (wait > 0) {
       throw new ProblemException(429, {
@@ -44,7 +47,9 @@ export class AdminAuthService {
       });
     }
 
-    const admin = await this.prisma.admin.findUnique({ where: { email: normalizeEmail(email) } });
+    const admin = await this.prisma.user.findFirst({
+      where: { email: normalizeEmail(email), role: 'admin', status: 'active' },
+    });
     const ok = admin
       ? await verifyPassword(admin.passwordHash, password)
       : (await burnPasswordCheck(password), false);
@@ -60,11 +65,7 @@ export class AdminAuthService {
     }
     this.limiter.clear(key);
 
-    const token = randomToken();
-    await this.prisma.adminSession.create({
-      data: { id: uuidv7(), adminId: admin.id, tokenHash: sha256Hex(token) },
-    });
-    await this.audit.record({ kind: 'admin_sign_in', outcome: 'ok', adminId: admin.id, ip });
+    const token = await this.sessions.start(admin.id, ip);
     return { adminId: admin.id, email: admin.email, token };
   }
 
@@ -73,9 +74,11 @@ export class AdminAuthService {
     if (!token) return null;
     const session = await this.prisma.adminSession.findUnique({
       where: { tokenHash: sha256Hex(token) },
-      include: { admin: { select: { email: true } } },
+      include: { admin: { select: { email: true, role: true, status: true } } },
     });
     if (!session || sessionState(session, now, this.config.admin) !== 'live') return null;
+    // read on every request, so taking the role away ends the session at once
+    if (session.admin.role !== 'admin' || session.admin.status !== 'active') return null;
     if (shouldTouch(session.lastSeenAt, now)) {
       await this.prisma.adminSession.update({
         where: { id: session.id },

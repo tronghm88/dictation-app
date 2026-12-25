@@ -13,7 +13,8 @@ there is no public sign-up page." This feature changes that rule in three parts:
 1. A new learner can ask for an account with an email address and a password. The account is
    **pending** until an administrator approves it; then the learner signs in with the existing
    learner sign-in page.
-2. An administrator signs in on a separate admin sign-in page and uses an admin dashboard. In
+2. An administrator signs in ~~on a separate admin sign-in page~~ on the same sign-in page as learners
+   (changed 2026-12-25, #20261225-074000) and uses an admin dashboard. In
    this feature the dashboard has one page: user management (see, find, approve, disable,
    enable learner accounts and set a new password for them).
 3. Lessons of every learner are prepared by a **shared worker** that the server operator runs
@@ -74,6 +75,22 @@ list shows the account as Pending.
    pending account has the name `Windy H`; another account may use the same name.
    (added 2026-12-19, #20261219-113633)
 
+**Google sign-up** (added 2026-12-25, #20261225-074000; capability google-sign-in)
+
+- The sign-in page shows "Sign in with Google" next to the email and password form when
+  `GOOGLE_CLIENT_ID` is set, and not otherwise.
+- The api accepts a Google sign-in only with an ID token Google signed for this app, not expired,
+  with a verified email, sent from the web app's origin.
+- While sign-up is open (`SIGNUP_ENABLED=true`), a new Google user accepts the data note and gets
+  an **active** account at once, without approval. While it is closed, no account is created.
+- A Google email that already has an account opens that account, never a second one; Google's user
+  id (`sub`) is remembered. A disabled account is refused. A pending account becomes active only
+  while sign-up is open, and the password typed at sign-up stops working.
+- An address Google does not run (not `@gmail.com`, not Google Workspace), or an account linked to
+  another Google user, is refused, and no account is created: the person uses the password.
+- Setting an account's password again (admin, `seed:user` or `seed:admin`) forgets its linked
+  Google user.
+
 ---
 
 ### User Story 2 - Clear feedback when sign-up input is wrong (Priority: P1)
@@ -108,31 +125,56 @@ that no account was created.
 
 ---
 
-### User Story 3 - Administrator signs in on a separate page (Priority: P1)
+### User Story 3 - Administrator signs in on the one sign-in page (Priority: P1)
 
-An administrator opens the admin sign-in page (a different address from the learner sign-in
-page), enters their admin email and password, and lands on the admin dashboard. Learner
-accounts cannot sign in there, and admin accounts cannot sign in on the learner page.
+(changed 2026-12-25, #20261225-074000; was: "Administrator signs in on a separate page". The old text is struck through
+below.)
 
-**Why this priority**: every admin function, including approval, depends on it.
+An administrator signs in on the same page as learners, with Google or with the admin password,
+and can use both the lessons and the admin dashboard. A "Quản trị" button at the top right opens
+the dashboard.
 
-**Independent Test**: with one admin account and one learner account, try each account on both
-sign-in pages, and open admin pages without signing in.
+**Acceptance Scenarios** (added 2026-12-25, #20261225-074000):
 
-**Acceptance Scenarios**:
+1. **Given** an account with the admin role, **When** that person signs in with Google or its
+   password, **Then** a learner session and an admin session start, and the "Quản trị" button is
+   shown.
+2. **Given** an account that loses the admin role, **When** it opens an admin page, **Then** the
+   admin session no longer works.
+3. **Given** a signed-in learner who is not an admin, **When** they open an admin address,
+   **Then** they are sent to their lessons and see no admin data.
+4. **Given** an admin whose admin session ended (30 minutes idle or 8 hours), **When** they open an
+   admin page, **Then** the sign-in page asks to sign in again and then opens that page.
+5. **Given** anyone signed in, **When** they sign out from the learner or the admin pages, **Then**
+   both sessions end on this device.
+6. **Given** the address `/admin/login`, **When** someone opens it, **Then** they get the one
+   sign-in page.
 
-1. **Given** an admin account, **When** the admin signs in on the admin sign-in page with the
-   right email and password, **Then** the admin dashboard opens on the user management page.
-2. **Given** a learner account, **When** the learner tries the admin sign-in page with their
-   correct learner email and password, **Then** sign-in fails with the same message as a wrong
-   password, and no admin page opens.
-3. **Given** an admin account, **When** someone uses the admin email and password on the
-   learner sign-in page, **Then** sign-in fails with the normal wrong-password message.
-4. **Given** a person who is not signed in as admin (including a signed-in learner), **When**
-   they open any admin page address, **Then** they are sent to the admin sign-in page and see
-   no admin data.
-5. **Given** a signed-in admin, **When** they click "Sign out", **Then** the admin session ends
-   and admin pages need a new sign-in.
+**Before 2026-12-25, #20261225-074000** (removed):
+
+~~An administrator opens the admin sign-in page (a different address from the learner sign-in~~
+~~page), enters their admin email and password, and lands on the admin dashboard. Learner~~
+~~accounts cannot sign in there, and admin accounts cannot sign in on the learner page.~~
+
+~~**Why this priority**: every admin function, including approval, depends on it.~~
+
+~~**Independent Test**: with one admin account and one learner account, try each account on both~~
+~~sign-in pages, and open admin pages without signing in.~~
+
+~~**Acceptance Scenarios**:~~
+
+1. ~~**Given** an admin account, **When** the admin signs in on the admin sign-in page with the~~
+   ~~right email and password, **Then** the admin dashboard opens on the user management page.~~
+2. ~~**Given** a learner account, **When** the learner tries the admin sign-in page with their~~
+   ~~correct learner email and password, **Then** sign-in fails with the same message as a wrong~~
+   ~~password, and no admin page opens.~~
+3. ~~**Given** an admin account, **When** someone uses the admin email and password on the~~
+   ~~learner sign-in page, **Then** sign-in fails with the normal wrong-password message.~~
+4. ~~**Given** a person who is not signed in as admin (including a signed-in learner), **When**~~
+   ~~they open any admin page address, **Then** they are sent to the admin sign-in page and see~~
+   ~~no admin data.~~
+5. ~~**Given** a signed-in admin, **When** they click "Sign out", **Then** the admin session ends~~
+   ~~and admin pages need a new sign-in.~~
 
 ---
 
@@ -260,12 +302,12 @@ ends, the old password fails and the new password works.
 
 The learner sign-in page has a link "Create an account" to the sign-up page, and the sign-up
 page has a link "Already have an account? Sign in". A signed-in learner who opens the sign-up
-page is sent to their lesson list. No learner page links to the admin sign-in page.
+page is sent to their lesson list. ~~No learner page links to the admin sign-in page.~~ The header of an admin account has a "Quản trị" button; other learners see no link to the admin area. (changed 2026-12-25, #20261225-074000; was: "No learner page links to the admin sign-in page.")
 
 **Why this priority**: helps people find the page, but the feature works without it.
 
 **Independent Test**: follow both links; open the sign-up page while signed in; check that no
-learner page shows a link to the admin area.
+learner page of a non-admin shows a link to the admin area.
 
 **Acceptance Scenarios**:
 
@@ -288,9 +330,10 @@ learner page shows a link to the admin area.
 - The admin rejects a pending account at the same moment as another admin approves it: only
   one action wins; the other admin sees that the account has changed.
 - Many failed admin sign-in attempts: refused for a while, with the same limit as learner
-  sign-in.
-- The email of an admin account is also used for a learner account: they are two separate
-  accounts with their own passwords; signing in to one never signs in to the other.
+  sign-in. The sign-in page and the admin api share that limit (changed 2026-12-25, #20261225-074000).
+- The email of an admin is also used to learn: ~~they are two separate accounts with their own
+  passwords; signing in to one never signs in to the other.~~ It is one account with one password;
+  signing in to it opens the lessons and the admin dashboard. (changed 2026-12-25, #20261225-074000)
 - Password over 256 characters or email over 320 characters: refused with a clear message.
 - Leading and trailing spaces in an email are removed; spaces inside a password are kept.
 - The admin disables an account while that learner is in the middle of a dictation: the next
@@ -300,8 +343,9 @@ learner page shows a link to the admin area.
   the account is started.
 - Two admins change the same account at the same time: the last change wins, and both changes
   are in the admin action record.
-- There is no admin account yet: the admin sign-in page works, but nobody can sign in until an
-  admin is created with the admin setup command (FR-021). Pending sign-ups wait.
+- There is no admin account yet: ~~the admin sign-in page works, but nobody can sign in until an
+  admin is created with the admin setup command (FR-021).~~ nobody has admin access until
+  `ADMIN_EMAIL` is set or the setup command is run (FR-021). (changed 2026-12-25, #20261225-074000) Pending sign-ups wait.
 - A learner (the owner or any approved learner) has their own registered worker: their videos
   may be prepared by their own worker or by the shared worker, whichever asks for work first;
   the result is the same.
@@ -317,7 +361,8 @@ learner page shows a link to the admin area.
 
 - **FR-001**: The system MUST let a person without an account ask for a learner account from a
   sign-up page. The new account MUST have status Pending and MUST NOT be able to sign in, use
-  any learner function, or get videos prepared until an admin approves it.
+  any learner function, or get videos prepared until an admin approves it. An account made with
+  Google is active at once instead (changed 2026-12-25, #20261225-074000; was: every new account is pending).
 - **FR-002**: The sign-up form MUST ask for: name, email address, password, password again,
   and a required "I understand and agree" checkbox under the data-handling note of FR-013. The
   name is required and MUST follow FR-002a. No other data is required.
@@ -379,15 +424,29 @@ learner page shows a link to the admin area.
 
 **Admin accounts and admin sign-in**
 
-- **FR-020**: Admin accounts MUST be separate from learner accounts. An admin account can only
-  use the admin dashboard; it has no lessons and cannot use learner functions. A learner
-  account can never use admin functions.
-- **FR-021**: Admin accounts MUST be created only by an admin setup command run by the server
-  operator; the same command MUST also set a new password for an existing admin. There is no
-  admin sign-up page, and admins cannot create other admins in this feature.
-- **FR-022**: The admin sign-in page MUST be at a different address from the learner sign-in
-  page, and MUST accept only admin accounts. A wrong email, a wrong password and a learner
-  account MUST all get the same message.
+- **FR-020**: There MUST be one account per person, in one table, with exactly one role:
+  `learner`, `moderator` or `admin`. An admin account also learns, with the same progress. Admin
+  functions MUST need their own admin session, separate from the learner session: a learner
+  session MUST NOT reach an admin function and an admin session MUST NOT reach a learner function.
+  An admin session MUST be started only by signing in to an admin account with its password or
+  with Google. An admin account does not have the moderator tools on the learner pages, and the
+  user list MUST NOT disable it, set its password or change its role (409 `admin_account`).
+  (changed 2026-12-25, #20261225-074000; was: "Admin accounts MUST be separate from learner accounts. An admin account can
+  only use the admin dashboard; it has no lessons and cannot use learner functions. A learner
+  account can never use admin functions.")
+- **FR-021**: The admin role MUST be given only by the server operator: by the admin setup
+  command (`seed:admin`), which also sets a new password for an existing admin, or by
+  `ADMIN_EMAIL` at start-up. From `ADMIN_EMAIL` a new account has no password; an existing
+  account keeps its learning data and loses its password, Google link and sessions; an account
+  that is already admin is never changed. There is no admin sign-up page, and admins cannot
+  create other admins in this feature.
+  (changed 2026-12-25, #20261225-074000; was: "Admin accounts MUST be created only by an admin setup command run by the
+  server operator; the same command MUST also set a new password for an existing admin.")
+- **FR-022**: There MUST be one sign-in page, `/login`, for learners and admins. Opening an admin
+  page without an admin session MUST show it and, after sign-in, the admin page asked for.
+  (changed 2026-12-25, #20261225-074000; was: "The admin sign-in page MUST be at a different address from the learner
+  sign-in page, and MUST accept only admin accounts. A wrong email, a wrong password and a learner
+  account MUST all get the same message.")
 - **FR-023**: Admin sign-in MUST use the same failed-attempt limit as learner sign-in (default
   5 failures per 15 minutes per email and network address).
 - **FR-024**: An admin session MUST end after 30 minutes without activity and at most 8 hours
@@ -492,20 +551,16 @@ learner page shows a link to the admin area.
 
 ### Key Entities
 
-- **Learner account**: a person who uses the dictation app. Has a name (FR-002a; empty for
+- **Learner account**: a person who uses the dictation app. Has a role (`learner`, `moderator` or
+  `admin`; added 2026-12-25, #20261225-074000), a name (FR-002a; empty for
   older and setup-command accounts; added 2026-12-19, #20261219-113633), an email (unique among learner
   accounts, ignoring case), a protected password, a status (Pending, Active, Disabled; Pending
   goes to Active by approval or is removed by rejection; Active and Disabled switch), a time
   zone, settings, a created date, a last sign-in date and the date they accepted the
   data-handling note (empty for accounts made by the setup command). Same entity as the existing owner
   account; the owner is simply the first learner, and is Active.
-- **Admin account**: a person who manages learner accounts. Has an email (unique among admin
-  accounts), a protected password and a created date. Separate from learner accounts; owns no
-  learning data.
-- **Worker**: a machine that prepares lessons. Registered to one learner account as today, and
-  may be marked as shared; a shared worker prepares videos of all active learners.
-- **Sign-up attempt record**: one sign-up outcome, for the attempt limit and abuse checks.
-  Time, network address, outcome; no password, no full email.
+- **Admin account**: an account with the role `admin` (changed 2026-12-25, #20261225-074000; was:
+  a separate record with its own email and password). It manages accounts and also learns.
 - **Admin action record**: one admin action. Time, admin account, learner account (when
   relevant), action, result; no password.
 
@@ -554,7 +609,7 @@ learner page shows a link to the admin area.
 - Admin accounts have a single role with full rights on the user management page. There are no
   admin levels and no two-step sign-in for admins in this feature. Two-step sign-in is
   recommended before the app is open to the public.
-- The admin dashboard is a separate area of the same web app, with its own sign-in page
+- The admin dashboard is a separate area of the same web app, with ~~its own sign-in page~~ no sign-in page of its own (changed 2026-12-25, #20261225-074000)
   address. Hiding it on a private network is not required.
 - The shared worker is the owner's existing home worker. It has one machine's capacity, so
   waiting time grows when many learners add videos at once. This is accepted for a small group

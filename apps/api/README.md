@@ -28,6 +28,8 @@ start-up when missing (`src/common/config`). Secrets are never logged.
 | `SHARED_WORKER_ENABLED` | no | `false` | spec 003: a device marked with `device:share` prepares lessons for every active learner. Keep `false` until legal advice |
 | `ADMIN_IDLE_TIMEOUT_MIN` | no | `30` | admin session ends after this many minutes without a request |
 | `ADMIN_MAX_SESSION_H` | no | `8` | admin session ends this many hours after sign-in |
+| `GOOGLE_CLIENT_ID` | no | off | OAuth client id of "Sign in with Google" (public, not a secret). See [Sign-in](#sign-in-google-and-admin) |
+| `ADMIN_EMAIL` | no | — | the api makes this account an admin at start-up (creates it when needed); an account that is already admin is never changed |
 | `AI_REPORTS_ENABLED` | no | `false` | research R16 |
 | `AI_PROVIDER` | when AI on | — | `anthropic` \| `openai` \| `gemini` |
 | `AI_MODEL` | when AI on | — | free text model id |
@@ -154,12 +156,48 @@ in `src/common/config/config.ts` (data-model.md §7).
 Local Postgres values from the dev compose file:
 `DATABASE_URL=postgresql://dictation:dictation_dev_only@localhost:5432/dictation`.
 
+## Sign-in (Google and admin)
+
+There is one account table (`users`) with one `role` per account: `learner`, `moderator` or
+`admin`. Everyone signs in on one page, `/login`. Signing in to an admin account (Google or its
+password) also starts an admin session, and the "Quản trị" button is shown.
+
+**Google sign-in** (off until `GOOGLE_CLIENT_ID` is set):
+
+1. In the Google Cloud console create an OAuth client of type **Web application**. No client
+   secret is used.
+2. Add the web app's address to **Authorized JavaScript origins** (for local work:
+   `http://localhost` and `http://localhost:5173`).
+3. Set `GOOGLE_CLIENT_ID` for the api. New people get an account only while `SIGNUP_ENABLED=true`.
+4. If the reverse proxy sends a `Content-Security-Policy`, allow `https://accounts.google.com/gsi/`
+   in `script-src`, `frame-src`, `connect-src` and `style-src`. If it sends
+   `Cross-Origin-Opener-Policy`, use `same-origin-allow-popups`.
+
+**Admin account at deployment:** set `ADMIN_EMAIL` and start the api. A new account has no
+password, so the admin signs in with Google (a `@gmail.com` or Google Workspace address). If the
+address already has an account, it keeps its learning data but loses its password, Google link,
+sessions and paired workers (except workers marked shared or library). To sign in with a password, set one with `seed:admin`, which works for a new or an
+existing account. In the production image, which has no `ts-node`, run
+`node dist/admin/seed-admin.js --email <admin email>`.
+
+Check `ADMIN_EMAIL` carefully: whoever owns that Google address becomes an admin, and changing the
+variable later does not take the role away. To take it away, set `role` to `learner` in the
+database; the admin session stops at once.
+
+**Upgrading a database that has the `admins` table** (migration
+`20261225090000_one_account_table`, **not reversible: back up first**): each admin becomes an
+account with role `admin`. When that email already has an account, the account stays with its
+learning data and gets the **admin password**; its earlier sessions end, and so do its workers
+that are not marked shared or library (pair them again). Before setting
+`GOOGLE_CLIENT_ID`, check that every admin is an address you own:
+`SELECT email FROM users WHERE role = 'admin';`
+
 ## Commands
 
 ```bash
 npm run prisma:migrate -w apps/api          # dev migrations (production: human-approved `prisma migrate deploy`)
 npm run seed:user -w apps/api -- --email you@example.com   # creates an active learner, or sets a new password (hidden prompt); needs DATABASE_URL
-npm run seed:admin -w apps/api -- --email admin@example.com # creates an admin, or sets a new password and ends its sessions
+npm run seed:admin -w apps/api -- --email admin@example.com # makes the account admin (creates it when needed), sets a new password, ends its sessions
 npm run device:share -w apps/api -- --list                  # devices with masked owner email; then:
 npm run device:share -w apps/api -- --id <device-uuid> [--off]  # mark (or unmark) the shared worker
 npm run device:library -w apps/api -- --list                # devices with masked owner email, shared and library flags
@@ -198,11 +236,12 @@ next step, `quiz_eval`, is described in `apps/worker/README.md`.
 
 Roles (`specs/005-moderator-lesson-editor/contracts/editor-api.md`):
 
-- **Moderator**: a learner account with `users.is_moderator`. The admin turns it on or off in
+- **Moderator**: an account with `users.role = 'moderator'`. The admin turns it on or off in
   the Users page (`PUT /api/admin/users/{id}/moderator`, audit `moderator_on` /
   `moderator_off`); only an active account can get it (`409 not_active`). The role is read from
   the database on every request, never from the token. It includes library access.
-- **Admin**: has every moderator right through the admin dashboard, without the role.
+- **Admin**: an account with `users.role = 'admin'`. It has every moderator right through the
+  admin dashboard (not on the learner pages), and cannot also be a moderator.
 
 Moderators can edit **library lessons only** (ready, not removed). Learners' own lessons, their
 progress, notebooks and statistics stay private (`404 not_found`).

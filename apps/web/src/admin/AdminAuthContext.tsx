@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { createAdminClient, type AdminClient, type AdminSession } from './adminClient';
 
@@ -7,16 +7,17 @@ export type AdminStatus = 'loading' | 'signedIn' | 'signedOut';
 export interface AdminAuthValue {
   status: AdminStatus;
   session: AdminSession | null;
-  /** True after a session ended on the server (idle or too old), until the next sign-in. */
+  /** True after a session ended on the server (idle or too old). */
   expired: boolean;
   client: AdminClient;
-  login(email: string, password: string): Promise<void>;
-  logout(): Promise<void>;
 }
 
 const AdminAuthContext = createContext<AdminAuthValue | null>(null);
 
-/** Admin session state (spec 003 US3). Separate from the learner AuthProvider. */
+/**
+ * Admin session state (spec 003 US3). Separate from the learner AuthProvider; the one sign-in
+ * page starts the session and the learner sign-out ends it (fast 20261225-074000).
+ */
 export function AdminAuthProvider({
   children,
   client: injected,
@@ -54,30 +55,9 @@ export function AdminAuthProvider({
     };
   }, [client]);
 
-  const login = useCallback(
-    async (email: string, password: string) => {
-      const s = await client.post<AdminSession>('/login', { email, password });
-      setSession(s);
-      setExpired(false);
-      setStatus('signedIn');
-    },
-    [client],
-  );
-
-  const logout = useCallback(async () => {
-    try {
-      await client.post('/logout');
-    } catch {
-      // forget the session on this device even if the call fails
-    }
-    setSession(null);
-    setExpired(false);
-    setStatus('signedOut');
-  }, [client]);
-
   const value = useMemo(
-    () => ({ status, session, expired, client, login, logout }),
-    [status, session, expired, client, login, logout],
+    () => ({ status, session, expired, client }),
+    [status, session, expired, client],
   );
   return <AdminAuthContext.Provider value={value}>{children}</AdminAuthContext.Provider>;
 }

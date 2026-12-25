@@ -67,7 +67,7 @@ function fakePrisma(): PrismaService {
   const withQuiz = (row: any) => (row ? { ...row, quiz: { retiredAt: null } } : null);
   const client: any = {
     user: {
-      findUnique: async () => ({ kind: 'learner', status: 'active', libraryAccess: true, isModerator: false }),
+      findUnique: async () => ({ kind: 'learner', status: 'active', libraryAccess: true, role: 'learner' }),
       findFirst: async () => ({ id: LIBRARY }),
     },
     video: { findFirst: async () => video },

@@ -297,7 +297,7 @@ describe('PUT /moderation/lessons/{videoId}/timeline (spec 005 US2)', () => {
 
   it('403 when the role was removed while the editor was open', async () => {
     const { mod, lesson, sentences } = await setup();
-    await prisma.user.update({ where: { id: mod.userId }, data: { isModerator: false } });
+    await prisma.user.update({ where: { id: mod.userId }, data: { role: 'learner' } });
     const res = await saveTimeline(app, mod.accessToken, lesson.videoId, { baseVersion: 0, sentences });
     expect(res.status).toBe(403);
     expect(res.body.code).toBe('not_moderator');

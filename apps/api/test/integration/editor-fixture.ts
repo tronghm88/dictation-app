@@ -52,7 +52,7 @@ export async function moderator(
   displayName: string | null = null,
 ): Promise<{ userId: string; accessToken: string }> {
   const me = await loginAs(app, email);
-  await prisma.user.update({ where: { id: me.userId }, data: { isModerator: true, displayName } });
+  await prisma.user.update({ where: { id: me.userId }, data: { role: 'moderator', displayName } });
   return me;
 }
 

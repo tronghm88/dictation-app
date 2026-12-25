@@ -450,7 +450,7 @@ describe('UsersPage moderator role (spec 005 US1, T035)', () => {
   it('shows the Moderator column with a label on moderators', async () => {
     renderUsers({ 'GET /admin/users': [page(ROLE_USERS)] });
     const anna = await row('anna@example.com');
-    const header = screen.getByRole('columnheader', { name: 'Moderator' });
+    const header = screen.getByRole('columnheader', { name: 'Vai trò' });
     const col = within(header.closest('tr')!).getAllByRole('columnheader').indexOf(header);
     expect(within(anna).getAllByRole('cell')[col]).toHaveTextContent(/^—$/);
     expect(within(await row('bob@example.com')).getAllByRole('cell')[col]).toHaveTextContent(/^Moderator$/);
@@ -461,7 +461,7 @@ describe('UsersPage moderator role (spec 005 US1, T035)', () => {
   it('treats a row without isModerator as not a moderator', async () => {
     renderUsers();
     const anna = await row('anna@example.com');
-    const header = screen.getByRole('columnheader', { name: 'Moderator' });
+    const header = screen.getByRole('columnheader', { name: 'Vai trò' });
     const col = within(header.closest('tr')!).getAllByRole('columnheader').indexOf(header);
     expect(within(anna).getAllByRole('cell')[col]).toHaveTextContent(/^—$/);
   });
@@ -620,5 +620,29 @@ describe('UsersPage row actions in a menu (fast 20261225-114838)', () => {
       .setup()
       .click(within(anna).getByRole('button', { name: 'Thao tác cho anna@example.com' }));
     expect(within(anna).getByRole('button', { name: 'Từ chối anna@example.com' })).toBeInTheDocument();
+  });
+});
+
+describe('UsersPage admin account (fast 20261225-074000)', () => {
+  const withAdmin = [
+    { ...user('boss@example.com', 'active'), libraryAccess: false, isModerator: false, isAdmin: true },
+    { ...user('anna@example.com', 'active'), libraryAccess: false, isModerator: false, isAdmin: false },
+  ];
+
+  it('labels the admin and offers no lock, password or moderator action on that row', async () => {
+    renderUsers({ 'GET /admin/users': [page(withAdmin)] });
+    const boss = within(await opened(await row('boss@example.com')));
+    expect(boss.getByText('Quản trị viên')).toBeInTheDocument();
+    expect(boss.queryByRole('button', { name: 'Khóa boss@example.com' })).not.toBeInTheDocument();
+    expect(boss.queryByRole('button', { name: 'Đặt mật khẩu mới boss@example.com' })).not.toBeInTheDocument();
+    expect(boss.queryByRole('button', { name: 'Đặt làm moderator boss@example.com' })).not.toBeInTheDocument();
+    // library access and the daily quota of one's own account stay
+    expect(boss.getByRole('button', { name: 'Bật thư viện boss@example.com' })).toBeInTheDocument();
+    expect(boss.getByRole('button', { name: 'Đặt số bài mỗi ngày boss@example.com' })).toBeInTheDocument();
+
+    const anna = within(await opened(await row('anna@example.com')));
+    expect(anna.queryByText('Quản trị viên')).not.toBeInTheDocument();
+    expect(anna.getByRole('button', { name: 'Khóa anna@example.com' })).toBeInTheDocument();
+    expect(anna.getByRole('button', { name: 'Đặt mật khẩu mới anna@example.com' })).toBeInTheDocument();
   });
 });

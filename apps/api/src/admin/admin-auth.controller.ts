@@ -1,9 +1,10 @@
 import { Body, Controller, Get, HttpCode, Inject, Post, Req, Res, UseGuards } from '@nestjs/common';
-import type { CookieOptions, Request, Response } from 'express';
+import type { Request, Response } from 'express';
 import type { AppConfig } from '../common/config/config';
 import { APP_CONFIG } from '../common/config/config.module';
 import { validateBody } from '../common/http/validate';
 import { AdminAuthService, type AdminIdentity } from './admin-auth.service';
+import { adminCookieOptions } from './admin-session';
 import {
   ADMIN_COOKIE,
   AdminSessionGuard,
@@ -77,9 +78,8 @@ export class AdminAuthController {
     };
   }
 
-  /** Browser-session cookie (no Expires); the server enforces idle and maximum age. */
-  private cookieOptions(): CookieOptions {
-    return { httpOnly: true, secure: this.config.auth.cookieSecure, sameSite: 'strict', path: '/api/admin' };
+  private cookieOptions() {
+    return adminCookieOptions(this.config.auth.cookieSecure);
   }
 }
 
