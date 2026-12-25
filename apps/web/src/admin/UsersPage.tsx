@@ -14,6 +14,7 @@ import type {
 } from './adminClient';
 import { libraryQueryKey } from './LibraryPage';
 import { SOURCE_LABEL, formatLength, libraryTitle } from './libraryFormat';
+import { ActionMenu } from './ui/ActionMenu';
 import { Icon } from './ui/Icon';
 import type { IconName } from './ui/Icon';
 import { PageHeader } from './ui/PageHeader';
@@ -56,8 +57,8 @@ const ACTION_LABEL: Record<Action, string> = {
 const ACTION_STYLE: Record<Action, { className: string; icon: IconName }> = {
   approve: { className: 'btn', icon: 'check' },
   enable: { className: 'btn', icon: 'check' },
-  reject: { className: `btn btn-secondary ${css.danger}`, icon: 'x' },
-  disable: { className: `btn btn-secondary ${css.danger}`, icon: 'lock' },
+  reject: { className: 'btn btn-secondary', icon: 'x' },
+  disable: { className: 'btn btn-secondary', icon: 'lock' },
 };
 
 const ACTIONS_FOR: Record<UserStatus, Action[]> = {
@@ -311,85 +312,102 @@ export function UsersPage() {
                     <td className={`${ui.mono} ${css.nowrap}`}>{quotaLabel(u.dailyLessonQuota)}</td>
                     <td>
                       <div className={css.rowActions}>
-                        {ACTIONS_FOR[u.status].map((a) => (
+                        {/* Approving sign-ups is the page's main task: it stays one click away. */}
+                        {u.status === 'pending' && (
                           <button
-                            key={a}
                             type="button"
-                            className={ACTION_STYLE[a].className}
-                            aria-label={`${ACTION_LABEL[a]} ${u.email}`}
+                            className={ACTION_STYLE.approve.className}
+                            aria-label={`${ACTION_LABEL.approve} ${u.email}`}
                             disabled={act.isPending}
-                            onClick={() => run(u, a)}
+                            onClick={() => run(u, 'approve')}
                           >
-                            <Icon name={ACTION_STYLE[a].icon} size={14} />
-                            {ACTION_LABEL[a]}
+                            <Icon name={ACTION_STYLE.approve.icon} size={14} />
+                            {ACTION_LABEL.approve}
                           </button>
-                        ))}
-                        <button
-                          type="button"
-                          className="btn btn-secondary"
-                          aria-label={`Đặt mật khẩu mới ${u.email}`}
-                          onClick={() => setPasswordFor(u)}
-                        >
-                          Đặt mật khẩu mới
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-secondary"
-                          aria-label={`Đặt số bài mỗi ngày ${u.email}`}
-                          onClick={() => setQuotaFor(u)}
-                        >
-                          Đặt số bài mỗi ngày
-                        </button>
-                        {canChangeAccess(u) && (
+                        )}
+                        <ActionMenu label={`Thao tác cho ${u.email}`}>
+                          {ACTIONS_FOR[u.status]
+                            .filter((a) => a !== 'approve')
+                            .map((a) => (
+                              <button
+                                key={a}
+                                type="button"
+                                data-danger={a === 'reject' || a === 'disable' ? '' : undefined}
+                                aria-label={`${ACTION_LABEL[a]} ${u.email}`}
+                                disabled={act.isPending}
+                                onClick={() => run(u, a)}
+                              >
+                                <Icon name={ACTION_STYLE[a].icon} size={16} />
+                                {ACTION_LABEL[a]}
+                              </button>
+                            ))}
                           <button
                             type="button"
-                            className="btn btn-secondary"
-                            aria-label={`${u.libraryAccess ? 'Tắt thư viện' : 'Bật thư viện'} ${u.email}`}
-                            disabled={access.isPending}
+                            aria-label={`Đặt mật khẩu mới ${u.email}`}
+                            onClick={() => setPasswordFor(u)}
+                          >
+                            <Icon name="key" size={16} />
+                            Đặt mật khẩu mới
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`Đặt số bài mỗi ngày ${u.email}`}
+                            onClick={() => setQuotaFor(u)}
+                          >
+                            <Icon name="clock" size={16} />
+                            Đặt số bài mỗi ngày
+                          </button>
+                          {canChangeAccess(u) && (
+                            <button
+                              type="button"
+                              aria-label={`${u.libraryAccess ? 'Tắt thư viện' : 'Bật thư viện'} ${u.email}`}
+                              disabled={access.isPending}
+                              onClick={() => {
+                                setMessage(null);
+                                setAccessFor(u);
+                              }}
+                            >
+                              <Icon name="book" size={16} />
+                              {u.libraryAccess ? 'Tắt thư viện' : 'Bật thư viện'}
+                            </button>
+                          )}
+                          {canGiveModerator(u) && (
+                            <button
+                              type="button"
+                              aria-label={`${MODERATOR_ON} ${u.email}`}
+                              disabled={moderator.isPending}
+                              onClick={() => {
+                                setMessage(null);
+                                setModeratorFor(u);
+                              }}
+                            >
+                              <Icon name="users" size={16} />
+                              {MODERATOR_ON}
+                            </button>
+                          )}
+                          {u.isModerator && (
+                            <button
+                              type="button"
+                              aria-label={`${MODERATOR_OFF} ${u.email}`}
+                              disabled={moderator.isPending}
+                              onClick={() => moderator.mutate({ user: u, enabled: false })}
+                            >
+                              <Icon name="users" size={16} />
+                              {MODERATOR_OFF}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            aria-label={`Chuyển bài vào thư viện ${u.email}`}
                             onClick={() => {
                               setMessage(null);
-                              setAccessFor(u);
+                              setMoveFor(u);
                             }}
                           >
-                            {u.libraryAccess ? 'Tắt thư viện' : 'Bật thư viện'}
+                            <Icon name="upload" size={16} />
+                            Chuyển bài vào thư viện
                           </button>
-                        )}
-                        {canGiveModerator(u) && (
-                          <button
-                            type="button"
-                            className="btn btn-secondary"
-                            aria-label={`${MODERATOR_ON} ${u.email}`}
-                            disabled={moderator.isPending}
-                            onClick={() => {
-                              setMessage(null);
-                              setModeratorFor(u);
-                            }}
-                          >
-                            {MODERATOR_ON}
-                          </button>
-                        )}
-                        {u.isModerator && (
-                          <button
-                            type="button"
-                            className="btn btn-secondary"
-                            aria-label={`${MODERATOR_OFF} ${u.email}`}
-                            disabled={moderator.isPending}
-                            onClick={() => moderator.mutate({ user: u, enabled: false })}
-                          >
-                            {MODERATOR_OFF}
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          className="btn btn-secondary"
-                          aria-label={`Chuyển bài vào thư viện ${u.email}`}
-                          onClick={() => {
-                            setMessage(null);
-                            setMoveFor(u);
-                          }}
-                        >
-                          Chuyển bài vào thư viện
-                        </button>
+                        </ActionMenu>
                       </div>
                     </td>
                   </tr>

@@ -43,33 +43,21 @@
   color: var(--color-muted);
 }
 
-/* Row actions: compact buttons, state action first, tidy wrap (every action stays a button). */
-/* A fixed width keeps every row's buttons in the same tidy 2–3 lines; the table scrolls inside
-   its card when the screen is narrower. */
+/* Row actions (fast 20261225-114838): "Duyệt" for pending accounts + one "Thao tác" menu. */
 .rowActions {
   display: flex;
-  flex-wrap: wrap;
-  gap: 4px 6px;
-  width: 300px;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  white-space: nowrap;
 }
 
 .rowActions :global(.btn) {
-  min-height: 28px;
+  min-height: 32px;
   padding: 0 10px;
   gap: 4px;
   font-size: 0.8125rem;
   white-space: nowrap;
-}
-
-/* Destructive row action (reject / disable): red outline, not a solid red block in every row. */
-.rowActions :global(.btn).danger {
-  color: var(--color-red);
-  border-color: color-mix(in srgb, var(--color-red) 40%, transparent);
-}
-
-.rowActions :global(.btn).danger:hover:not(:disabled) {
-  background: var(--color-red-soft);
-  border-color: var(--color-red);
 }
 
 /* Loading / empty state inside the table card */
@@ -173,6 +161,15 @@
 
   .table tbody tr:hover td:last-child {
     background: var(--color-hover);
+  }
+
+  /* A sticky cell is its own layer: lift the one whose row menu is open above the rows below. */
+  .table td:last-child {
+    z-index: 1;
+  }
+
+  .table td:last-child:has([aria-expanded='true']) {
+    z-index: 3;
   }
 }
 

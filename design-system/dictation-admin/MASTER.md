@@ -108,7 +108,7 @@ uses the `-ink` token on the `-soft` background:
 
 - Sidebar 248px; can collapse to 64px (icons only, each link keeps its accessible name and a
   tooltip `title`). At ≤ 768px it is collapsed by default.
-- Content max width 1280px, padding 24px (16px on mobile).
+- Content uses the full width next to the sidebar (no max width; changed 2026-12-25, fast 20261225-114838), padding 24px (16px on mobile). Form fields keep their own max widths so lines stay readable.
 - Active menu item: blue soft background, blue text, 3px orange bar on the left, `aria-current="page"`.
 - Report count badge on "Báo lỗi bài học" keeps its screen-reader text.
 - Login page: centred card on the `--bg` background, brand logo above the form.
@@ -121,6 +121,8 @@ uses the `-ink` token on the `-soft` background:
 |---|---|
 | Button | Primary (blue), secondary/outline, ghost, danger (red). Min height 36px (40px in forms). Icon-only buttons need `aria-label`. Disabled = 60% opacity + `not-allowed`. |
 | Input / select | Visible `<label>` (never placeholder-only); helper text under the field; error text under the field in red with icon. |
+| Select | `appearance: none`; panel background, line border, 8px radius, 36px height; own chevron (Lucide chevron-down in `--color-muted`, from `--select-chevron`: a data URL cannot read CSS variables, so the light and dark chevrons are the only raw colour values); hover border `--color-muted`; focus ring + primary border; disabled 60%. Multi-line selects have no chevron. |
+| Action menu | For a table row with more than two actions: the row keeps at most its main action (e.g. "Duyệt" on a pending account) and one "Thao tác" button (`ui/ActionMenu`). The menu is a disclosure: `aria-expanded`, the actions stay buttons with their own names; opening focuses the first action, ↑/↓/Home/End move, Esc closes and returns focus, a click outside or scrolling closes. Destructive actions use red text + their icon. The panel is `position: fixed` so the table's scroll area cannot clip it. |
 | Card | `--panel` background, 1px `--line` border, 8px radius, no heavy shadow. |
 | KPI card | Label (muted), value (Be Vietnam Pro 24px), delta; 3px top border in a brand colour. |
 | Toolbar | Search with icon, filters, and a bulk-action bar that appears when rows are selected. |

@@ -48,6 +48,21 @@ const row = async (email: string) => (await screen.findByRole('cell', { name: em
 const calls = (fetch: ReturnType<typeof mockBackend>, path: string) =>
   fetch.mock.calls.filter(([u]) => String(u).startsWith(path));
 
+/**
+ * Fast 20261225-114838: the row actions live in the row's "Thao tác" menu (only "Duyệt" stays in
+ * the row). `rowAction` opens the menu of the row named in the action and returns the action;
+ * `opened` opens a row's menu before checking which actions it offers.
+ */
+async function opened(r: HTMLElement): Promise<HTMLElement> {
+  const trigger = within(r).getByRole('button', { name: /^Thao tác cho / });
+  if (trigger.getAttribute('aria-expanded') !== 'true') await userEvent.setup().click(trigger);
+  return r;
+}
+async function rowAction(name: string): Promise<HTMLElement> {
+  const r = await row(name.slice(name.lastIndexOf(' ') + 1));
+  return within(r).queryByRole('button', { name }) ?? within(await opened(r)).getByRole('button', { name });
+}
+
 afterEach(() => {
   vi.unstubAllGlobals();
 });
@@ -112,14 +127,14 @@ describe('UsersPage (spec 003 US4)', () => {
   it('asks before rejecting, and does nothing on cancel', async () => {
     const { fetch } = renderUsers({ 'POST /admin/users/id-anna/reject': [noContent()] });
     const u = userEvent.setup();
-    await u.click(await screen.findByRole('button', { name: 'Từ chối anna@example.com' }));
+    await u.click(await rowAction('Từ chối anna@example.com'));
     const dialog = screen.getByRole('dialog');
     expect(dialog).toHaveTextContent('Từ chối và xóa yêu cầu của anna@example.com?');
     await u.click(within(dialog).getByRole('button', { name: 'Hủy' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(calls(fetch, '/api/admin/users/id-anna/reject')).toHaveLength(0);
 
-    await u.click(screen.getByRole('button', { name: 'Từ chối anna@example.com' }));
+    await u.click(await rowAction('Từ chối anna@example.com'));
     await u.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Từ chối' }));
     await waitFor(() => expect(calls(fetch, '/api/admin/users/id-anna/reject')).toHaveLength(1));
   });
@@ -145,16 +160,12 @@ describe('UsersPage disable and enable (spec 003 US6)', () => {
   it('offers Khóa only for active and Mở khóa only for disabled accounts', async () => {
     renderUsers();
     const pending = await row('anna@example.com');
-    expect(within(pending).queryByRole('button', { name: /^Khóa/ })).not.toBeInTheDocument();
+    expect(within(await opened(pending)).queryByRole('button', { name: /^Khóa/ })).not.toBeInTheDocument();
+    expect(await rowAction('Khóa bob@example.com')).toBeInTheDocument();
     expect(
-      within(await row('bob@example.com')).getByRole('button', { name: 'Khóa bob@example.com' }),
-    ).toBeInTheDocument();
-    expect(
-      within(await row('bob@example.com')).queryByRole('button', { name: /Mở khóa/ }),
+      within(await opened(await row('bob@example.com'))).queryByRole('button', { name: /Mở khóa/ }),
     ).not.toBeInTheDocument();
-    expect(
-      within(await row('carl@example.com')).getByRole('button', { name: 'Mở khóa carl@example.com' }),
-    ).toBeInTheDocument();
+    expect(await rowAction('Mở khóa carl@example.com')).toBeInTheDocument();
   });
 
   it('asks before disabling, with the 15-minute note', async () => {
@@ -162,7 +173,7 @@ describe('UsersPage disable and enable (spec 003 US6)', () => {
       'POST /admin/users/id-bob/disable': [json(200, user('bob@example.com', 'disabled'))],
     });
     const u = userEvent.setup();
-    await u.click(await screen.findByRole('button', { name: 'Khóa bob@example.com' }));
+    await u.click(await rowAction('Khóa bob@example.com'));
     expect(screen.getByRole('dialog')).toHaveTextContent(
       'Khóa tài khoản bob@example.com? Người dùng sẽ bị đăng xuất trong tối đa 15 phút.',
     );
@@ -193,7 +204,7 @@ describe('UsersPage daily quota (spec 004 US2, T047)', () => {
       'PUT /admin/users/id-anna/daily-quota': [json(200, withQuota[0])],
     });
     const u = userEvent.setup();
-    await u.click(await screen.findByRole('button', { name: 'Đặt số bài mỗi ngày anna@example.com' }));
+    await u.click(await rowAction('Đặt số bài mỗi ngày anna@example.com'));
     const dialog = screen.getByRole('dialog');
     expect(within(dialog).getByRole('radio', { name: /Mặc định/ })).toBeChecked();
     await u.click(within(dialog).getByRole('radio', { name: 'Số bài' }));
@@ -223,7 +234,7 @@ describe('UsersPage daily quota (spec 004 US2, T047)', () => {
       'PUT /admin/users/id-bob/daily-quota': [json(200, withQuota[1])],
     });
     const u = userEvent.setup();
-    await u.click(await screen.findByRole('button', { name: 'Đặt số bài mỗi ngày bob@example.com' }));
+    await u.click(await rowAction('Đặt số bài mỗi ngày bob@example.com'));
     expect(within(screen.getByRole('dialog')).getByLabelText(/Số bài mỗi ngày/)).toHaveValue(3);
     await u.click(within(screen.getByRole('dialog')).getByRole('radio', { name: 'Không giới hạn' }));
     await u.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Lưu' }));
@@ -232,7 +243,7 @@ describe('UsersPage daily quota (spec 004 US2, T047)', () => {
       mode: 'unlimited',
     });
 
-    await u.click(screen.getByRole('button', { name: 'Đặt số bài mỗi ngày bob@example.com' }));
+    await u.click(await rowAction('Đặt số bài mỗi ngày bob@example.com'));
     await u.click(within(screen.getByRole('dialog')).getByRole('radio', { name: /Mặc định/ }));
     await u.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Lưu' }));
     await waitFor(() => expect(calls(fetch, '/api/admin/users/id-bob/daily-quota')).toHaveLength(2));
@@ -247,7 +258,7 @@ describe('UsersPage daily quota (spec 004 US2, T047)', () => {
       'PUT /admin/users/id-anna/daily-quota': [codedProblem(422, 'invalid_quota')],
     });
     const u = userEvent.setup();
-    await u.click(await screen.findByRole('button', { name: 'Đặt số bài mỗi ngày anna@example.com' }));
+    await u.click(await rowAction('Đặt số bài mỗi ngày anna@example.com'));
     await u.click(within(screen.getByRole('dialog')).getByRole('radio', { name: 'Không giới hạn' }));
     await u.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Lưu' }));
     expect(await within(screen.getByRole('dialog')).findByRole('alert')).toHaveTextContent(
@@ -260,7 +271,7 @@ describe('UsersPage set password (spec 003 US7)', () => {
   it('checks the two fields, then saves and closes', async () => {
     const { fetch } = renderUsers({ 'POST /admin/users/id-bob/password': [noContent()] });
     const u = userEvent.setup();
-    await u.click(await screen.findByRole('button', { name: 'Đặt mật khẩu mới bob@example.com' }));
+    await u.click(await rowAction('Đặt mật khẩu mới bob@example.com'));
     const dialog = screen.getByRole('dialog');
 
     await u.type(within(dialog).getByLabelText('Mật khẩu mới'), 'short');
@@ -310,13 +321,13 @@ describe('UsersPage library access (spec 004 US3, T049)', () => {
     expect(within(anna).getByText('Không')).toBeInTheDocument();
     expect(within(await row('bob@example.com')).getByText('Có')).toBeInTheDocument();
 
-    await u.click(within(anna).getByRole('button', { name: 'Bật thư viện anna@example.com' }));
+    await u.click(await rowAction('Bật thư viện anna@example.com'));
     const dialog = screen.getByRole('dialog');
     expect(dialog).toHaveTextContent('Cho anna@example.com xem thư viện?');
     await u.click(within(dialog).getByRole('button', { name: 'Hủy' }));
     expect(puts(fetch)).toHaveLength(0);
 
-    await u.click(within(anna).getByRole('button', { name: 'Bật thư viện anna@example.com' }));
+    await u.click(await rowAction('Bật thư viện anna@example.com'));
     await u.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Bật thư viện' }));
     expect(await screen.findByRole('status')).toHaveTextContent('Đã cho anna@example.com xem thư viện.');
     expect(puts(fetch)).toHaveLength(1);
@@ -329,11 +340,13 @@ describe('UsersPage library access (spec 004 US3, T049)', () => {
       'PUT /admin/users/id-bob/library-access': [json(200, { ...ACCESS_USERS[1], libraryAccess: false })],
     });
     const u = userEvent.setup();
-    const bob = await row('bob@example.com');
+    await row('bob@example.com');
     expect(
-      within(await row('carl@example.com')).queryByRole('button', { name: /^(Bật|Tắt) thư viện carl/ }),
+      within(await opened(await row('carl@example.com'))).queryByRole('button', {
+        name: /^(Bật|Tắt) thư viện carl/,
+      }),
     ).not.toBeInTheDocument();
-    await u.click(within(bob).getByRole('button', { name: 'Tắt thư viện bob@example.com' }));
+    await u.click(await rowAction('Tắt thư viện bob@example.com'));
     expect(screen.getByRole('dialog')).toHaveTextContent('tiến độ vẫn được giữ');
     await u.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Tắt thư viện' }));
     await waitFor(() => expect(puts(fetch)).toHaveLength(1));
@@ -372,11 +385,7 @@ describe('UsersPage move lessons to library (spec 004 US5, T066)', () => {
   };
   const moves = (fetch: ReturnType<typeof mockBackend>) => calls(fetch, '/api/admin/library/move');
   const openMove = async (u: ReturnType<typeof userEvent.setup>) => {
-    await u.click(
-      within(await row('bob@example.com')).getByRole('button', {
-        name: 'Chuyển bài vào thư viện bob@example.com',
-      }),
-    );
+    await u.click(await rowAction('Chuyển bài vào thư viện bob@example.com'));
     return screen.getByRole('dialog');
   };
 
@@ -473,23 +482,19 @@ describe('UsersPage moderator role (spec 005 US1, T035)', () => {
   it('offers "Đặt làm moderator" only on active non-moderators and "Bỏ quyền moderator" on moderators', async () => {
     renderUsers({ 'GET /admin/users': [page(ROLE_USERS)] });
     const anna = await row('anna@example.com');
+    expect(await rowAction('Đặt làm moderator anna@example.com')).toBeInTheDocument();
     expect(
-      within(anna).getByRole('button', { name: 'Đặt làm moderator anna@example.com' }),
-    ).toBeInTheDocument();
-    expect(within(anna).queryByRole('button', { name: /Bỏ quyền moderator/ })).not.toBeInTheDocument();
+      within(await opened(anna)).queryByRole('button', { name: /Bỏ quyền moderator/ }),
+    ).not.toBeInTheDocument();
     const bob = await row('bob@example.com');
+    expect(await rowAction('Bỏ quyền moderator bob@example.com')).toBeInTheDocument();
     expect(
-      within(bob).getByRole('button', { name: 'Bỏ quyền moderator bob@example.com' }),
-    ).toBeInTheDocument();
-    expect(within(bob).queryByRole('button', { name: /Đặt làm moderator/ })).not.toBeInTheDocument();
+      within(await opened(bob)).queryByRole('button', { name: /Đặt làm moderator/ }),
+    ).not.toBeInTheDocument();
     // a disabled moderator can still lose the role; a pending account cannot get it
+    expect(await rowAction('Bỏ quyền moderator carl@example.com')).toBeInTheDocument();
     expect(
-      within(await row('carl@example.com')).getByRole('button', {
-        name: 'Bỏ quyền moderator carl@example.com',
-      }),
-    ).toBeInTheDocument();
-    expect(
-      within(await row('dan@example.com')).queryByRole('button', { name: /moderator/ }),
+      within(await opened(await row('dan@example.com'))).queryByRole('button', { name: /moderator/ }),
     ).not.toBeInTheDocument();
   });
 
@@ -499,15 +504,15 @@ describe('UsersPage moderator role (spec 005 US1, T035)', () => {
       'PUT /admin/users/id-anna/moderator': [json(200, { ...ROLE_USERS[0], isModerator: true })],
     });
     const u = userEvent.setup();
-    const anna = await row('anna@example.com');
-    await u.click(within(anna).getByRole('button', { name: 'Đặt làm moderator anna@example.com' }));
+    await row('anna@example.com');
+    await u.click(await rowAction('Đặt làm moderator anna@example.com'));
     const dialog = screen.getByRole('dialog');
     expect(dialog).toHaveTextContent('Cho anna@example.com quyền sửa bài trong thư viện và xem báo cáo?');
     await u.click(within(dialog).getByRole('button', { name: 'Hủy' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(puts(fetch)).toHaveLength(0);
 
-    await u.click(within(anna).getByRole('button', { name: 'Đặt làm moderator anna@example.com' }));
+    await u.click(await rowAction('Đặt làm moderator anna@example.com'));
     const before = gets(fetch).length;
     await u.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Đặt làm moderator' }));
     await waitFor(() => expect(puts(fetch)).toHaveLength(1));
@@ -522,11 +527,7 @@ describe('UsersPage moderator role (spec 005 US1, T035)', () => {
       'PUT /admin/users/id-bob/moderator': [json(200, { ...ROLE_USERS[1], isModerator: false })],
     });
     const u = userEvent.setup();
-    await u.click(
-      within(await row('bob@example.com')).getByRole('button', {
-        name: 'Bỏ quyền moderator bob@example.com',
-      }),
-    );
+    await u.click(await rowAction('Bỏ quyền moderator bob@example.com'));
     await waitFor(() => expect(puts(fetch)).toHaveLength(1));
     expect(JSON.parse(String((puts(fetch)[0]![1] as RequestInit).body))).toEqual({ enabled: false });
   });
@@ -537,11 +538,7 @@ describe('UsersPage moderator role (spec 005 US1, T035)', () => {
       'PUT /admin/users/id-anna/moderator': [codedProblem(409, 'not_active')],
     });
     const u = userEvent.setup();
-    await u.click(
-      within(await row('anna@example.com')).getByRole('button', {
-        name: 'Đặt làm moderator anna@example.com',
-      }),
-    );
+    await u.click(await rowAction('Đặt làm moderator anna@example.com'));
     const before = gets(fetch).length;
     await u.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Đặt làm moderator' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(
@@ -592,5 +589,36 @@ describe('UsersPage admin design system (fast 20261220-192028)', () => {
     const badge = within(await row('bob@example.com')).getByText('Moderator');
     expect(badge.tagName).toBe('SPAN');
     expect(badge.className).toMatch(/brand-pink/);
+  });
+});
+
+describe('UsersPage row actions in a menu (fast 20261225-114838)', () => {
+  it('shows only "Thao tác" in an active row; the actions appear when the menu opens', async () => {
+    renderUsers();
+    const bob = await row('bob@example.com');
+    const menu = within(bob).getByRole('button', { name: 'Thao tác cho bob@example.com' });
+    expect(menu).toHaveAttribute('aria-expanded', 'false');
+    expect(within(bob).queryByRole('button', { name: 'Khóa bob@example.com' })).not.toBeInTheDocument();
+    expect(
+      within(bob).queryByRole('button', { name: 'Đặt mật khẩu mới bob@example.com' }),
+    ).not.toBeInTheDocument();
+    await userEvent.setup().click(menu);
+    expect(menu).toHaveAttribute('aria-expanded', 'true');
+    expect(within(bob).getByRole('button', { name: 'Khóa bob@example.com' })).toBeInTheDocument();
+    expect(within(bob).getByRole('button', { name: 'Đặt mật khẩu mới bob@example.com' })).toBeInTheDocument();
+    expect(
+      within(bob).getByRole('button', { name: 'Chuyển bài vào thư viện bob@example.com' }),
+    ).toBeInTheDocument();
+  });
+
+  it('keeps "Duyệt" visible for a pending account and puts "Từ chối" in the menu', async () => {
+    renderUsers();
+    const anna = await row('anna@example.com');
+    expect(within(anna).getByRole('button', { name: 'Duyệt anna@example.com' })).toBeInTheDocument();
+    expect(within(anna).queryByRole('button', { name: 'Từ chối anna@example.com' })).not.toBeInTheDocument();
+    await userEvent
+      .setup()
+      .click(within(anna).getByRole('button', { name: 'Thao tác cho anna@example.com' }));
+    expect(within(anna).getByRole('button', { name: 'Từ chối anna@example.com' })).toBeInTheDocument();
   });
 });

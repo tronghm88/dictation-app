@@ -46,6 +46,8 @@
   --color-on-danger: #ffffff;
   --radius: 8px;
   --shadow-dialog: 0 20px 40px rgb(15 23 42 / 0.18);
+  /* Lucide chevron-down in --color-muted (light); a data URL cannot read CSS variables. */
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%235B6475' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
 
   --font-head: 'Be Vietnam Pro', 'Inter Variable', Inter, system-ui, sans-serif;
   --font-body: 'Inter Variable', Inter, system-ui, sans-serif;
@@ -95,6 +97,7 @@
   --color-focus: #93c5fd;
   --color-on-danger: #1b0b0b;
   --shadow-dialog: 0 20px 40px rgb(0 0 0 / 0.45);
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2394A3B8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
 
   color-scheme: dark;
 }
@@ -174,6 +177,52 @@
   background: var(--color-panel);
   color: var(--color-text);
   border-color: var(--color-line);
+}
+
+/* Select boxes (MASTER.md §5 Select; fast 20261225-114838): own chevron, token colours. */
+[data-admin-theme] select,
+[data-admin-theme] select.input {
+  appearance: none;
+  min-height: 36px;
+  padding: 0 36px 0 12px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius);
+  background-color: var(--color-panel);
+  background-image: var(--select-chevron);
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  background-size: 16px 16px;
+  color: var(--color-text);
+  line-height: 1.4;
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+[data-admin-theme] select:hover:not(:disabled) {
+  border-color: var(--color-muted);
+}
+
+[data-admin-theme] select:focus-visible {
+  border-color: var(--color-primary);
+}
+
+[data-admin-theme] select:disabled {
+  opacity: 0.6;
+  background-color: var(--color-hover);
+  cursor: not-allowed;
+}
+
+[data-admin-theme] select[multiple],
+[data-admin-theme] select[size]:not([size='1']) {
+  padding: 4px;
+  background-image: none;
+}
+
+[data-admin-theme] select option {
+  background: var(--color-panel);
+  color: var(--color-text);
 }
 
 [data-admin-theme] .input:hover {

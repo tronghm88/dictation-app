@@ -413,6 +413,92 @@
   padding: 12px 20px 16px;
 }
 
+/* Row-action menu (ActionMenu.tsx) */
+.menu {
+  display: inline-block;
+}
+
+.menuTrigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius);
+  background: var(--color-panel);
+  color: var(--color-text);
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease;
+}
+
+.menuTrigger:hover,
+.menuTrigger[aria-expanded='true'] {
+  background: var(--color-hover);
+  border-color: var(--color-muted);
+}
+
+.menuPanel {
+  position: fixed;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  min-width: 220px;
+  max-width: min(320px, calc(100vw - 8px));
+  padding: 4px;
+  background: var(--color-panel);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-dialog);
+}
+
+/* Items: the row's own buttons, shown as menu rows. Two classes beat `[data-admin-theme] .btn`. */
+.menuPanel.menuPanel :global(button) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 36px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 400;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.menuPanel.menuPanel :global(button:hover:not(:disabled)),
+.menuPanel.menuPanel :global(button:focus-visible) {
+  background: var(--color-hover);
+}
+
+.menuPanel.menuPanel :global(button:disabled) {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* A destructive item: red text and icon (the text names the action, so colour is not alone). */
+.menuPanel.menuPanel :global(button[data-danger]) {
+  color: var(--color-red);
+}
+
+.menuSeparator {
+  height: 1px;
+  margin: 4px 0;
+  background: var(--color-line);
+}
+
 .srOnly {
   position: absolute;
   width: 1px;

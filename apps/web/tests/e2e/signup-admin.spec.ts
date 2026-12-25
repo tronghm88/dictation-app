@@ -183,7 +183,9 @@ test('sign up, approval, sign-in and disable', async ({ browser }) => {
   await expect(learner).toHaveURL(/\/videos$/);
   await expect(learner.getByRole('heading', { name: 'Luyện nghe', exact: true })).toBeVisible();
 
-  // 5. The admin disables the account (with confirmation)
+  // 5. The admin disables the account (with confirmation); row actions are in the row's menu
+  //    (fast 20261225-114838)
+  await admin.getByRole('button', { name: 'Thao tác cho anna@example.com' }).click();
   await admin.getByRole('button', { name: 'Khóa anna@example.com' }).click();
   await expect(admin.getByRole('dialog')).toContainText('Người dùng sẽ bị đăng xuất trong tối đa 15 phút.');
   await admin.getByRole('dialog').getByRole('button', { name: 'Khóa' }).click();
