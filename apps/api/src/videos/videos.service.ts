@@ -52,6 +52,8 @@ export interface VideoDto {
   levelEstimate: LevelEstimateSummary | null;
   /** spec 004 FR-034, FR-038: library lessons only, else [] */
   tags: string[];
+  /** fast 20261226-062710: the viewer's own category of an own lesson */
+  myCategoryId: string | null;
   /** spec 004 FR-017: own lessons only; the latest library suggestion of this lesson */
   suggestion: { status: SuggestionStatus } | null;
 }
@@ -127,6 +129,7 @@ export function toVideoDto(v: VideoRow, viewerId: string, state: LessonState = N
     progress: state.progress,
     cancellable: state.cancellable,
     category: !mine && v.category ? { id: v.category.id, name: v.category.name } : null,
+    myCategoryId: mine ? v.learnerCategoryId : null,
     level: mine ? null : v.cefrLevel,
     tags: mine ? [] : v.tags,
     suggestion: suggestion ? { status: suggestion.status } : null,

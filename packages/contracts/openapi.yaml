@@ -236,6 +236,55 @@ paths:
       responses:
         '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/LibraryCategories' } } } }
         '404': { $ref: '#/components/responses/Problem' }
+  /me/categories:
+    get:
+      summary: The learner's own categories, oldest first (fast 20261226-062710)
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/MyCategories' } } } }
+    post:
+      summary: Add an own category (fast 20261226-062710)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/MyCategoryName' } } }
+      responses:
+        '201': { description: Added, content: { application/json: { schema: { $ref: '#/components/schemas/MyCategory' } } } }
+        '409': { description: 'Code category_exists (without regard to letter case), or category_limit with `limit` (at most 50)', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+        '422': { description: Name not 1 to 60 characters after trimming, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+  /me/categories/{id}:
+    patch:
+      summary: Rename an own category (fast 20261226-062710)
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/MyCategoryName' } } }
+      responses:
+        '200': { description: Renamed, content: { application/json: { schema: { $ref: '#/components/schemas/MyCategory' } } } }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { description: Code category_exists, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+        '422': { description: Name not 1 to 60 characters after trimming, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+    delete:
+      summary: Delete an own category; its lessons stay, without a category (fast 20261226-062710)
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      responses:
+        '204': { description: Deleted }
+        '404': { $ref: '#/components/responses/Problem' }
+  /videos/{id}/category:
+    put:
+      summary: Put an own lesson into an own category, or into none (fast 20261226-062710)
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [categoryId]
+              properties: { categoryId: { type: [string, 'null'], format: uuid, description: null removes the lesson from its category } }
+      responses:
+        '204': { description: Saved }
+        '404': { description: Not an own lesson, or not an own category; nothing changed, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+        '422': { description: Missing or malformed categoryId, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
   /me/limits:
     get:
       summary: The learner's daily lesson quota and length limits (spec 004 FR-022)
@@ -2099,6 +2148,7 @@ components:
         createdAt: { type: string, format: date-time }
         origin: { type: string, enum: [mine, library], description: 'List label (spec 004 FR-005); a lesson moved from me shows library' }
         category: { description: Library lessons only, oneOf: [ { $ref: '#/components/schemas/Category' }, { type: 'null' } ] }
+        myCategoryId: { type: [string, 'null'], format: uuid, description: 'Own lessons only: the learner''s own category, else null (fast 20261226-062710)' }
         level: { description: 'Library lessons: the admin-confirmed level only; own lessons: null', oneOf: [ { $ref: '#/components/schemas/Cefr' }, { type: 'null' } ] }
         levelEstimate: { description: Own lessons only (FR-043); never sent for library lessons, oneOf: [ { $ref: '#/components/schemas/LevelEstimateSummary' }, { type: 'null' } ] }
         tags: { type: array, description: 'Library lessons only, else []', items: { type: string } }
@@ -2152,6 +2202,24 @@ components:
         categories: { type: array, items: { $ref: '#/components/schemas/Category' } }
         levels: { type: array, items: { $ref: '#/components/schemas/Cefr' } }
         tags: { type: array, items: { type: string } }
+    MyCategory:
+      type: object
+      additionalProperties: false
+      required: [id, name]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string, minLength: 1, maxLength: 60 }
+    MyCategories:
+      type: object
+      additionalProperties: false
+      required: [categories]
+      properties:
+        categories: { type: array, items: { $ref: '#/components/schemas/MyCategory' } }
+    MyCategoryName:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties: { name: { type: string, description: 1 to 60 characters after trimming } }
     LibraryCategories:
       type: object
       additionalProperties: false
