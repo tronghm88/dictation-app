@@ -696,8 +696,10 @@ def test_a_failing_stage_call_does_not_fail_the_job(tmp_path, error):
     assert len(h.client.stages) == 7
 
 
-def test_daily_video_limit_default_is_50():
-    assert WorkerConfig().dailyVideoLimit == 50
+def test_daily_video_limit_default_is_no_limit():
+    """fast 20261225-220000: only the api cap limits jobs unless the machine sets its own."""
+    assert WorkerConfig().dailyVideoLimit is None
+    assert WorkerConfig.model_validate({}).dailyVideoLimit is None
 
 
 # ---- level estimate (spec 004 US7, T072) ---------------------------------------------------
@@ -1083,4 +1085,14 @@ def test_daily_video_limit_null_means_no_limit(tmp_path):
     h2 = Harness(tmp_path / "b", jobs=[job(), job()], limit=None)
     runner = h2.runner(delay=False)
     assert runner.run_cycle() is CycleResult.JOB_DONE
+    assert runner.run_cycle() is CycleResult.JOB_DONE
+
+
+def test_without_a_machine_limit_the_worker_claims_past_50_jobs(tmp_path):
+    """fast 20261225-220000: no `dailyVideoLimit` key → only the api cap can stop the worker."""
+    h = Harness(tmp_path, jobs=[job()])
+    h.config = WorkerConfig.model_validate({"randomDelayMaxS": 0})
+    runner = h.runner(delay=False)
+    for _ in range(50):
+        runner.counter.increment()
     assert runner.run_cycle() is CycleResult.JOB_DONE

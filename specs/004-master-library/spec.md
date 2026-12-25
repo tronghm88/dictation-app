@@ -489,8 +489,11 @@ the learner sees "Estimated level" on their own lesson.
   is reached, waiting jobs MUST stay queued and start after the next day begins. When the
   operator sets `WORKER_DAILY_JOB_CAP` with an empty value there is no daily cap: every waiting
   job may be claimed, claims are still counted per day, and the playlist daily budget still
-  applies; when it is not set the cap is 50. On a worker machine, `"dailyVideoLimit": null`
-  means no machine limit (a missing key means 50). (changed 2026-12-25, #20261225-121500,
+  applies; when it is not set the cap is 50. On a worker machine, a missing `dailyVideoLimit`
+  or `"dailyVideoLimit": null` means no machine limit, so only the api cap applies; a number
+  limits that machine and `0` pauses it (changed 2026-12-25, #20261225-220000,
+  specs/fast/20261225-220000-worker-no-default-limit; was: "On a worker machine,
+  `"dailyVideoLimit": null` means no machine limit (a missing key means 50)."). (changed 2026-12-25, #20261225-121500,
   specs/fast/20261225-121500-unlimited-worker-daily-cap; was: "The worker MUST start at most the
   configured number of jobs per day (default 50) across all learners and the library, and MUST
   take waiting jobs oldest first. When the cap is reached, waiting jobs MUST stay queued and
