@@ -486,9 +486,16 @@ the learner sees "Estimated level" on their own lesson.
   the browser reports.
 - **FR-027**: The worker MUST start at most the configured number of jobs per day (default 50)
   across all learners and the library, and MUST take waiting jobs oldest first. When the cap
-  is reached, waiting jobs MUST stay queued and start after the next day begins. Library jobs
-  and learner jobs share this one queue with no priority between them. This replaces the old
-  per-machine daily video limit of 1.
+  is reached, waiting jobs MUST stay queued and start after the next day begins. When the
+  operator sets `WORKER_DAILY_JOB_CAP` with an empty value there is no daily cap: every waiting
+  job may be claimed, claims are still counted per day, and the playlist daily budget still
+  applies; when it is not set the cap is 50. On a worker machine, `"dailyVideoLimit": null`
+  means no machine limit (a missing key means 50). (changed 2026-12-25, #20261225-121500,
+  specs/fast/20261225-121500-unlimited-worker-daily-cap; was: "The worker MUST start at most the
+  configured number of jobs per day (default 50) across all learners and the library, and MUST
+  take waiting jobs oldest first. When the cap is reached, waiting jobs MUST stay queued and
+  start after the next day begins.") Library jobs and learner jobs share this one queue with no
+  priority between them. This replaces the old per-machine daily video limit of 1.
 - **FR-028**: For each of their lessons that is not ready yet, the learner MUST see its current
   stage on screen — waiting (with how many lessons are before theirs, and a note when the daily
   worker cap delays it), preparing (with the current step, for example "transcribing" or

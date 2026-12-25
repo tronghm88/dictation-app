@@ -47,8 +47,8 @@ zone) stops the start-up with the variable name.
 | `LIBRARY_ENABLED` | no | `false` | spec 004: the master library for learners. Keep `false` until it is opened to a private group |
 | `LESSON_DAILY_QUOTA_DEFAULT` | no | `1` | new lessons one learner may add per quota day (YouTube link or audio file); min `0`. The admin can set another value per learner |
 | `QUOTA_TIME_ZONE` | no | `Asia/Ho_Chi_Minh` | IANA time zone name; the quota day and the worker cap day start at 00:00 in this zone |
-| `WORKER_DAILY_JOB_CAP` | no | `50` | jobs all workers together may claim per quota day (every claim counts, also a retry); then `GET /api/ingest/jobs/next` answers `204` with `X-Daily-Cap-Reached: 1`. min `1` |
-| `PLAYLIST_DAILY_BUDGET` | no | `10` | playlist videos all imports together may start per quota day (spec 006 FR-026); only slots no single job needs are used; at most `WORKER_DAILY_JOB_CAP` (start-up fails otherwise). min `0` (`0` pauses every import) |
+| `WORKER_DAILY_JOB_CAP` | no | `50` | jobs all workers together may claim per quota day (every claim counts, also a retry); then `GET /api/ingest/jobs/next` answers `204` with `X-Daily-Cap-Reached: 1`. min `1`. Set but empty (`WORKER_DAILY_JOB_CAP=`) = **no cap**, for development only: claims are still counted, `PLAYLIST_DAILY_BUDGET` still applies. Not set = `50` |
+| `PLAYLIST_DAILY_BUDGET` | no | `10` | playlist videos all imports together may start per quota day (spec 006 FR-026); only slots no single job needs are used; at most `WORKER_DAILY_JOB_CAP` when there is a cap (start-up fails otherwise). min `0` (`0` pauses every import) |
 | `PLAYLIST_MAX_ITEMS` | no | `200` | videos read from one playlist or channel (a channel: the newest; a playlist: the first in its own order). `1`–`500` |
 | `YOUTUBE_COOLDOWN_HOURS` | no | `24` | first cool-down of a device after YouTube limits it; doubled for each earlier cool-down in 7 days. `1`–`168` |
 | `YOUTUBE_COOLDOWN_MAX_DAYS` | no | `7` | longest cool-down. `1`–`30` |

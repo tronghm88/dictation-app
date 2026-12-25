@@ -252,7 +252,10 @@ def serve(*, token_store: TokenStore, config_dir: Path | None, steps_factory: St
                 "jobType": runner.current_job_type,
                 "stage": runner.current_stage,
                 "doneToday": done,
-                "limitLeftToday": max(0, config.dailyVideoLimit - done),
+                # None = no machine limit (fast 20261225-121500)
+                "limitLeftToday": None
+                if config.dailyVideoLimit is None
+                else max(0, config.dailyVideoLimit - done),
                 "cooldownUntil": _iso(runner.cooldown_until()),
             }
 
@@ -298,6 +301,8 @@ def status(*, config_dir: Path | None) -> int:
     done, left = data.get("doneToday"), data.get("limitLeftToday")
     if isinstance(done, int) and isinstance(left, int):
         print(f"Today: {done} jobs, {left} left")
+    elif isinstance(done, int) and "limitLeftToday" in data and left is None:
+        print(f"Today: {done} jobs, no limit")
     until = data.get("cooldownUntil")
     print(f"YouTube: paused until {_local_time(until)} (cool-down)" if until else "YouTube: allowed")
     print(f"Last error: {data.get('lastError') or '—'}")

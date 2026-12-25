@@ -5998,7 +5998,8 @@ export interface components {
             queuedTotal: number;
             today: {
                 claimed: number;
-                cap: number;
+                /** @description null = no daily cap (WORKER_DAILY_JOB_CAP set but empty) */
+                cap: number | null;
             };
         };
         AdminCategory: {

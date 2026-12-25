@@ -366,7 +366,8 @@ progress view shows 5 of 5 done.
   FR-006): same pipeline, same rules, no learner quota, in the chosen category.
 - **FR-026**: There MUST be one playlist daily budget for the whole system (default 10 videos per
   local day; an api server setting changed by the operator, like `WORKER_DAILY_JOB_CAP`, from 0 to
-  the api daily cap; the import pages show the current value read-only, and the admin cannot edit
+  the api daily cap, with no upper bound when the api has no daily cap (changed 2026-12-25,
+  #20261225-121500; was: "from 0 to the api daily cap"); the import pages show the current value read-only, and the admin cannot edit
   it in the UI). Playlist videos MUST
   also count toward the machine's daily limit and the api's daily cap. Single jobs (learner files
   and links, admin single links, re-estimates, moderator enrichments) MUST always be claimed
@@ -410,7 +411,8 @@ progress view shows 5 of 5 done.
   in the navigation, that shows the jobs being processed now (type, stage, worker device, start
   time, attempt), then the queued jobs in the order the worker will receive them (single jobs
   before playlist videos, then oldest first; at most 100, with the total), and today's claimed
-  jobs against `WORKER_DAILY_JOB_CAP`. It refreshes every 30 seconds. A learner's job shows only
+  jobs against `WORKER_DAILY_JOB_CAP` ("Hôm nay: N job (không giới hạn)" when there is no cap;
+  changed 2026-12-25, #20261225-121500). It refreshes every 30 seconds. A learner's job shows only
   "Bài của người dùng" with its type, state and times: no lesson title, error text or account.
   (added 2026-12-25, #20261225-073446, specs/fast/20261225-073446-admin-job-queue-page)
 - **FR-035**: Logs MUST contain the import id, counts, video ids and reasons; never the device

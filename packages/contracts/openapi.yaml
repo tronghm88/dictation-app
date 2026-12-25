@@ -1904,7 +1904,7 @@ components:
           required: [claimed, cap]
           properties:
             claimed: { type: integer, minimum: 0 }
-            cap: { type: integer, minimum: 1 }
+            cap: { type: [integer, 'null'], minimum: 1, description: 'null = no daily cap (WORKER_DAILY_JOB_CAP set but empty)' }
     AdminCategory:
       type: object
       additionalProperties: false

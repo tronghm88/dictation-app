@@ -46,6 +46,11 @@ describe('JobsPage (fast 20261225-073446)', () => {
     expect(screen.getByText('Hôm nay: 18 / 50 job')).toBeInTheDocument();
   });
 
+  it('fast 20261225-121500: shows "không giới hạn" when there is no daily cap', async () => {
+    renderJobs({ processing: [], queued: [], queuedTotal: 0, today: { claimed: 18, cap: null } });
+    expect(await screen.findByText('Hôm nay: 18 job (không giới hạn)')).toBeInTheDocument();
+  });
+
   it('lists the processing job with its device and stage, and the queue with positions', async () => {
     renderJobs({
       processing: [

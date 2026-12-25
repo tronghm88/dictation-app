@@ -306,7 +306,8 @@ class Runner:
         with hold_run_lock(self.state_dir) as acquired:
             if not acquired:
                 return CycleResult.LOCK_BUSY
-            if self.counter.count() >= self.config.dailyVideoLimit:
+            limit = self.config.dailyVideoLimit
+            if limit is not None and self.counter.count() >= limit:
                 return CycleResult.LIMIT_REACHED
             try:
                 job = self.client.next_job(self.job_types())
@@ -343,11 +344,11 @@ class Runner:
     def _run(self) -> RunSummary:
         limit = self.config.dailyVideoLimit
         done = self.counter.count()
-        if done >= limit:
+        if limit is not None and done >= limit:
             log.info("daily limit reached (%d of %d); exiting", done, limit)
             return RunSummary(skipped="daily limit reached")
         summary = RunSummary()
-        while done + summary.processed < limit:
+        while limit is None or done + summary.processed < limit:
             try:
                 job = self.client.next_job(self.job_types())
             except DailyCapReached:

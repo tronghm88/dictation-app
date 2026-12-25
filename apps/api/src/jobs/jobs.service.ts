@@ -186,18 +186,19 @@ export class JobsService {
     // conditional upsert is serialised on the day row; no row back = full, and throwing rolls
     // the claim back.
     const playlist = job.playlistItemId != null;
+    const cap = this.config.worker.dailyJobCap; // null = no cap (fast 20261225-121500)
     const counted = await tx.$queryRaw<Array<{ claimed: number }>>`
       INSERT INTO worker_day_counts (day, claimed, playlist_claimed) VALUES (${day}::date, 1, ${playlist ? 1 : 0})
       ON CONFLICT (day) DO UPDATE
       SET claimed = worker_day_counts.claimed + 1,
           playlist_claimed = worker_day_counts.playlist_claimed + ${playlist ? 1 : 0}
-      WHERE worker_day_counts.claimed < ${this.config.worker.dailyJobCap}
+      WHERE (${cap}::int IS NULL OR worker_day_counts.claimed < ${cap}::int)
         AND (${!playlist}::boolean OR worker_day_counts.playlist_claimed < ${budget})
       RETURNING claimed`;
     if (counted.length === 0) {
       const [full] = await tx.$queryRaw<Array<{ claimed: number }>>`
         SELECT claimed FROM worker_day_counts WHERE day = ${day}::date`;
-      if (!playlist || (full?.claimed ?? 0) >= this.config.worker.dailyJobCap) throw new DailyCapReached();
+      if (!playlist || (cap !== null && (full?.claimed ?? 0) >= cap)) throw new DailyCapReached();
       throw new PlaylistBudgetReached();
     }
     const claimed = toRow(job);

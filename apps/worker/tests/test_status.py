@@ -87,3 +87,11 @@ def test_status_never_calls_the_api(tmp_path, monkeypatch, capsys):
     write_status(tmp_path)
     with hold_serve_lock(tmp_path):
         assert main(["status"], config_dir=tmp_path) == 0
+
+
+def test_no_machine_limit_is_shown(tmp_path, capsys):
+    """fast 20261225-121500: `dailyVideoLimit: null` → status.json has `limitLeftToday: null`."""
+    write_status(tmp_path, limitLeftToday=None)
+    with hold_serve_lock(tmp_path):
+        main(["status"], config_dir=tmp_path)
+    assert capsys.readouterr().out.splitlines()[2] == "Today: 7 jobs, no limit"

@@ -151,7 +151,8 @@ class WorkerConfig(BaseModel):
 
     # Machine safety limit for claimed jobs per local day (spec 004 R7). The api has its own
     # global cap (`WORKER_DAILY_JOB_CAP`, default 50); the lower of the two applies.
-    dailyVideoLimit: int = Field(default=50, ge=0)
+    # `null` = no machine limit (development; fast 20261225-121500).
+    dailyVideoLimit: int | None = Field(default=50, ge=0)
     randomDelayMaxS: float = Field(default=600.0, ge=0)
     asrModel: str | None = None
     alignModel: str | None = None

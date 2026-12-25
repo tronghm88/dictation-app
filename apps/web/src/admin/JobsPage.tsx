@@ -124,7 +124,11 @@ export function JobsPage() {
         description={
           data ? (
             <>
-              <span>{`Hôm nay: ${data.today.claimed} / ${data.today.cap} job`}</span>
+              <span>
+                {data.today.cap === null
+                  ? `Hôm nay: ${data.today.claimed} job (không giới hạn)`
+                  : `Hôm nay: ${data.today.claimed} / ${data.today.cap} job`}
+              </span>
               <span className={ui.muted}> · Tự cập nhật mỗi 30 giây.</span>
             </>
           ) : undefined

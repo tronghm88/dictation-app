@@ -130,7 +130,8 @@ export interface AppConfig {
   /** Daily lesson quota per learner (spec 004 research R6); the day starts at 00:00 in `timeZone`. */
   quota: { dailyDefault: number; timeZone: string };
   /** Jobs all workers may claim per quota day (spec 004 research R7). */
-  worker: { dailyJobCap: number };
+  /** `null` = no daily cap (`WORKER_DAILY_JOB_CAP` set but empty; fast 20261225-121500). */
+  worker: { dailyJobCap: number | null };
   /**
    * Playlist and channel imports (spec 006 research R4, R10): videos all imports together may
    * start per quota day (read-only in the admin area), and the most videos one import takes.
@@ -350,7 +351,8 @@ export function loadConfig(env: Env = process.env): AppConfig {
     trustProxy: trustProxy ?? false,
     library: { enabled: bool('LIBRARY_ENABLED', false) },
     quota: { dailyDefault: int('LESSON_DAILY_QUOTA_DEFAULT', 1, 0), timeZone: quotaTimeZone },
-    worker: { dailyJobCap: int('WORKER_DAILY_JOB_CAP', 50) },
+    // set but empty = no cap (development); not set = 50 (fast 20261225-121500)
+    worker: { dailyJobCap: env.WORKER_DAILY_JOB_CAP?.trim() === '' ? null : int('WORKER_DAILY_JOB_CAP', 50) },
     playlist: {
       dailyBudget: int('PLAYLIST_DAILY_BUDGET', 10, 0),
       maxItems: int('PLAYLIST_MAX_ITEMS', 200, 1, 500),
@@ -426,7 +428,7 @@ export function loadConfig(env: Env = process.env): AppConfig {
     defaults: structuredClone(SERVER_DEFAULTS) as ServerDefaults,
   };
 
-  if (config.playlist.dailyBudget > config.worker.dailyJobCap) {
+  if (config.worker.dailyJobCap !== null && config.playlist.dailyBudget > config.worker.dailyJobCap) {
     invalid.push('PLAYLIST_DAILY_BUDGET (at most WORKER_DAILY_JOB_CAP)');
   }
   if (config.quiz.minQuestions > config.quiz.maxQuestions) {

@@ -174,6 +174,18 @@ describe('GET /admin/jobs (fast 20261225-073446)', () => {
     expect(res.body.today).toEqual({ claimed: 18, cap: 50 });
   });
 
+  it('fast 20261225-121500: with WORKER_DAILY_JOB_CAP empty the cap is null', async () => {
+    const noCap = await createTestApp({ WORKER_DAILY_JOB_CAP: '' });
+    try {
+      await prisma.workerDayCount.create({ data: { day: quotaDayDate(new Date(), 'Asia/Ho_Chi_Minh'), claimed: 18 } });
+      const res = await request(noCap.getHttpServer()).get('/api/admin/jobs').set('Cookie', await adminLogin(noCap));
+      expectMatchesContract(res, 'GET', '/admin/jobs');
+      expect(res.body.today).toEqual({ claimed: 18, cap: null });
+    } finally {
+      await noCap.close();
+    }
+  });
+
   it('401 without an admin session', async () => {
     const res = await request(app.getHttpServer()).get('/api/admin/jobs');
     expect(res.status).toBe(401);
