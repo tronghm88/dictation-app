@@ -479,7 +479,16 @@ learner page shows a link to the admin area.
   colour alone. Brand colours MUST NOT be used for status.
 - **FR-054**: Each admin page MUST have one page title (h1) in a page header, its controls in a
   toolbar or form card, and its lists in a table card that scrolls inside itself on small
-  screens. Texts, actions and results of every page MUST stay as before.
+  screens. The page area MUST use the full width next to the sidebar (no fixed maximum width).
+  Where a table row has more than two actions, the row MUST show at most its main action and one
+  "Thao tác" menu button that holds the other actions (user list: "Duyệt" stays in the row for
+  pending accounts). Texts, actions and results of every page MUST stay as before.
+  (changed 2026-12-25, #20261225-114838; was: "Each admin page MUST have one page title (h1) in a
+  page header, its controls in a toolbar or form card, and its lists in a table card that scrolls
+  inside itself on small screens. Texts, actions and results of every page MUST stay as before.")
+- **FR-055**: Every select box in the admin area MUST use the design-system tokens (panel
+  background, line border, 8px radius, 36px height, own chevron, hover border, visible focus,
+  disabled look) in light and dark. (added 2026-12-25, #20261225-114838)
 
 ### Key Entities
 
