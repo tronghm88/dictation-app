@@ -47,6 +47,9 @@ describe('Admin shell (fast 20261220-192028 admin-ui)', () => {
       .getAllByRole('link')
       .map((l) => l.textContent);
     expect(names[0]).toBe('Tổng quan');
+    // fast 20261225-073446: the job queue page comes right after the Dashboard
+    expect(names[1]).toBe('Hàng đợi xử lý');
+    expect(within(nav).getByRole('link', { name: 'Hàng đợi xử lý' })).toHaveAttribute('href', '/admin/jobs');
     expect(names.indexOf('Nhập từ YouTube')).toBe(names.indexOf('Thư viện') + 1);
     expect(within(nav).getByRole('link', { name: 'Tổng quan' })).toHaveAttribute('href', '/admin/dashboard');
     expect(within(nav).getByRole('link', { name: 'Nhập từ YouTube' })).toHaveAttribute(

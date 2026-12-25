@@ -1585,6 +1585,18 @@ paths:
                 properties:
                   items: { type: array, items: { $ref: '#/components/schemas/DashboardWarning' } }
         '401': { $ref: '#/components/responses/Problem' }
+  /admin/jobs:
+    get:
+      tags: [admin]
+      security: [ { adminSession: [] } ]
+      summary: >-
+        The worker job queue, read-only (fast 20261225-073446): jobs being processed, then at most
+        100 queued jobs in claim order, and today's claimed jobs against the daily cap
+      responses:
+        '200':
+          description: OK
+          content: { application/json: { schema: { $ref: '#/components/schemas/AdminJobQueue' } } }
+        '401': { $ref: '#/components/responses/Problem' }
 
 components:
   securitySchemes:
@@ -1833,6 +1845,41 @@ components:
             importId: { type: string, format: uuid }
             title: { type: [string, 'null'] }
             failed: { type: integer, minimum: 1 }
+    AdminJob:
+      type: object
+      additionalProperties: false
+      description: >-
+        One queued or processing job. A learner's job (owner learner) has title null and carries
+        no account, lesson or error data (Constitution III).
+      required: [id, type, owner, title, stage, attempts, playlist, deviceName, createdAt, lockedAt]
+      properties:
+        id: { type: string, format: uuid }
+        type: { type: string, enum: [transcribe, transcribe_audio, estimate_level, enrich_sentences, list_youtube_source, create_quiz] }
+        owner: { type: string, enum: [library, learner] }
+        title:
+          type: [string, 'null']
+          description: Library jobs only - the lesson title (or YouTube id), or for a listing job the import title (or source id)
+        stage: { type: [string, 'null'], description: Last stage the worker reported }
+        attempts: { type: integer, minimum: 0 }
+        playlist: { type: boolean, description: A video of a playlist import (claimed after single jobs) }
+        deviceName: { type: [string, 'null'], description: The worker device holding a processing job }
+        createdAt: { type: string, format: date-time }
+        lockedAt: { type: [string, 'null'], format: date-time }
+    AdminJobQueue:
+      type: object
+      additionalProperties: false
+      required: [processing, queued, queuedTotal, today]
+      properties:
+        processing: { type: array, items: { $ref: '#/components/schemas/AdminJob' } }
+        queued: { type: array, maxItems: 100, items: { $ref: '#/components/schemas/AdminJob' } }
+        queuedTotal: { type: integer, minimum: 0 }
+        today:
+          type: object
+          additionalProperties: false
+          required: [claimed, cap]
+          properties:
+            claimed: { type: integer, minimum: 0 }
+            cap: { type: integer, minimum: 1 }
     AdminCategory:
       type: object
       additionalProperties: false

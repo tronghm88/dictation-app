@@ -45,6 +45,7 @@ const adminRoute: RouteObject = {
           lazy: async () => ({ Component: (await admin()).AdminLayout }),
           children: [
             { path: 'dashboard', lazy: async () => ({ Component: (await admin()).DashboardPage }) },
+            { path: 'jobs', lazy: async () => ({ Component: (await admin()).JobsPage }) },
             { path: 'users', lazy: async () => ({ Component: (await admin()).UsersPage }) },
             { path: 'library', lazy: async () => ({ Component: (await admin()).LibraryPage }) },
             {

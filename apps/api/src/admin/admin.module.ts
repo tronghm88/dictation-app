@@ -9,6 +9,8 @@ import { AdminAuthController } from './admin-auth.controller';
 import { AdminAuthService } from './admin-auth.service';
 import { AdminCategoriesController } from './admin-categories.controller';
 import { AdminCategoriesService } from './admin-categories.service';
+import { AdminJobsController } from './admin-jobs.controller';
+import { AdminJobsService } from './admin-jobs.service';
 import { AdminLibraryController, AdminTagsController } from './admin-library.controller';
 import { AdminLibraryService } from './admin-library.service';
 import { AdminSessionGuard } from './admin-session.guard';
@@ -35,6 +37,8 @@ import { AdminUsersService } from './admin-users.service';
     // spec 005 US5: the lesson editor and reports for the admin (LessonEditorModule services)
     AdminEditorController,
     AdminReportsController,
+    // fast 20261225-073446: the job queue page
+    AdminJobsController,
   ],
   providers: [
     AdminAuthService,
@@ -47,6 +51,8 @@ import { AdminUsersService } from './admin-users.service';
     AdminSuggestionsService,
     // spec 005 US5
     EditorAudioService,
+    // fast 20261225-073446
+    AdminJobsService,
   ],
   // spec 006: the playlist import module puts its admin routes behind the same session guard
   exports: [AdminAuthService, AdminSessionGuard],
