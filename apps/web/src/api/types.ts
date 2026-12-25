@@ -78,6 +78,7 @@ export type LibraryFilters = components['schemas']['LibraryFilters'];
 export type LibraryCategories = components['schemas']['LibraryCategories'];
 export type Cefr = components['schemas']['Cefr'];
 export type Category = components['schemas']['Category'];
+export type MyCategory = components['schemas']['MyCategory'];
 export type SuggestionStatus = components['schemas']['SuggestionStatus'];
 export type LevelEstimateSummary = components['schemas']['LevelEstimateSummary'];
 export type MySettings = components['schemas']['MySettings'];

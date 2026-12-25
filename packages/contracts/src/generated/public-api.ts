@@ -862,6 +862,230 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/me/categories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The learner's own categories, oldest first (fast 20261226-062710) */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MyCategories"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        /** Add an own category (fast 20261226-062710) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["MyCategoryName"];
+                };
+            };
+            responses: {
+                /** @description Added */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MyCategory"];
+                    };
+                };
+                /** @description Code category_exists (without regard to letter case), or category_limit with `limit` (at most 50) */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Name not 1 to 60 characters after trimming */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/categories/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete an own category; its lessons stay, without a category (fast 20261226-062710) */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["Id"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Deleted */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                404: components["responses"]["Problem"];
+            };
+        };
+        options?: never;
+        head?: never;
+        /** Rename an own category (fast 20261226-062710) */
+        patch: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["Id"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["MyCategoryName"];
+                };
+            };
+            responses: {
+                /** @description Renamed */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MyCategory"];
+                    };
+                };
+                404: components["responses"]["Problem"];
+                /** @description Code category_exists */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Name not 1 to 60 characters after trimming */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        trace?: never;
+    };
+    "/videos/{id}/category": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Put an own lesson into an own category, or into none (fast 20261226-062710) */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["Id"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /**
+                         * Format: uuid
+                         * @description null removes the lesson from its category
+                         */
+                        categoryId: string | null;
+                    };
+                };
+            };
+            responses: {
+                /** @description Saved */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Not an own lesson */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Missing or malformed categoryId */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/me/limits": {
         parameters: {
             query?: never;
@@ -6169,6 +6393,11 @@ export interface components {
             origin?: "mine" | "library";
             /** @description Library lessons only */
             category?: components["schemas"]["Category"] | null;
+            /**
+             * Format: uuid
+             * @description Own lessons only: the learner's own category, else null (fast 20261226-062710)
+             */
+            myCategoryId?: string | null;
             /** @description Library lessons: the admin-confirmed level only; own lessons: null */
             level?: components["schemas"]["Cefr"] | null;
             /** @description Own lessons only (FR-043); never sent for library lessons */
@@ -6220,6 +6449,18 @@ export interface components {
             categories: components["schemas"]["Category"][];
             levels: components["schemas"]["Cefr"][];
             tags: string[];
+        };
+        MyCategory: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+        };
+        MyCategories: {
+            categories: components["schemas"]["MyCategory"][];
+        };
+        MyCategoryName: {
+            /** @description 1 to 60 characters after trimming */
+            name: string;
         };
         LibraryCategories: {
             categories: {

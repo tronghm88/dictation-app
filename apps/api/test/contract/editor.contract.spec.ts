@@ -627,6 +627,7 @@ describe('editor and reports api contract (spec 005 contracts/editor-api.md)', (
           infoUpdatedAt: null,
           quizState: null,
           quizRecreateCount: 0,
+          learnerCategoryId: null,
         }) as Video;
       const videos = [row(VIDEO, LIBRARY), row(OWN_VIDEO, MOD)];
       // the same merge as VideosController.list

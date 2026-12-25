@@ -26,6 +26,7 @@ export type {
   LibraryCategories,
   Cefr,
   Category,
+  MyCategory,
   SuggestionStatus,
   LevelEstimateSummary,
   Quiz,

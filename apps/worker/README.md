@@ -118,7 +118,7 @@ All settings are in `~/Library/Application Support/dictation-worker/config.json`
 | `vocabBatchSize` | 10 | sentences per vocabulary prompt. |
 | `vocabMaxPerSentence` | 6 | most vocabulary items kept per sentence after validation. |
 | `spacyModel` | `en_core_web_sm` | spaCy model for proper nouns. `en_core_web_sm` 3.8.0 comes with `uv sync --extra pipeline`; another model must be installed into the environment by hand (`uv pip install <wheel URL>`; `spacy download` needs pip, which uv environments do not have). |
-| `dailyVideoLimit` | 50 | machine safety limit: jobs this machine claims per local day (FR-016, spec 004 R7). The api also has a global cap for all workers (`WORKER_DAILY_JOB_CAP`, default 50); **the lower of the worker and api caps applies**. `0` pauses the worker. `null` = no machine limit (for development; fast 20261225-121500). |
+| `dailyVideoLimit` | none | optional machine limit: jobs this machine claims per local day (FR-016, spec 004 R7). Missing or `null` = no machine limit, so only the api's global cap for all workers (`WORKER_DAILY_JOB_CAP`, default 50) applies (fast 20261225-220000). When both are set, **the lower of the worker and api caps applies**. `0` pauses the worker. |
 | `randomDelayMaxS` | 600 | random wait (0..value s) after a job is claimed, before the download (FR-016, PRD R-05). |
 | `segmentation.pauseS` / `maxWords` / `maxSeconds` | 0.6 / 30 / 15 | data-model §7 (#20261211-165505; was 15 / 8). |
 | `segmentation.minWords` | 3 | smallest piece a preferred cut (comma / connector) may leave. |
@@ -153,8 +153,7 @@ Example (`asrModel` stays a placeholder until spike T012 is done on the Mac mini
 {
   "apiUrl": "https://dictation.example.com",
   "asrModel": "<from spike T012>",
-  "llmModel": "mlx-community/gemma-4-12B-it-4bit",
-  "dailyVideoLimit": 50
+  "llmModel": "mlx-community/gemma-4-12B-it-4bit"
 }
 ```
 
@@ -322,7 +321,7 @@ Notes:
 The library worker contacts YouTube from the home IP. To keep that IP from being blocked:
 
 - Start small: `WORKER_DAILY_JOB_CAP` 20 and `PLAYLIST_DAILY_BUDGET` 10 on the api, and
-  `dailyVideoLimit` 20 here. Raise them slowly, only after some weeks without a cool-down.
+  optionally `dailyVideoLimit` 20 here (no machine limit when it is not set). Raise them slowly, only after some weeks without a cool-down.
 - Keep `randomDelayMaxS` (random wait before each download) and `listSleepRequestsS` (wait between
   list pages) at their defaults or higher.
 - One worker per home network. Do not run a second machine on the same IP to go faster.

@@ -1,14 +1,16 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useLocation } from 'react-router';
+import { useLocation, useSearchParams } from 'react-router';
 import { problemCode } from '../../api';
-import type { JobStage, MyLimits, Video } from '../../api';
+import type { JobStage, MyCategory, MyLimits, Video } from '../../api';
 import { Modal } from '../../app/Modal';
 import { accountIdOf } from '../../app/auth/accountId';
 import { useApi } from '../../app/auth/AuthContext';
 import { LessonTile, videoTitle } from '../listening/LessonTile';
 import listening from '../listening/listening.module.css';
 import { AddLessonModal } from './AddVideoPage';
+import { MyCategoriesModal } from './MyCategoriesModal';
+import { lessonsOf, NO_CATEGORY, NO_CATEGORY_LABEL, shownCategory, useMyCategories } from './myCategories';
 import { recordingStore } from '../shadowing/deviceStore';
 import { removeRecordings } from '../shadowing/recordingRules';
 import { canSeeLibrary, limitsQueryKey, videoListQueryKey, videosQueryKey } from './videosQuery';
@@ -97,11 +99,15 @@ function failureLabel(status: Video['status']): string {
 interface OwnTileProps {
   video: Video;
   limits: MyLimits | undefined;
+  categories: MyCategory[];
+  /** Page the lesson's back link returns to. */
+  from: string | undefined;
   onConfirm(confirm: Confirm): void;
+  onMove(videoId: string, categoryId: string | null): void;
 }
 
 /** Ready: thumbnail and name. Otherwise also the status, the stage and the error (spec 004 FR-028). */
-function OwnTile({ video, limits, onConfirm }: OwnTileProps) {
+function OwnTile({ video, limits, categories, from, onConfirm, onMove }: OwnTileProps) {
   const title = videoTitle(video);
   const status = video.status;
   const progress = progressText(video);
@@ -109,7 +115,7 @@ function OwnTile({ video, limits, onConfirm }: OwnTileProps) {
   const kind: Confirm['kind'] | null = video.cancellable ? 'cancel' : isDeletable(video) ? 'delete' : null;
 
   return (
-    <LessonTile video={video}>
+    <LessonTile video={video} from={from}>
       {/* A lesson moved from this learner, who cannot see the library (spec 004 FR-009a). */}
       {video.origin === 'library' && (
         <span className={`${styles.badge} ${styles.origin} ${styles.corner}`}>Thư viện</span>
@@ -129,6 +135,22 @@ function OwnTile({ video, limits, onConfirm }: OwnTileProps) {
             </p>
           )}
         </div>
+      )}
+      {/* Only own lessons take an own category (fast 20261226-062710). */}
+      {categories.length > 0 && video.origin !== 'library' && video.id && (
+        <select
+          className={`input ${styles.categoryChoice}`}
+          aria-label={`Chủ đề của bài: ${title}`}
+          value={video.myCategoryId ?? ''}
+          onChange={(e) => onMove(video.id!, e.target.value || null)}
+        >
+          <option value="">{NO_CATEGORY_LABEL}</option>
+          {categories.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}
+            </option>
+          ))}
+        </select>
       )}
       {kind && video.id && (
         <button
@@ -155,6 +177,10 @@ export function VideoListPage() {
   const [added, setAdded] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const [removeError, setRemoveError] = useState<string | null>(null);
+  const [managing, setManaging] = useState(false);
+  const [params, setParams] = useSearchParams();
+  const categories = useMyCategories().data ?? [];
+  const shown = shownCategory(params.get('category'), categories);
 
   const limits = useQuery({ queryKey: limitsQueryKey, queryFn: () => api.getLimits() });
   // Without library access no `origin` is sent: the answer is then the own lessons and the ones
@@ -165,6 +191,12 @@ export function VideoListPage() {
     queryFn: () => api.get('/videos', { query: { origin: origin === 'mine' ? 'mine' : undefined } }),
     enabled: !limits.isPending,
     refetchInterval: (query) => videoListPollInterval(query.state.data),
+  });
+
+  const move = useMutation({
+    mutationFn: ({ id, categoryId }: { id: string; categoryId: string | null }) =>
+      api.put('/videos/{id}/category', { params: { id }, body: { categoryId } }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: videosQueryKey }),
   });
 
   const remove = useMutation({
@@ -192,18 +224,45 @@ export function VideoListPage() {
     },
   });
 
+  const lessons = lessonsOf(videos.data ?? [], shown);
+  const entries = [
+    { id: null, name: 'Tất cả' },
+    ...categories,
+    { id: NO_CATEGORY, name: NO_CATEGORY_LABEL },
+  ];
+
   return (
     <section aria-label="File của tôi">
-      <button
-        type="button"
-        className={`btn ${styles.add}`}
-        onClick={() => {
-          setAdded(null);
-          setAdding(true);
-        }}
-      >
-        Thêm bài học
-      </button>
+      <div className={styles.toolbar}>
+        <button
+          type="button"
+          className="btn"
+          onClick={() => {
+            setAdded(null);
+            setAdding(true);
+          }}
+        >
+          Thêm bài học
+        </button>
+        <button type="button" className="btn btn-secondary" onClick={() => setManaging(true)}>
+          Quản lý chủ đề
+        </button>
+      </div>
+      {categories.length > 0 && videos.isSuccess && (
+        <div role="group" aria-label="Lọc theo chủ đề" className={styles.categoryFilter}>
+          {entries.map(({ id, name }) => (
+            <button
+              key={id ?? 'all'}
+              type="button"
+              aria-pressed={shown === id}
+              className={shown === id ? `${styles.tagChip} ${styles.tagChipOn}` : styles.tagChip}
+              onClick={() => setParams(id ? { category: id } : {}, { replace: true })}
+            >
+              {name} ({lessonsOf(videos.data, id).length})
+            </button>
+          ))}
+        </div>
+      )}
       {added && (
         <p role="status" className="alert-success">
           {added}
@@ -219,6 +278,11 @@ export function VideoListPage() {
           {removeError}
         </p>
       )}
+      {move.isError && (
+        <p role="alert" className="alert-error">
+          Không đổi được chủ đề. Hãy thử lại.
+        </p>
+      )}
       {videos.isPending && <p role="status">Đang tải…</p>}
       {videos.isError && (
         <p role="alert" className="alert-error">
@@ -228,13 +292,24 @@ export function VideoListPage() {
       {videos.isSuccess && videos.data.length === 0 && (
         <p className="hint">Bạn chưa có bài nào. Hãy bấm "Thêm bài học".</p>
       )}
-      {videos.isSuccess && videos.data.length > 0 && (
+      {videos.isSuccess && videos.data.length > 0 && lessons.length === 0 && (
+        <p className="hint">Chủ đề này chưa có bài nào.</p>
+      )}
+      {lessons.length > 0 && (
         <ul className={listening.grid} aria-label="Bài học">
-          {videos.data.map((video, i) => (
+          {lessons.map((video, i) => (
             <OwnTile
               key={video.id ?? i}
-              video={video}
+              // While a move is being saved, the choice already shows the new category.
+              video={
+                move.isPending && move.variables.id === video.id
+                  ? { ...video, myCategoryId: move.variables.categoryId }
+                  : video
+              }
               limits={limits.data}
+              categories={categories}
+              from={shown ? `/videos?category=${shown}` : undefined}
+              onMove={(id, categoryId) => move.mutate({ id, categoryId })}
               onConfirm={(c) => {
                 setRemoveError(null);
                 setConfirm(c);
@@ -243,8 +318,11 @@ export function VideoListPage() {
           ))}
         </ul>
       )}
+      {managing && <MyCategoriesModal categories={categories} onClose={() => setManaging(false)} />}
       {adding && (
         <AddLessonModal
+          categories={categories}
+          initialCategoryId={shown && shown !== NO_CATEGORY ? shown : ''}
           onClose={() => setAdding(false)}
           onAdded={(notice) => {
             setAdded(notice);

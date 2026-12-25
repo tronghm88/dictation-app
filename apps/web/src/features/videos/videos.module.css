@@ -142,11 +142,6 @@
   color: var(--color-primary);
 }
 
-/* "File của tôi" (fast 20261217-223000). */
-.add {
-  margin-bottom: 16px;
-}
-
 /* Status, stage and error of a lesson that is not ready. */
 .state {
   display: flex;
@@ -174,4 +169,52 @@
 
 .remove:hover {
   background: var(--color-red);
+}
+
+/* Own categories of "File của tôi" (fast 20261226-062710). */
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.categoryFilter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 16px;
+}
+
+/* `select.` wins over the global `.input { width: 100% }`; the tile (a column) stretches it. */
+select.categoryChoice {
+  width: auto;
+  margin: 0 12px 12px;
+}
+
+.categoryList {
+  list-style: none;
+  margin: 16px 0 0;
+  padding: 0;
+}
+
+.categoryRow,
+.categoryEdit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.categoryRow {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--color-line);
+}
+
+.categoryEdit,
+.categoryName,
+.categoryInput {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }

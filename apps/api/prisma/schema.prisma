@@ -373,6 +373,7 @@ model User {
   quizTries          QuizTry[]
   quizReports        QuizQuestionReport[]
   lessonTabUses      LessonTabUse[]
+  learnerCategories  LearnerCategory[]
 
   @@index([status, createdAt(sort: Desc)])
   @@map("users")
@@ -469,6 +470,8 @@ model Video {
   removedAt              DateTime?    @map("removed_at") @db.Timestamptz(6)
   /// Library rows only
   categoryId             String?      @map("category_id") @db.Uuid
+  /// Own rows only (fast 20261226-062710): the owner's category; cleared on a move to the library
+  learnerCategoryId      String?      @map("learner_category_id") @db.Uuid
   /// Admin-confirmed level, library rows only (FR-033, FR-042)
   cefrLevel              Cefr?        @map("cefr_level")
   /// Library rows only; ≤ 10, normalised lower case (research R13)
@@ -496,6 +499,7 @@ model Video {
   user             User                 @relation("VideoOwner", fields: [userId], references: [id], onDelete: Cascade)
   movedFrom        User?                @relation("VideoMovedFrom", fields: [movedFromUserId], references: [id], onDelete: SetNull)
   category         LibraryCategory?     @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  learnerCategory  LearnerCategory?     @relation(fields: [learnerCategoryId], references: [id], onDelete: SetNull)
   words            VideoWords?
   segments         Segment[]
   practiceSessions PracticeSession[]
@@ -518,6 +522,7 @@ model Video {
   /// List queries (spec 004 data-model §2)
   @@index([userId, removedAt, createdAt(sort: Desc)])
   @@index([tags], type: Gin)
+  @@index([learnerCategoryId])
   // Partial index (moved_from_user_id) WHERE moved_from_user_id IS NOT NULL: migration master_library.
   @@map("videos")
 }
@@ -898,6 +903,21 @@ model LibraryCategory {
 
 /// A playlist or channel import (spec 006 data-model §2). Owned by the library account. Partial
 /// unique index (source_kind, source_id) WHERE state is active: migration playlist_import.
+/// A learner's own category (fast 20261226-062710). Private: only the owner reads or changes it.
+model LearnerCategory {
+  id        String   @id @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  /// 1–60 chars, trimmed; CHECK in the migration
+  name      String   @db.Citext
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  videos Video[]
+
+  @@unique([userId, name])
+  @@map("learner_categories")
+}
+
 model PlaylistImport {
   id               String              @id @db.Uuid
   /// always the library account

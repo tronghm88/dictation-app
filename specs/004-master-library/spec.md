@@ -279,7 +279,8 @@ the matching lesson.
 6. **Given** the admin approves a learner's suggestion (Story 4), **When** the approval form
    opens, **Then** the admin sets category, level and tags in the same step.
 7. **Given** a learner's own lesson ("Mine"), **When** the learner views it, **Then** it has no
-   category or tags (only library lessons have them).
+   category or tags (only library lessons have them). *(changed 2026-12-26, #20261226-062710: it
+   has no library category or tags; it may have the learner's own category, FR-038i)*
 8. **Given** categories "Business English" (2 ready lessons) and "Travel" (1 ready lesson) and 1
    ready lesson without a category, **When** a learner with library access opens "Luyện nghe"
    from the main navigation (changed 2026-12-17, #20261217-223000; was: "Thư viện"), **Then** they see "Business English — 2 bài", "Travel — 1 bài" and
@@ -304,6 +305,11 @@ the matching lesson.
     category and their level and tags are unchanged. *(added 2026-12-16, #20261216-212457)*
 14. **Given** one of the selected lessons was removed meanwhile, **When** the admin sets the
     category, **Then** no lesson is changed and the admin is told. *(added 2026-12-16, #20261216-212457)*
+15. **Given** a learner with a ready own lesson, **When** they create the category "Work" and
+    choose it on the lesson, **Then** "My files" shows "Work (1)" and filtering on it shows only
+    that lesson; no other learner sees "Work". *(added 2026-12-26, #20261226-062710)*
+16. **Given** the category "Work" with 2 lessons, **When** the learner deletes it and confirms,
+    **Then** both lessons stay, under "Chưa phân loại". *(added 2026-12-26, #20261226-062710)*
 
 ---
 
@@ -489,8 +495,11 @@ the learner sees "Estimated level" on their own lesson.
   is reached, waiting jobs MUST stay queued and start after the next day begins. When the
   operator sets `WORKER_DAILY_JOB_CAP` with an empty value there is no daily cap: every waiting
   job may be claimed, claims are still counted per day, and the playlist daily budget still
-  applies; when it is not set the cap is 50. On a worker machine, `"dailyVideoLimit": null`
-  means no machine limit (a missing key means 50). (changed 2026-12-25, #20261225-121500,
+  applies; when it is not set the cap is 50. On a worker machine, a missing `dailyVideoLimit`
+  or `"dailyVideoLimit": null` means no machine limit, so only the api cap applies; a number
+  limits that machine and `0` pauses it (changed 2026-12-25, #20261225-220000,
+  specs/fast/20261225-220000-worker-no-default-limit; was: "On a worker machine,
+  `"dailyVideoLimit": null` means no machine limit (a missing key means 50)."). (changed 2026-12-25, #20261225-121500,
   specs/fast/20261225-121500-unlimited-worker-daily-cap; was: "The worker MUST start at most the
   configured number of jobs per day (default 50) across all learners and the library, and MUST
   take waiting jobs oldest first. When the cap is reached, waiting jobs MUST stay queued and
@@ -541,7 +550,9 @@ the learner sees "Estimated level" on their own lesson.
   shown as "Uncategorized" / "Level not set"."; tiles show only the name, so learners no longer see
   the level. The admin pages still show "Level not set".)*
 - **FR-037**: Category, level and tag changes MUST be saved in the audit log.
-- **FR-038**: Learners' own lessons MUST NOT have categories or tags.
+- **FR-038**: Learners' own lessons MUST NOT have library categories or tags. They MAY have one of
+  the learner's own categories (FR-038i). *(changed 2026-12-26, #20261226-062710; was: "Learners'
+  own lessons MUST NOT have categories or tags.")*
 - **FR-038a**: A learner who can see the library (FR-004) MUST have a "Thư viện" tab on
   "Luyện nghe" *(changed 2026-12-17, #20261217-223000; was: "a "Thư viện" page, reached from the main
   navigation")* that lists the library categories in the admin's order, each with
@@ -583,6 +594,20 @@ the learner sees "Estimated level" on their own lesson.
   link or audio file, with the quota line and limits). It closes after a lesson is added, stays open
   with the reason when the lesson is refused, and cannot be closed while a file is being uploaded.
   *(added 2026-12-17, #20261217-223000)*
+- **FR-038i**: A learner MUST be able to add, rename and delete their own categories on "My files".
+  A name is 1 to 60 characters after trimming, unique for that learner without letter case; a
+  learner has at most 50; they are listed in the order they were made. Deleting a category MUST
+  keep its lessons, without a category. A category MUST be seen and used only by its learner:
+  any other request is answered "not found". *(added 2026-12-26, #20261226-062710, specs/fast/20261226-062710-learner-lesson-categories)*
+- **FR-038j**: A learner MUST be able to put an own lesson, in any status, into one of their
+  categories or none. The add-lesson modal MUST offer the categories for a YouTube link and an
+  audio file (optional; it starts on the shown category); a video the learner already has moves to
+  the chosen category, with no new lesson. If the category cannot be saved, the lesson stays and
+  the learner is told. Choosing a category does not change any quota or limit. Library lessons take
+  no own category, and moving a lesson to the library (FR-009a) clears it. *(added 2026-12-26, #20261226-062710, specs/fast/20261226-062710-learner-lesson-categories)*
+- **FR-038k**: With at least one category, "My files" MUST offer "Tất cả", each category and "Chưa
+  phân loại", each with its number of lessons, and show only that entry's lessons; an empty entry
+  shows "Chủ đề này chưa có bài nào.", and a lesson's back link returns to the chosen entry. *(added 2026-12-26, #20261226-062710, specs/fast/20261226-062710-learner-lesson-categories)*
 
 **Estimated CEFR level (all new lessons)**
 
@@ -639,6 +664,8 @@ the learner sees "Estimated level" on their own lesson.
 - **Category**: a name in the admin's list, with a display order. A library lesson has at most
   one.
 - **Tag**: a short free-text label; a library lesson has up to 10.
+- **Learner Category**: a private name a learner gives to a group of their own lessons; an own
+  lesson has at most one. (added 2026-12-26, #20261226-062710)
 - **Level Estimate**: the AI's suggestion for one lesson (library or own): level, confidence,
   reasons, example hard words, the measured numbers given to the model, prompt version, model
   name and date. A library lesson also has a confirmed level set by the admin.

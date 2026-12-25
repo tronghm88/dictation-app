@@ -317,7 +317,7 @@ export class AdminLibraryService {
         if (clash) throw alreadyInLibrary(clash.id);
         const changed = await userScoped(tx.video, learner.id).updateMany({
           where: { id: { in: ids }, status: 'ready' },
-          data: { userId: libraryId, movedFromUserId: learner.id, origin: 'moved' },
+          data: { userId: libraryId, movedFromUserId: learner.id, origin: 'moved', learnerCategoryId: null },
         });
         await requeueQuizzesLater(tx, libraryId, ids);
         return changed.count;
