@@ -1,0 +1,32 @@
+/*
+ * Job queue page (fast change 20261225-073446; design-system/dictation-admin/MASTER.md).
+ * Shared primitives come from ui/ui.module.css; only page-specific rules live here. Tokens only.
+ */
+
+.sections {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.note {
+  padding: 12px 16px 0;
+}
+
+.nameCell {
+  min-width: 200px;
+}
+
+.nowrapCell {
+  white-space: nowrap;
+}
+
+/* ui.num right-aligns numbers, but `.table td` (two selectors) wins over it: repeat the class. */
+.numCell.numCell {
+  text-align: right;
+}
+
+.dateCell {
+  white-space: nowrap;
+  color: var(--color-muted);
+}

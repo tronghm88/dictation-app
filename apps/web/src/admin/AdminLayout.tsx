@@ -12,6 +12,7 @@ const EDITOR_PATH = /^\/admin\/library\/[^/]+\/edit\/?$/;
 
 const LINKS: { to: string; label: string; icon: IconName }[] = [
   { to: '/admin/dashboard', label: 'Tổng quan', icon: 'home' },
+  { to: '/admin/jobs', label: 'Hàng đợi xử lý', icon: 'clock' },
   { to: '/admin/users', label: 'Người dùng', icon: 'users' },
   { to: '/admin/library', label: 'Thư viện', icon: 'book' },
   { to: '/admin/imports', label: 'Nhập từ YouTube', icon: 'listVideo' },

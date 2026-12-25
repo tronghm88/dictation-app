@@ -406,6 +406,13 @@ progress view shows 5 of 5 done.
   style; each with an icon and text. A banner MUST go away by itself when its problem is
   gone, and the failed-videos banner MUST go away once the admin has opened that import.
 - **FR-038**: The worker MUST NOT send email or chat messages for these problems in this version.
+- **FR-039**: The admin area MUST have a read-only page "Hàng đợi xử lý", right after "Tổng quan"
+  in the navigation, that shows the jobs being processed now (type, stage, worker device, start
+  time, attempt), then the queued jobs in the order the worker will receive them (single jobs
+  before playlist videos, then oldest first; at most 100, with the total), and today's claimed
+  jobs against `WORKER_DAILY_JOB_CAP`. It refreshes every 30 seconds. A learner's job shows only
+  "Bài của người dùng" with its type, state and times: no lesson title, error text or account.
+  (added 2026-12-25, #20261225-073446, specs/fast/20261225-073446-admin-job-queue-page)
 - **FR-035**: Logs MUST contain the import id, counts, video ids and reasons; never the device
   token or transcript text (existing rule).
 

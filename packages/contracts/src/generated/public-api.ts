@@ -5675,6 +5675,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The worker job queue, read-only (fast 20261225-073446): jobs being processed, then at most 100 queued jobs in claim order, and today's claimed jobs against the daily cap */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdminJobQueue"];
+                    };
+                };
+                401: components["responses"]["Problem"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -5849,6 +5886,37 @@ export interface components {
             importId: string;
             title: string | null;
             failed: number;
+        };
+        /** @description One queued or processing job. A learner's job (owner learner) has title null and carries no account, lesson or error data (Constitution III). */
+        AdminJob: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            type: "transcribe" | "transcribe_audio" | "estimate_level" | "enrich_sentences" | "list_youtube_source" | "create_quiz";
+            /** @enum {string} */
+            owner: "library" | "learner";
+            /** @description Library jobs only - the lesson title (or YouTube id), or for a listing job the import title (or source id) */
+            title: string | null;
+            /** @description Last stage the worker reported */
+            stage: string | null;
+            attempts: number;
+            /** @description A video of a playlist import (claimed after single jobs) */
+            playlist: boolean;
+            /** @description The worker device holding a processing job */
+            deviceName: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            lockedAt: string | null;
+        };
+        AdminJobQueue: {
+            processing: components["schemas"]["AdminJob"][];
+            queued: components["schemas"]["AdminJob"][];
+            queuedTotal: number;
+            today: {
+                claimed: number;
+                cap: number;
+            };
         };
         AdminCategory: {
             /** Format: uuid */
