@@ -5,9 +5,10 @@ import type { FormEvent, KeyboardEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router';
 import { isApiError, problemCode, problemMember } from '../../api';
-import type { MyLimits, Video } from '../../api';
+import type { MyCategory, MyLimits, Video } from '../../api';
 import { Modal } from '../../app/Modal';
 import { useApi } from '../../app/auth/AuthContext';
+import { NO_CATEGORY_LABEL } from './myCategories';
 import { limitsQueryKey, quotaLine, videoListQueryKey, videosQueryKey } from './videosQuery';
 import styles from './videos.module.css';
 
@@ -126,31 +127,62 @@ interface FormProps {
   onAdded(notice: string): void;
 }
 
-function YoutubeForm({ onAdded }: FormProps) {
+/** ui-text: the lesson was added but its category was not saved (fast 20261226-062710). */
+const CATEGORY_NOT_SAVED = 'Chưa lưu được chủ đề. Hãy chọn chủ đề trên bài học.';
+
+/** A form of the modal: the chosen own category, '' for none. */
+type AddFormProps = FormProps & { categoryId: string };
+
+/**
+ * Puts the added lesson into the chosen category (a second call: adding itself is unchanged).
+ * False when that failed; the lesson stays without the category.
+ */
+function useSaveCategory() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return async (video: Video, categoryId: string): Promise<boolean> => {
+    if (!categoryId || !video.id) return true;
+    try {
+      await api.put('/videos/{id}/category', { params: { id: video.id }, body: { categoryId } });
+      return true;
+    } catch {
+      return false;
+    } finally {
+      void queryClient.invalidateQueries({ queryKey: videosQueryKey });
+    }
+  };
+}
+
+function YoutubeForm({ onAdded, categoryId }: AddFormProps) {
   const api = useApi();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const showNew = useShowNewLesson();
+  const saveCategory = useSaveCategory();
   const inputId = useId();
   const errorId = useId();
   const [url, setUrl] = useState('');
   const [inputError, setInputError] = useState<string | null>(null);
 
   const add = useMutation({
-    mutationFn: (value: string) => api.postWithStatus('/videos', { body: { url: value } }),
-    onSuccess: ({ status, body: video }) => {
+    mutationFn: async (value: string) => {
+      const res = await api.postWithStatus('/videos', { body: { url: value } });
+      return { ...res, saved: await saveCategory(res.body, categoryId) };
+    },
+    onSuccess: ({ status, body: video, saved }) => {
       // 200 = already added (no new job, F-02); 201 = new video queued.
       const known = status === 200;
-      if (known && video.status === 'ready' && video.id) {
+      const note = (text: string) => onAdded(saved ? text : `${text} ${CATEGORY_NOT_SAVED}`);
+      if (known && video.status === 'ready' && video.id && saved) {
         void navigate(`/videos/${video.id}`);
         return;
       }
       if (known) {
         void queryClient.invalidateQueries({ queryKey: videosQueryKey });
-        onAdded('Video này đã có trong danh sách.');
+        note('Video này đã có trong danh sách.');
       } else {
-        showNew(video);
-        onAdded('Đã thêm video. Video sẽ được xử lý ở lần chạy tiếp theo của worker.');
+        showNew(saved && categoryId ? { ...video, myCategoryId: categoryId } : video);
+        note('Đã thêm video. Video sẽ được xử lý ở lần chạy tiếp theo của worker.');
       }
     },
     onSettled: () => queryClient.invalidateQueries({ queryKey: limitsQueryKey }),
@@ -210,11 +242,12 @@ function YoutubeForm({ onAdded }: FormProps) {
 }
 
 /** One audio file → a new own lesson (spec 002 US5): checks first, then upload with progress. */
-function AudioForm({ onAdded, onUploading }: FormProps & { onUploading(uploading: boolean): void }) {
+function AudioForm({ onAdded, onUploading, categoryId }: AddFormProps & { onUploading(uploading: boolean): void }) {
   const api = useApi();
   const queryClient = useQueryClient();
   const limits = useLimits();
   const showNew = useShowNewLesson();
+  const saveCategory = useSaveCategory();
   const inputId = useId();
   const errorId = useId();
   const progressId = useId();
@@ -228,16 +261,18 @@ function AudioForm({ onAdded, onUploading }: FormProps & { onUploading(uploading
   useEffect(() => () => abort.current?.abort(), []);
 
   const upload = useMutation({
-    mutationFn: (f: File) => {
+    mutationFn: async (f: File) => {
       const controller = new AbortController();
       abort.current = controller;
       setProgress(0);
       onUploading(true);
-      return api.uploadAudio(f, setProgress, controller.signal);
+      const video = await api.uploadAudio(f, setProgress, controller.signal);
+      return { video, saved: await saveCategory(video, categoryId) };
     },
-    onSuccess: (video) => {
-      showNew(video);
-      onAdded('Đã tải lên. Bài học sẽ được xử lý ở lần chạy tiếp theo của worker.');
+    onSuccess: ({ video, saved }) => {
+      showNew(saved && categoryId ? { ...video, myCategoryId: categoryId } : video);
+      const text = 'Đã tải lên. Bài học sẽ được xử lý ở lần chạy tiếp theo của worker.';
+      onAdded(saved ? text : `${text} ${CATEGORY_NOT_SAVED}`);
     },
     onError: (err) => {
       if (err instanceof DOMException && err.name === 'AbortError') {
@@ -329,9 +364,17 @@ const TABS: { id: Tab; label: string }[] = [
   { id: 'audio', label: 'Từ file audio' },
 ];
 
+interface AddLessonModalProps extends FormProps {
+  onClose(): void;
+  categories: MyCategory[];
+  /** The category shown in the list when the modal opens, '' for none. */
+  initialCategoryId: string;
+}
+
 /** "Thêm bài học": a modal with the "YouTube link" and "Audio file" tabs, quota and limits. */
-export function AddLessonModal({ onClose, onAdded }: FormProps & { onClose(): void }) {
+export function AddLessonModal({ onClose, onAdded, categories, initialCategoryId }: AddLessonModalProps) {
   const baseId = useId();
+  const [categoryId, setCategoryId] = useState(initialCategoryId);
   const [tab, setTab] = useState<Tab>('youtube');
   // Closing the modal would stop the upload: the learner cancels it first.
   const [uploading, setUploading] = useState(false);
@@ -376,6 +419,27 @@ export function AddLessonModal({ onClose, onAdded }: FormProps & { onClose(): vo
         ))}
       </div>
       <LimitsLine tab={tab} />
+      {categories.length > 0 && (
+        <div className="field">
+          <label className="field-label" htmlFor={`${baseId}-category`}>
+            Chủ đề
+          </label>
+          <select
+            id={`${baseId}-category`}
+            className="input"
+            value={categoryId}
+            disabled={uploading}
+            onChange={(e) => setCategoryId(e.target.value)}
+          >
+            <option value="">{NO_CATEGORY_LABEL}</option>
+            {categories.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
       {/* Both panels stay mounted, so an upload goes on while the other tab is shown. */}
       {TABS.map((t) => (
         <div
@@ -386,9 +450,9 @@ export function AddLessonModal({ onClose, onAdded }: FormProps & { onClose(): vo
           hidden={tab !== t.id}
         >
           {t.id === 'youtube' ? (
-            <YoutubeForm onAdded={onAdded} />
+            <YoutubeForm onAdded={onAdded} categoryId={categoryId} />
           ) : (
-            <AudioForm onAdded={onAdded} onUploading={setUploading} />
+            <AudioForm onAdded={onAdded} onUploading={setUploading} categoryId={categoryId} />
           )}
         </div>
       ))}
