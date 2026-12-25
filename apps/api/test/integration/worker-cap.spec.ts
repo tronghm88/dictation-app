@@ -1,6 +1,7 @@
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { uuidv7 } from 'uuidv7';
+import { quotaDayDate } from '../../src/common/time/quota-day';
 import { createDeviceToken, createTestApp, createUser, disconnectTestPrisma, TestClock, testPrisma, truncateAll } from './setup';
 
 /**
@@ -97,6 +98,19 @@ describe('worker daily job cap (spec 004 US2)', () => {
     expect(tomorrow.body.jobId).toBe(jobIds[50]);
     const rows = await testPrisma().workerDayCount.findMany({ orderBy: { day: 'asc' } });
     expect(rows.map((r) => r.claimed)).toEqual([50, 1]);
+  });
+
+  it('fast 20261225-121500: WORKER_DAILY_JOB_CAP empty → no cap; claims are still counted', async () => {
+    app = await createTestApp({ SHARED_WORKER_ENABLED: 'true', WORKER_DAILY_JOB_CAP: '' }, { clock });
+    const device = await sharedDevice();
+    const [jobId] = await queueJobs([device.userId], 1);
+    await testPrisma().workerDayCount.create({ data: { day: quotaDayDate(clock.now(), 'Asia/Ho_Chi_Minh'), claimed: 60 } });
+
+    const res = await next(device.token);
+    expect(res.status).toBe(200);
+    expect(res.headers['x-daily-cap-reached']).toBeUndefined();
+    expect(res.body.jobId).toBe(jobId);
+    expect(await claimedToday()).toBe(61);
   });
 
   it('a retried job counts again; a repeated next for a held job does not', async () => {

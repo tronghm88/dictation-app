@@ -118,7 +118,7 @@ All settings are in `~/Library/Application Support/dictation-worker/config.json`
 | `vocabBatchSize` | 10 | sentences per vocabulary prompt. |
 | `vocabMaxPerSentence` | 6 | most vocabulary items kept per sentence after validation. |
 | `spacyModel` | `en_core_web_sm` | spaCy model for proper nouns. `en_core_web_sm` 3.8.0 comes with `uv sync --extra pipeline`; another model must be installed into the environment by hand (`uv pip install <wheel URL>`; `spacy download` needs pip, which uv environments do not have). |
-| `dailyVideoLimit` | 50 | machine safety limit: jobs this machine claims per local day (FR-016, spec 004 R7). The api also has a global cap for all workers (`WORKER_DAILY_JOB_CAP`, default 50); **the lower of the worker and api caps applies**. `0` pauses the worker. |
+| `dailyVideoLimit` | 50 | machine safety limit: jobs this machine claims per local day (FR-016, spec 004 R7). The api also has a global cap for all workers (`WORKER_DAILY_JOB_CAP`, default 50); **the lower of the worker and api caps applies**. `0` pauses the worker. `null` = no machine limit (for development; fast 20261225-121500). |
 | `randomDelayMaxS` | 600 | random wait (0..value s) after a job is claimed, before the download (FR-016, PRD R-05). |
 | `segmentation.pauseS` / `maxWords` / `maxSeconds` | 0.6 / 30 / 15 | data-model §7 (#20261211-165505; was 15 / 8). |
 | `segmentation.minWords` | 3 | smallest piece a preferred cut (comma / connector) may leave. |

@@ -568,7 +568,8 @@ export class VideosService {
         ORDER BY j.ref_id, j.created_at DESC, j.id DESC`,
       this.prisma.workerDayCount.findUnique({ where: { day: capDay }, select: { claimed: true } }),
     ]);
-    const capReached = (cap?.claimed ?? 0) >= this.config.worker.dailyJobCap;
+    const dailyCap = this.config.worker.dailyJobCap; // null = no cap (fast 20261225-121500)
+    const capReached = dailyCap !== null && (cap?.claimed ?? 0) >= dailyCap;
     const byVideo = new Map(jobs.map((j) => [j.refId, j]));
     for (const v of pending) {
       const job = byVideo.get(v.id);

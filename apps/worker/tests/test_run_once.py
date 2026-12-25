@@ -20,7 +20,7 @@ from worker.pipeline.download import DownloadedAudio
 from worker.pipeline.errors import PipelineError
 from worker.pipeline.transcribe import AsrSegment
 from worker.pipeline.vocab import TokenInfo
-from worker.runner import PipelineSteps, Runner, hold_run_lock
+from worker.runner import CycleResult, PipelineSteps, Runner, hold_run_lock
 
 TODAY = date(2026, 12, 8)
 
@@ -224,7 +224,7 @@ def job(youtube_id: str = "dQw4w9WgXcQ", config: dict | None = None) -> dict:
 
 class Harness:
     def __init__(
-        self, tmp_path: Path, *, jobs=None, limit: int = 1, delay_max: float = 0.0, **errors
+        self, tmp_path: Path, *, jobs=None, limit: int | None = 1, delay_max: float = 0.0, **errors
     ) -> None:
         self.tmp_path = tmp_path
         self.tracker = Tracker()
@@ -1071,3 +1071,16 @@ def test_an_unexpected_quiz_error_is_retried_and_its_message_is_not_passed_on(tm
     ((_, error, retryable),) = h.client.fails
     assert retryable is True and "ValueError" in error
     assert "kite" not in error and "kite" not in caplog.text
+
+
+# ---- fast 20261225-121500: "dailyVideoLimit": null means no machine limit --------------------
+
+
+def test_daily_video_limit_null_means_no_limit(tmp_path):
+    assert WorkerConfig.model_validate({"dailyVideoLimit": None}).dailyVideoLimit is None
+    h = Harness(tmp_path, jobs=[job(), job(), job()], limit=None)
+    assert h.runner().run_once().processed == 3
+    h2 = Harness(tmp_path / "b", jobs=[job(), job()], limit=None)
+    runner = h2.runner(delay=False)
+    assert runner.run_cycle() is CycleResult.JOB_DONE
+    assert runner.run_cycle() is CycleResult.JOB_DONE

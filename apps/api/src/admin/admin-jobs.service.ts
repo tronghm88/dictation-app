@@ -26,7 +26,8 @@ export interface AdminJobQueue {
   processing: AdminJob[];
   queued: AdminJob[];
   queuedTotal: number;
-  today: { claimed: number; cap: number };
+  /** `cap` null = no daily cap. */
+  today: { claimed: number; cap: number | null };
 }
 
 interface JobRowSql {

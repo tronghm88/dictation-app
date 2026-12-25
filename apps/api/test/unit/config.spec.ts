@@ -110,6 +110,14 @@ describe('loadConfig', () => {
       expect(loadConfig({ ...base, LIBRARY_ENABLED: 'false' }).library.enabled).toBe(false);
     });
 
+    it('fast 20261225-121500: an empty WORKER_DAILY_JOB_CAP means no cap; not set keeps 50', () => {
+      expect(loadConfig({ ...base, WORKER_DAILY_JOB_CAP: '' }).worker).toEqual({ dailyJobCap: null });
+      expect(loadConfig({ ...base, WORKER_DAILY_JOB_CAP: '  ' }).worker).toEqual({ dailyJobCap: null });
+      expect(loadConfig(base).worker).toEqual({ dailyJobCap: 50 });
+      // the playlist budget check only applies when there is a cap
+      expect(loadConfig({ ...base, WORKER_DAILY_JOB_CAP: '', PLAYLIST_DAILY_BUDGET: '60' }).playlist.dailyBudget).toBe(60);
+    });
+
     it('allows a default quota of 0 (no learner may add lessons)', () => {
       expect(loadConfig({ ...base, LESSON_DAILY_QUOTA_DEFAULT: '0' }).quota.dailyDefault).toBe(0);
     });
