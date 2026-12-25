@@ -306,6 +306,16 @@ enum LessonTab {
   @@map("lesson_tab")
 }
 
+/// fast 20261225-074000: `moderator` is set only by the admin; `admin` only by the api at start-up
+/// (ADMIN_EMAIL) or by seed:admin
+enum UserRole {
+  learner
+  moderator
+  admin
+
+  @@map("user_role")
+}
+
 model User {
   id                        String     @id @db.Uuid
   email                     String     @unique @db.Citext
@@ -313,6 +323,8 @@ model User {
   /// single spaces, 1–30 chars; NULL for accounts made before it or by seed:user.
   displayName               String?    @map("display_name") @db.VarChar(30)
   passwordHash              String     @map("password_hash")
+  /// fast 20261225-074000: Google's stable user id (`sub`); NULL until the first Google sign-in.
+  googleSub                 String?    @unique @map("google_sub")
   /// IANA time zone name (F-39)
   timezone                  String     @default("Asia/Ho_Chi_Minh")
   /// Overrides of config defaults (data-model.md §7) and `locale`
@@ -333,9 +345,10 @@ model User {
   dailyLessonQuota          Int?       @map("daily_lesson_quota")
   /// spec 004: true = no daily limit (wins over the number)
   dailyLessonQuotaUnlimited Boolean    @default(false) @map("daily_lesson_quota_unlimited")
-  /// spec 005 FR-001: set only by the admin; effective only for an active learner (research R1).
-  /// CHECK (kind = 'learner' OR NOT is_moderator) and a partial index live in the migration.
-  isModerator               Boolean    @default(false) @map("is_moderator")
+  /// fast 20261225-074000: what the account may do; one role per account. The moderator role is
+  /// effective only for an active account (spec 005 research R1). CHECK (kind = 'learner' OR
+  /// role = 'learner') and a partial index live in the migration.
+  role                      UserRole   @default(learner)
 
   refreshTokens      RefreshToken[]
   devices            Device[]
@@ -348,7 +361,9 @@ model User {
   lessonProgress     LessonProgress[]
   notebookEntries    NotebookEntry[]
   quotaUses          LessonQuotaUse[]
-  librarySuggestions LibrarySuggestion[]
+  librarySuggestions LibrarySuggestion[]  @relation("SuggestionOwner")
+  decidedSuggestions LibrarySuggestion[]  @relation("SuggestionDecider")
+  adminSessions      AdminSession[]
   lessonCompletions  LessonCompletion[]
   dailyActivity      DailyActivity[]
   reports            Report[]
@@ -802,19 +817,6 @@ model Review {
 }
 
 /// Administrator accounts (spec 003 FR-020). Separate from `users`; no learning data.
-model Admin {
-  id           String   @id @db.Uuid
-  email        String   @unique @db.Citext
-  passwordHash String   @map("password_hash")
-  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-
-  sessions           AdminSession[]
-  decidedSuggestions LibrarySuggestion[]
-
-  @@map("admins")
-}
-
-/// Server-side admin sessions (spec 003 R4). Only the SHA-256 of the cookie token is stored.
 model AdminSession {
   id         String    @id @db.Uuid
   adminId    String    @map("admin_id") @db.Uuid
@@ -823,7 +825,8 @@ model AdminSession {
   lastSeenAt DateTime  @default(now()) @map("last_seen_at") @db.Timestamptz(6)
   revokedAt  DateTime? @map("revoked_at") @db.Timestamptz(6)
 
-  admin Admin @relation(fields: [adminId], references: [id], onDelete: Cascade)
+  /// the admin account (`users.role = admin`)
+  admin User @relation(fields: [adminId], references: [id], onDelete: Cascade)
 
   @@index([adminId])
   @@map("admin_sessions")
@@ -971,10 +974,10 @@ model LibrarySuggestion {
   /// true when rejected because another suggestion of the same content was approved (FR-018)
   autoRejected     Boolean          @default(false) @map("auto_rejected")
 
-  user         User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user         User   @relation("SuggestionOwner", fields: [userId], references: [id], onDelete: Cascade)
   video        Video  @relation("SuggestedVideo", fields: [videoId], references: [id], onDelete: Cascade)
   libraryVideo Video? @relation("SuggestionCopy", fields: [libraryVideoId], references: [id], onDelete: SetNull)
-  decidedBy    Admin? @relation(fields: [decidedByAdminId], references: [id], onDelete: SetNull)
+  decidedBy    User?  @relation("SuggestionDecider", fields: [decidedByAdminId], references: [id], onDelete: SetNull)
 
   @@index([userId])
   @@index([status, createdAt])

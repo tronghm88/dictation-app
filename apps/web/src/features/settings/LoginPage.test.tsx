@@ -1,6 +1,7 @@
 import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { GOOGLE_CLIENT_ID, stubGoogle } from '../../test/googleStub';
 import { codedProblem, json, mockBackend, problem, renderApp } from '../../test/renderApp';
 
 describe('LoginPage', () => {
@@ -101,5 +102,78 @@ describe('LoginPage', () => {
     renderApp('/login', closed);
     expect(await screen.findByRole('button', { name: 'Đăng nhập' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Tạo tài khoản' })).not.toBeInTheDocument();
+  });
+});
+
+/** Fast change 20261225-074000, capability google-sign-in. */
+describe('LoginPage with Google', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const META = { signupEnabled: true, sharedWorkerEnabled: false, googleClientId: GOOGLE_CLIENT_ID };
+  const anonymous = (routes: Parameters<typeof mockBackend>[0] = {}) =>
+    mockBackend({
+      'POST /auth/refresh': [problem(401, 'Unauthorized')],
+      'GET /meta': [json(200, META)],
+      ...routes,
+    });
+  const googleButton = () => screen.findByRole('button', { name: 'Đăng nhập bằng Google' });
+  const bodies = (fetch: ReturnType<typeof mockBackend>) =>
+    fetch.mock.calls.filter(([u]) => u === '/api/auth/google').map(([, init]) => JSON.parse(String(init.body)));
+
+  it('signs in with Google, next to the email and password form', async () => {
+    const google = stubGoogle();
+    const fetch = anonymous({ 'POST /auth/google': [json(200, { accessToken: 'tok-g', expiresIn: 900 })] });
+    const { router, api } = renderApp('/notebook', fetch);
+
+    await userEvent.click(await googleButton());
+
+    expect(await screen.findByRole('heading', { name: 'Sổ từ vựng' })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/notebook');
+    expect(api.getAccessToken()).toBe('tok-g');
+    expect(google.initialize).toHaveBeenCalledWith(expect.objectContaining({ client_id: GOOGLE_CLIENT_ID }));
+    expect(bodies(fetch)).toEqual([{ credential: 'google-credential' }]);
+  });
+
+  it('shows no Google button without a client id', async () => {
+    stubGoogle();
+    renderApp('/login', anonymous({ 'GET /meta': [json(200, { ...META, googleClientId: null })] }));
+    expect(await screen.findByRole('link', { name: 'Tạo tài khoản' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Đăng nhập bằng Google' })).not.toBeInTheDocument();
+  });
+
+  it('asks a new Google user to accept the data note first', async () => {
+    stubGoogle();
+    const fetch = anonymous({
+      'POST /auth/google': [
+        codedProblem(409, 'data_note_required'),
+        json(200, { accessToken: 'tok-new', expiresIn: 900 }),
+      ],
+    });
+    const { router } = renderApp('/login', fetch);
+    const user = userEvent.setup();
+    await user.click(await googleButton());
+
+    const agree = await screen.findByRole('checkbox', { name: 'Tôi đã hiểu và đồng ý.' });
+    expect(screen.getByText(/xử lý trên một máy do chủ ứng dụng vận hành/)).toBeInTheDocument();
+    const next = screen.getByRole('button', { name: 'Tiếp tục' });
+    expect(next).toBeDisabled();
+    await user.click(agree);
+    await user.click(next);
+
+    expect(await screen.findByRole('heading', { name: 'Luyện nghe' })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/videos');
+    expect(bodies(fetch)[1]).toEqual({ credential: 'google-credential', acceptDataNote: true });
+  });
+
+  it.each([
+    [403, 'signup_closed', 'Hiện chưa mở đăng ký.'],
+    [403, 'google_link_not_allowed', 'Hãy đăng nhập bằng email và mật khẩu.'],
+    [403, 'account_disabled', 'Tài khoản này đã bị khóa.'],
+    [401, 'invalid_google_token', 'Không đăng nhập được bằng Google.'],
+  ])('shows a message for %i %s', async (status, code, message) => {
+    stubGoogle();
+    renderApp('/login', anonymous({ 'POST /auth/google': [codedProblem(status, code)] }));
+    await userEvent.click(await googleButton());
+    expect(await screen.findByRole('alert')).toHaveTextContent(message);
   });
 });

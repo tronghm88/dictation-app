@@ -73,6 +73,11 @@ async function prepare(context: BrowserContext, fake: FakeAccounts) {
         return ok(route, 202, { status: 'pending' });
       }
       if (method === 'POST' && path === '/auth/login') {
+        // one sign-in page (fast 20261225-074000): the admin password starts both sessions
+        if (body.email === 'admin@example.com' && body.password === 'admin password 1') {
+          fake.adminSession = true;
+          return ok(route, 200, { accessToken: 'learner-token', expiresIn: 900 });
+        }
         const u = fake.users.find(
           (x) => x.email === String(body.email).toLowerCase() && x.password === body.password,
         );
@@ -95,12 +100,6 @@ async function prepare(context: BrowserContext, fake: FakeAccounts) {
       const session = { email: 'admin@example.com', idleTimeoutMin: 30, maxSessionH: 8 };
       if (method === 'GET' && path === '/admin/session')
         return fake.adminSession ? ok(route, 200, session) : problem(route, 401, 'admin_session_required');
-      if (method === 'POST' && path === '/admin/login') {
-        if (body.email !== 'admin@example.com' || body.password !== 'admin password 1')
-          return problem(route, 401, 'invalid_credentials');
-        fake.adminSession = true;
-        return ok(route, 200, session);
-      }
       if (!fake.adminSession && path.startsWith('/admin/'))
         return problem(route, 401, 'admin_session_required');
       if (method === 'GET' && path === '/admin/users') {
@@ -164,9 +163,9 @@ test('sign up, approval, sign-in and disable', async ({ browser }) => {
   await learner.getByRole('button', { name: 'Đăng nhập' }).click();
   await expect(learner.getByRole('alert')).toHaveText('Tài khoản của bạn đang chờ duyệt.');
 
-  // 3. The admin signs in on the separate page and approves
+  // 3. The admin signs in on the one sign-in page and approves
   await admin.goto('/admin');
-  await expect(admin).toHaveURL(/\/admin\/login$/);
+  await expect(admin).toHaveURL(/\/login$/);
   await admin.getByLabel('Email').fill('admin@example.com');
   await admin.getByLabel('Mật khẩu').fill('admin password 1');
   await admin.getByRole('button', { name: 'Đăng nhập' }).click();
@@ -244,7 +243,7 @@ test('@fast-20261219-113633 sign up with a name; the admin finds it by name; the
   await expect(learner.getByRole('status')).toContainText('Tài khoản đang chờ quản trị viên duyệt');
 
   // the admin sees the name and finds the account by part of it
-  await admin.goto('/admin/login');
+  await admin.goto('/admin');
   await admin.getByLabel('Email').fill('admin@example.com');
   await admin.getByLabel('Mật khẩu').fill('admin password 1');
   await admin.getByRole('button', { name: 'Đăng nhập' }).click();

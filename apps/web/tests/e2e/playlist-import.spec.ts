@@ -121,12 +121,6 @@ class ImportBackend {
 
     if (method === 'GET' && path === '/session')
       return this.signedIn ? ok(route, 200, SESSION) : problem(route, 401, 'admin_session_required');
-    if (method === 'POST' && path === '/login') {
-      if (body.email !== 'admin@example.com' || body.password !== 'admin password 1')
-        return problem(route, 401, 'invalid_credentials');
-      this.signedIn = true;
-      return ok(route, 200, SESSION);
-    }
     if (!this.signedIn) return problem(route, 401, 'admin_session_required');
 
     if (method === 'GET' && path === '/reports/count') return ok(route, 200, { open: 0, byVideo: {} });
@@ -194,10 +188,15 @@ async function openAdmin(browser: Browser, backend: ImportBackend) {
     (url) => url.pathname.startsWith('/api/admin/'),
     (route) => backend.handle(route),
   );
-  // The learner api is not used by the admin pages; answer "signed out" for its refresh.
+  // The learner api is used only by the one sign-in page (fast 20261225-074000): the admin
+  // password there starts the admin session. Everything else answers "signed out".
   await context.route(
     (url) => url.pathname.startsWith('/api/') && !url.pathname.startsWith('/api/admin/'),
-    (route) => problem(route, 401, 'unauthorized'),
+    (route) => {
+      if (!route.request().url().endsWith('/api/auth/login')) return problem(route, 401, 'unauthorized');
+      backend.signedIn = true;
+      return ok(route, 200, { accessToken: 'learner-token', expiresIn: 900 });
+    },
   );
   const page = await context.newPage();
   return { context, page };
@@ -212,7 +211,8 @@ test('the admin imports a playlist with a category, confirms, pauses and resumes
   const { context, page } = await openAdmin(browser, backend);
 
   // Sign in → the Dashboard, with no warnings.
-  await page.goto('/admin/login');
+  await page.goto('/admin');
+  await expect(page).toHaveURL('/login');
   await page.getByLabel('Email').fill('admin@example.com');
   await page.getByLabel('Mật khẩu').fill('admin password 1');
   await page.getByRole('button', { name: 'Đăng nhập' }).click();
@@ -299,8 +299,9 @@ test('a moderator has no link to the import pages and cannot open them', async (
   await expect(nav.getByRole('link', { name: /^Báo lỗi bài học/ })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Nhập từ YouTube' })).toHaveCount(0);
 
+  // a signed-in learner who is not an admin is sent back to the lessons (fast 20261225-074000)
   await page.goto('/admin/imports');
-  await expect(page).toHaveURL('/admin/login');
-  await expect(page.getByRole('heading', { name: 'Đăng nhập quản trị' })).toBeVisible();
+  await expect(page).toHaveURL('/videos');
+  await expect(page.getByRole('heading', { level: 1, name: 'Nhập từ YouTube' })).toHaveCount(0);
   await context.close();
 });

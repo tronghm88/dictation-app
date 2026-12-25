@@ -52,6 +52,76 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/google": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Sign in with a Google ID token (fast 20261225-074000). A new user gets an active account while sign-up is open. An admin email also gets the admin_session cookie. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["GoogleLoginRequest"];
+                };
+            };
+            responses: {
+                /** @description Access token; refresh token set as httpOnly cookie */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AccessToken"];
+                    };
+                };
+                401: components["responses"]["Problem"];
+                /** @description Code bad_origin, account_pending, account_disabled, signup_closed or google_link_not_allowed */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Google sign-in is not configured (code google_signin_disabled) */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description A new account needs the data note accepted (code data_note_required) */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                422: components["responses"]["Problem"];
+                429: components["responses"]["Problem"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/signup": {
         parameters: {
             query?: never;
@@ -3381,6 +3451,15 @@ export interface paths {
                 401: components["responses"]["Problem"];
                 403: components["responses"]["Problem"];
                 404: components["responses"]["Problem"];
+                /** @description Code admin_account: an admin password is changed only by seed:admin */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
                 422: components["responses"]["Problem"];
             };
         };
@@ -3493,7 +3572,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description Code not_active: turning the role on for a pending or disabled account */
+                /** @description Code not_active: turning the role on for a pending or disabled account. Code admin_account: the account is an admin */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -5725,6 +5804,8 @@ export interface components {
         Meta: {
             signupEnabled: boolean;
             sharedWorkerEnabled: boolean;
+            /** @description OAuth client id of Google sign-in (public); null = off (fast 20261225-074000) */
+            googleClientId: string | null;
         };
         /** @description The learner's chosen name (fast 20261219-113633): ASCII letters, digits and single spaces between words, 1–30 characters. The api trims leading and trailing spaces first. */
         LearnerName: string;
@@ -5747,7 +5828,7 @@ export interface components {
             idleTimeoutMin: number;
             maxSessionH: number;
         };
-        /** @description Account data only (spec 003 FR-032). Adding a field needs a spec change. Spec 004 adds libraryAccess and dailyLessonQuota (FR-011, FR-012, FR-021). Fast 20261219-113633 adds name. Spec 005 adds isModerator (FR-004). */
+        /** @description Account data only (spec 003 FR-032). Adding a field needs a spec change. Spec 004 adds libraryAccess and dailyLessonQuota (FR-011, FR-012, FR-021). Fast 20261219-113633 adds name. Spec 005 adds isModerator (FR-004). Fast 20261225-074000 adds isAdmin: an admin account cannot be disabled, given a password or made moderator here (409 admin_account). */
         AdminUser: {
             /** Format: uuid */
             id: string;
@@ -5763,6 +5844,8 @@ export interface components {
             libraryAccess: boolean;
             /** @description The stored moderator flag (spec 005 FR-001); kept while the account is disabled */
             isModerator: boolean;
+            /** @description Account with role admin */
+            isAdmin: boolean;
             dailyLessonQuota: components["schemas"]["AdminDailyQuota"];
         };
         /** @description default: value is the current LESSON_DAILY_QUOTA_DEFAULT; custom: 0–1000; unlimited: value is null */
@@ -6040,6 +6123,15 @@ export interface components {
             /** Format: email */
             email: string;
             password: string;
+        };
+        GoogleLoginRequest: {
+            /** @description ID token from Google Identity Services */
+            credential: string;
+            /**
+             * @description Agreement to the data note, needed only for a new account
+             * @constant
+             */
+            acceptDataNote?: true;
         };
         AccessToken: {
             accessToken?: string;
@@ -6450,8 +6542,10 @@ export interface components {
             createdAt: string;
         };
         MyRole: {
-            /** @description kind = learner AND status = active AND is_moderator, read per request (spec 005 R1) */
+            /** @description kind = learner AND status = active AND role = moderator, read per request (spec 005 R1) */
             isModerator: boolean;
+            /** @description The account email is an admin email; shows the admin button (fast 20261225-074000). Gives no admin access by itself. */
+            isAdmin: boolean;
         };
         /** @description Problem details; with code lesson_updated it also has the lesson's current timelineVersion (spec 005 FR-032) */
         LessonUpdatedProblem: components["schemas"]["Problem"] & {

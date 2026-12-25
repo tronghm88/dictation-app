@@ -47,10 +47,12 @@ export async function seedUser(
   const normalized = checkCredentials(email, password);
   const existing = await prisma.user.findUnique({ where: { email: normalized } });
   if (existing && existing.kind !== 'learner') throw new Error('This account is a system account and cannot be changed');
+  // one password per account: an admin's is changed only by seed:admin, which ends admin sessions
+  if (existing?.role === 'admin') throw new Error('This is an admin account: use seed:admin');
   const passwordHash = await hashPassword(password);
   if (existing) {
     await prisma.$transaction([
-      prisma.user.update({ where: { id: existing.id }, data: { passwordHash } }),
+      prisma.user.update({ where: { id: existing.id }, data: { passwordHash, googleSub: null } }),
       prisma.refreshToken.updateMany({
         where: { userId: existing.id, revokedAt: null },
         data: { revokedAt: new Date() },

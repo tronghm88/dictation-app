@@ -29,6 +29,25 @@ paths:
         '401': { $ref: '#/components/responses/Problem' }
         '403': { description: 'Right password, but the account is not active (code account_pending or account_disabled, spec 003)', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
         '429': { $ref: '#/components/responses/Problem' }
+  /auth/google:
+    post:
+      security: []
+      summary: >-
+        Sign in with a Google ID token (fast 20261225-074000). A new user gets an active account
+        while sign-up is open. An admin email also gets the admin_session cookie.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/GoogleLoginRequest' }
+      responses:
+        '200': { description: Access token; refresh token set as httpOnly cookie, content: { application/json: { schema: { $ref: '#/components/schemas/AccessToken' } } } }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { description: 'Code bad_origin, account_pending, account_disabled, signup_closed or google_link_not_allowed', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+        '404': { description: Google sign-in is not configured (code google_signin_disabled), content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+        '409': { description: A new account needs the data note accepted (code data_note_required), content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+        '422': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/Problem' }
   /auth/signup:
     post:
       security: []
@@ -861,6 +880,7 @@ paths:
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/Problem' }
         '404': { $ref: '#/components/responses/Problem' }
+        '409': { description: 'Code admin_account: an admin password is changed only by seed:admin', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
         '422': { $ref: '#/components/responses/Problem' }
   /admin/users/{id}/library-access:
     put:
@@ -899,7 +919,7 @@ paths:
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/Problem' }
         '404': { description: Unknown id, or the library account, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
-        '409': { description: 'Code not_active: turning the role on for a pending or disabled account', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+        '409': { description: 'Code not_active: turning the role on for a pending or disabled account. Code admin_account: the account is an admin', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
         '422': { $ref: '#/components/responses/Problem' }
   /admin/users/{id}/daily-quota:
     put:
@@ -1671,8 +1691,11 @@ components:
     Meta:
       type: object
       additionalProperties: false
-      required: [signupEnabled, sharedWorkerEnabled]
-      properties: { signupEnabled: { type: boolean }, sharedWorkerEnabled: { type: boolean } }
+      required: [signupEnabled, sharedWorkerEnabled, googleClientId]
+      properties:
+        signupEnabled: { type: boolean }
+        sharedWorkerEnabled: { type: boolean }
+        googleClientId: { type: [string, 'null'], description: 'OAuth client id of Google sign-in (public); null = off (fast 20261225-074000)' }
     LearnerName:
       description: >-
         The learner's chosen name (fast 20261219-113633): ASCII letters, digits and single spaces
@@ -1705,10 +1728,11 @@ components:
       description: >-
         Account data only (spec 003 FR-032). Adding a field needs a spec change. Spec 004 adds
         libraryAccess and dailyLessonQuota (FR-011, FR-012, FR-021). Fast 20261219-113633 adds name.
-        Spec 005 adds isModerator (FR-004).
+        Spec 005 adds isModerator (FR-004). Fast 20261225-074000 adds isAdmin: an admin account
+        cannot be disabled, given a password or made moderator here (409 admin_account).
       type: object
       additionalProperties: false
-      required: [id, name, email, status, createdAt, lastSignInAt, libraryAccess, isModerator, dailyLessonQuota]
+      required: [id, name, email, status, createdAt, lastSignInAt, libraryAccess, isModerator, isAdmin, dailyLessonQuota]
       properties:
         id: { type: string, format: uuid }
         name: { type: [string, 'null'], description: The learner's name; null when none is set }
@@ -1718,6 +1742,7 @@ components:
         lastSignInAt: { type: [string, 'null'], format: date-time }
         libraryAccess: { type: boolean, description: 'The stored library_access flag (an active moderator also reads the library, spec 005 R1)' }
         isModerator: { type: boolean, description: 'The stored moderator flag (spec 005 FR-001); kept while the account is disabled' }
+        isAdmin: { type: boolean, description: 'Account with role admin' }
         dailyLessonQuota: { $ref: '#/components/schemas/AdminDailyQuota' }
     AdminDailyQuota:
       type: object
@@ -2040,6 +2065,13 @@ components:
       type: object
       required: [email, password]
       properties: { email: { type: string, format: email }, password: { type: string, minLength: 8, maxLength: 256 } }
+    GoogleLoginRequest:
+      type: object
+      additionalProperties: false
+      required: [credential]
+      properties:
+        credential: { type: string, minLength: 1, maxLength: 4096, description: 'ID token from Google Identity Services' }
+        acceptDataNote: { const: true, description: 'Agreement to the data note, needed only for a new account' }
     AccessToken:
       type: object
       properties: { accessToken: { type: string }, expiresIn: { type: integer } }
@@ -2442,9 +2474,10 @@ components:
     MyRole:
       type: object
       additionalProperties: false
-      required: [isModerator]
+      required: [isModerator, isAdmin]
       properties:
-        isModerator: { type: boolean, description: 'kind = learner AND status = active AND is_moderator, read per request (spec 005 R1)' }
+        isModerator: { type: boolean, description: 'kind = learner AND status = active AND role = moderator, read per request (spec 005 R1)' }
+        isAdmin: { type: boolean, description: 'The account email is an admin email; shows the admin button (fast 20261225-074000). Gives no admin access by itself.' }
     LessonUpdatedProblem:
       description: Problem details; with code lesson_updated it also has the lesson's current timelineVersion (spec 005 FR-032)
       allOf:

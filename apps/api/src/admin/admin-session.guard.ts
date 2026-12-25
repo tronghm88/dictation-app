@@ -10,8 +10,9 @@ import type { AppConfig } from '../common/config/config';
 import { APP_CONFIG } from '../common/config/config.module';
 import { ProblemException } from '../common/http/problem';
 import { AdminAuthService, type AdminIdentity } from './admin-auth.service';
+import { ADMIN_COOKIE } from './admin-session';
 
-export const ADMIN_COOKIE = 'admin_session';
+export { ADMIN_COOKIE };
 
 export interface AdminRequest extends Request {
   admin?: AdminIdentity;

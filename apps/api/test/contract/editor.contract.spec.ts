@@ -84,7 +84,7 @@ const users: Record<
     kind: string;
     status: string;
     libraryAccess: boolean;
-    isModerator: boolean;
+    role: 'learner' | 'moderator';
     displayName: string | null;
     email: string;
   }
@@ -94,7 +94,7 @@ const users: Record<
     kind: 'library',
     status: 'active',
     libraryAccess: false,
-    isModerator: false,
+    role: 'learner',
     displayName: null,
     email: 'library@system.invalid',
   },
@@ -103,7 +103,7 @@ const users: Record<
     kind: 'learner',
     status: 'active',
     libraryAccess: false,
-    isModerator: true,
+    role: 'moderator',
     displayName: 'Minh',
     email: 'minh@example.com',
   },
@@ -112,7 +112,7 @@ const users: Record<
     kind: 'learner',
     status: 'active',
     libraryAccess: true,
-    isModerator: false,
+    role: 'learner',
     displayName: null,
     email: 'an.nguyen@gmail.com',
   },
@@ -165,7 +165,10 @@ function fakePrisma(overrides: Record<string, any> = {}): any {
         (where.id.in as string[]).map((id) => users[id]).filter(Boolean),
       ),
     },
-    admin: { findMany: jest.fn(async () => [{ id: ADMIN, email: 'admin@example.com' }]) },
+    admin: {
+      findMany: jest.fn(async () => [{ id: ADMIN, email: 'admin@example.com' }]),
+      findUnique: jest.fn(async () => null),
+    },
     video: {
       findFirst: jest.fn(async () => editorVideoRow),
       findUniqueOrThrow: jest.fn(async () => editorVideoRow),
@@ -288,7 +291,7 @@ describe('editor and reports api contract (spec 005 contracts/editor-api.md)', (
         [libraryOff, MOD, false],
       ] as const) {
         const body = await new RoleController(db, cfg).get(userId);
-        expect(body).toEqual({ isModerator: expected });
+        expect(body).toEqual({ isModerator: expected, isAdmin: false });
         expectValid('GET', '/me/role', 200, body);
       }
       expect(validateResponse('GET', '/me/role', 200, { isModerator: true, userId: MOD }).valid).toBe(false);

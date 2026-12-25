@@ -26,7 +26,7 @@ export interface Viewer {
    * every request (access changes apply at once, SC-007).
    */
   libraryAccess: boolean;
-  /** spec 005 R1: `kind = learner AND status = active AND is_moderator`, read on every request (FR-003). */
+  /** spec 005 R1: `kind = learner AND status = active AND role = moderator`, read on every request (FR-003). */
   isModerator: boolean;
   /** Id of the library account. */
   libraryId: string;
@@ -60,12 +60,12 @@ export async function loadViewer(prisma: UserReader, userId: string): Promise<Vi
   const [user, libraryId] = await Promise.all([
     prisma.user.findUnique({
       where: { id },
-      select: { kind: true, status: true, libraryAccess: true, isModerator: true },
+      select: { kind: true, status: true, libraryAccess: true, role: true },
     }),
     libraryAccountId(prisma),
   ]);
   const learner = user?.kind === 'learner';
-  const isModerator = learner && user.status === 'active' && user.isModerator;
+  const isModerator = learner && user.status === 'active' && user.role === 'moderator';
   return { userId: id, libraryAccess: learner && (user.libraryAccess || isModerator), isModerator, libraryId };
 }
 

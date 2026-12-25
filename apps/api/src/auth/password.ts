@@ -8,6 +8,11 @@ export function hashPassword(plain: string): Promise<string> {
 }
 
 export async function verifyPassword(hash: string, plain: string): Promise<boolean> {
+  // `!` (no password set) must cost the same as a wrong password, or the time gives it away
+  if (!hash.startsWith('$argon2')) {
+    await burnPasswordCheck(plain);
+    return false;
+  }
   try {
     return await argon2.verify(hash, plain);
   } catch {

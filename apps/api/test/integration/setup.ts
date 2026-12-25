@@ -33,6 +33,9 @@ export function setTestEnv(overrides: Record<string, string> = {}): void {
   // spec 003: switches default off; tests turn them on with overrides
   for (const name of [
     'SIGNUP_ENABLED',
+    // fast 20261225-074000: Google sign-in and the seeded admin
+    'GOOGLE_CLIENT_ID',
+    'ADMIN_EMAIL',
     'SIGNUP_RATE_LIMIT_MAX',
     'SIGNUP_RATE_LIMIT_WINDOW_S',
     'SIGNUP_DATA_NOTE_VERSION',
@@ -186,8 +189,9 @@ export async function createAdmin(
   email = 'admin@example.com',
   password = 'admin password 123',
 ): Promise<{ id: string; email: string; password: string }> {
-  const admin = await testPrisma().admin.create({
-    data: { id: uuidv7(), email, passwordHash: await hashPassword(password) },
+  // an admin is a normal account with role `admin`
+  const admin = await testPrisma().user.create({
+    data: { id: uuidv7(), email, passwordHash: await hashPassword(password), status: 'active', role: 'admin' },
   });
   return { id: admin.id, email: admin.email, password };
 }

@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { NavLink, Outlet, useLocation } from 'react-router';
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
+import { useAuth } from '../app/auth/AuthContext';
 import { useAdminAuth } from './AdminAuthContext';
 import { useAdminReportCount } from './useAdminReportCount';
 import { Icon } from './ui/Icon';
@@ -35,7 +36,14 @@ function readCollapsed(): boolean {
  * the admin's email.
  */
 export function AdminLayout() {
-  const { session, logout } = useAdminAuth();
+  const { session } = useAdminAuth();
+  const { logout } = useAuth();
+  const navigate = useNavigate();
+  // one sign-out for both sessions (fast 20261225-074000)
+  const signOut = async () => {
+    await logout();
+    void navigate('/login', { replace: true });
+  };
   const reports = useAdminReportCount();
   const { theme, toggleTheme } = useAdminTheme();
   const { pathname } = useLocation();
@@ -95,7 +103,11 @@ export function AdminLayout() {
           ))}
         </nav>
         <div className={styles.sidebarFoot}>
-          <button type="button" className={styles.link} onClick={() => void logout()} title="Đăng xuất">
+          <Link to="/videos" className={styles.link} title="Về trang học">
+            <Icon name="book" />
+            <span className={styles.label}>Về trang học</span>
+          </Link>
+          <button type="button" className={styles.link} onClick={() => void signOut()} title="Đăng xuất">
             <Icon name="logout" />
             <span className={styles.label}>Đăng xuất</span>
           </button>

@@ -226,7 +226,7 @@ describe('admin playlist imports (spec 006 US3)', () => {
       const categoryId = await createCategory(prisma, 'Business');
       expect((await http().get('/api/admin/playlist-imports')).status).toBe(401);
       const learner = await loginAs(app, 'learner@example.com');
-      await prisma.user.update({ where: { id: learner.userId }, data: { isModerator: true, libraryAccess: true } });
+      await prisma.user.update({ where: { id: learner.userId }, data: { role: 'moderator', libraryAccess: true } });
       const asLearner = await http()
         .post('/api/admin/playlist-imports')
         .set('Origin', TEST_ORIGIN)

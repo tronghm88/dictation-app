@@ -60,7 +60,7 @@ describe('admin sign-in (spec 003 US3)', () => {
     expect(events.map((e) => [e.kind, e.outcome, e.adminId])).toEqual([['admin_sign_in', 'ok', admin.id]]);
   });
 
-  it('gives a learner the same 401 as a wrong password, and keeps admin and learner sign-in apart', async () => {
+  it('gives a learner the same 401 as a wrong password on the admin api', async () => {
     const admin = await createAdmin();
     const learner = await createUser('learner@example.com', 'learner pass 1');
 
@@ -73,11 +73,6 @@ describe('admin sign-in (spec 003 US3)', () => {
     expect(asLearner.status).toBe(401);
     expect(asLearner.body).toEqual(wrong.body);
     expect(asLearner.headers['set-cookie']).toBeUndefined();
-
-    const adminOnLearner = await http()
-      .post('/api/auth/login')
-      .send({ email: admin.email, password: admin.password });
-    expect(adminOnLearner.status).toBe(401);
 
     const failed = await testPrisma().auditEvent.findMany({ where: { kind: 'admin_sign_in_failed' } });
     expect(failed).toHaveLength(2);
@@ -171,7 +166,7 @@ describe('admin sign-in (spec 003 US3)', () => {
 
       const updated = await seedAdmin(testPrisma(), 'boss@example.com', 'second password 2');
       expect(updated).toEqual({ action: 'updated', adminId: created.adminId });
-      const row = await testPrisma().admin.findUniqueOrThrow({ where: { id: created.adminId } });
+      const row = await testPrisma().user.findUniqueOrThrow({ where: { id: created.adminId } });
       expect(await verifyPassword(row.passwordHash, 'second password 2')).toBe(true);
       expect((await http().get('/api/admin/session').set('Cookie', cookie)).status).toBe(401);
     });

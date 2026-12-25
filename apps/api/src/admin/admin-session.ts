@@ -1,5 +1,12 @@
 /** Pure rules for admin sessions (spec 003 FR-024, research R4). */
 
+export const ADMIN_COOKIE = 'admin_session';
+
+/** Browser-session cookie (no Expires); the server enforces idle and maximum age. */
+export function adminCookieOptions(secure: boolean) {
+  return { httpOnly: true, secure, sameSite: 'strict', path: '/api/admin' } as const;
+}
+
 export interface SessionTimes {
   createdAt: Date;
   lastSeenAt: Date;

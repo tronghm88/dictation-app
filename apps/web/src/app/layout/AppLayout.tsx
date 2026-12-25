@@ -27,7 +27,7 @@ export function AppLayout() {
   const settings = useQuery({ queryKey: mySettingsQueryKey, queryFn: () => api.get('/me/settings') });
   const name = settings.data?.name;
   // "Báo lỗi bài học" with the open report count, for moderators only (spec 005 T077).
-  const { isModerator } = useRole();
+  const { isModerator, isAdmin } = useRole();
   const openReports = useOpenReportCount(isModerator);
   const items = isModerator
     ? NAV_ITEMS.flatMap((item) => (item.to === '/settings' ? [MODERATOR_REPORTS_ITEM, item] : [item]))
@@ -42,6 +42,11 @@ export function AppLayout() {
         <span className={styles.brand}>Dictation</span>
         <div className={styles.headerEnd}>
           {name && <span className={styles.greeting}>Xin chào, {name}</span>}
+          {isAdmin && (
+            <Link to="/admin/dashboard" className={`btn btn-secondary ${styles.adminLink}`}>
+              Quản trị
+            </Link>
+          )}
           <button type="button" className="btn btn-secondary" onClick={() => void logout()}>
             Đăng xuất
           </button>

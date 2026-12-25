@@ -66,24 +66,24 @@ describe('moderator role (spec 005 US1, FR-001 to FR-008, research R1, R2)', () 
       const first = await role(appOn, me.accessToken);
       expect(first.status).toBe(200);
       expectMatchesContract(first, 'GET', '/me/role');
-      expect(first.body).toEqual({ isModerator: false });
+      expect(first.body).toEqual({ isModerator: false, isAdmin: false });
 
       expect((await setModerator(me.userId, true)).status).toBe(200);
       const on = await role(appOn, me.accessToken);
       expectMatchesContract(on, 'GET', '/me/role');
-      expect(on.body).toEqual({ isModerator: true });
+      expect(on.body).toEqual({ isModerator: true, isAdmin: false });
 
       expect((await setModerator(me.userId, false)).status).toBe(200);
-      expect((await role(appOn, me.accessToken)).body).toEqual({ isModerator: false });
+      expect((await role(appOn, me.accessToken)).body).toEqual({ isModerator: false, isAdmin: false });
     });
 
     it('is false for a disabled account that keeps the flag; true again after enable', async () => {
       const me = await loginAs(appOn, 'me@example.com');
       await setModerator(me.userId, true);
       await prisma.user.update({ where: { id: me.userId }, data: { status: 'disabled' } });
-      expect((await role(appOn, me.accessToken)).body).toEqual({ isModerator: false });
+      expect((await role(appOn, me.accessToken)).body).toEqual({ isModerator: false, isAdmin: false });
       await prisma.user.update({ where: { id: me.userId }, data: { status: 'active' } });
-      expect((await role(appOn, me.accessToken)).body).toEqual({ isModerator: true });
+      expect((await role(appOn, me.accessToken)).body).toEqual({ isModerator: true, isAdmin: false });
     });
 
     it('is false while LIBRARY_ENABLED=false, also for a moderator (the tools are hidden, R2)', async () => {
@@ -92,8 +92,8 @@ describe('moderator role (spec 005 US1, FR-001 to FR-008, research R1, R2)', () 
       const res = await role(appOff, me.accessToken);
       expect(res.status).toBe(200);
       expectMatchesContract(res, 'GET', '/me/role');
-      expect(res.body).toEqual({ isModerator: false });
-      expect((await role(appOn, me.accessToken)).body).toEqual({ isModerator: true });
+      expect(res.body).toEqual({ isModerator: false, isAdmin: false });
+      expect((await role(appOn, me.accessToken)).body).toEqual({ isModerator: true, isAdmin: false });
     });
 
     it('needs a learner token (401), and the admin cookie is not one', async () => {

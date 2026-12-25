@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { Prisma, type AuditKind, type UserStatus } from '@prisma/client';
+import { Prisma, type AuditKind, type UserRole, type UserStatus } from '@prisma/client';
 import { AuditService, auditDetail, type QuotaSetting } from '../audit/audit.service';
 import { hashPassword } from '../auth/password';
 import type { AppConfig } from '../common/config/config';
@@ -19,8 +19,10 @@ export interface AdminUserDto {
   lastSignInAt: string | null;
   /** spec 004 FR-011 */
   libraryAccess: boolean;
-  /** spec 005 FR-001: the stored flag; kept while the account is disabled */
+  /** spec 005 FR-001: role `moderator`; kept while the account is disabled */
   isModerator: boolean;
+  /** fast 20261225-074000: an admin account; this page cannot disable it or change its password */
+  isAdmin: boolean;
   /** spec 004 FR-021: for `default` the value is the current LESSON_DAILY_QUOTA_DEFAULT */
   dailyLessonQuota: { mode: 'default' | 'custom' | 'unlimited'; value: number | null };
 }
@@ -41,7 +43,7 @@ const FIELDS = {
   createdAt: true,
   lastSignInAt: true,
   libraryAccess: true,
-  isModerator: true,
+  role: true,
   dailyLessonQuota: true,
   dailyLessonQuotaUnlimited: true,
 } as const;
@@ -55,7 +57,7 @@ type Row = {
   createdAt: Date;
   lastSignInAt: Date | null;
   libraryAccess: boolean;
-  isModerator: boolean;
+  role: UserRole;
   dailyLessonQuota: number | null;
   dailyLessonQuotaUnlimited: boolean;
 };
@@ -77,7 +79,8 @@ function toDto(r: Row, quotaDefault: number): AdminUserDto {
     createdAt: r.createdAt.toISOString(),
     lastSignInAt: r.lastSignInAt ? r.lastSignInAt.toISOString() : null,
     libraryAccess: r.libraryAccess,
-    isModerator: r.isModerator,
+    isModerator: r.role === 'moderator',
+    isAdmin: r.role === 'admin',
     dailyLessonQuota: {
       mode: q.mode,
       value: q.mode === 'unlimited' ? null : q.mode === 'default' ? quotaDefault : q.value,
@@ -93,6 +96,17 @@ function likePattern(q: string): string {
 interface Actor {
   adminId: string;
   ip?: string;
+}
+
+/**
+ * The one account of an admin (fast 20261225-074000): disabling it or changing its password or
+ * role here would lock the admin out, or hand the account to another admin. `seed:admin` changes
+ * an admin's password.
+ */
+function refuseAdminAccount(user: { role: UserRole }): void {
+  if (user.role === 'admin') {
+    throw new ProblemException(409, { code: 'admin_account', detail: 'This is an admin account. It cannot be changed here.' });
+  }
 }
 
 /**
@@ -124,14 +138,16 @@ export class AdminUsersService {
       conditions.push(Prisma.sql`(email ILIKE ${like} OR display_name ILIKE ${like})`);
     }
     if (filter.status) conditions.push(Prisma.sql`status = ${filter.status}::user_status`);
-    if (filter.moderator !== undefined) conditions.push(Prisma.sql`is_moderator = ${filter.moderator}`);
+    if (filter.moderator !== undefined) {
+      conditions.push(Prisma.sql`(role = 'moderator') = ${filter.moderator}`);
+    }
     const where = Prisma.sql`WHERE ${Prisma.join(conditions, ' AND ')}`;
     const offset = (filter.page - 1) * pageSize;
 
     const [items, counts] = await Promise.all([
       this.prisma.$queryRaw<Row[]>`
         SELECT id, display_name AS "displayName", email::text AS email, status, created_at AS "createdAt", last_sign_in_at AS "lastSignInAt",
-               library_access AS "libraryAccess", is_moderator AS "isModerator", daily_lesson_quota AS "dailyLessonQuota",
+               library_access AS "libraryAccess", role, daily_lesson_quota AS "dailyLessonQuota",
                daily_lesson_quota_unlimited AS "dailyLessonQuotaUnlimited"
         FROM users ${where}
         ORDER BY created_at DESC, id DESC
@@ -158,7 +174,8 @@ export class AdminUsersService {
   }
 
   /** active → disabled and revoke every refresh token in one transaction (FR-035). */
-  disable(id: string, actor: Actor): Promise<AdminUserDto> {
+  async disable(id: string, actor: Actor): Promise<AdminUserDto> {
+    refuseAdminAccount(await this.find(id));
     return this.transition(id, 'disable', 'active', 'disabled', actor, true);
   }
 
@@ -180,9 +197,11 @@ export class AdminUsersService {
   /** New password for any status; the status is kept; refresh tokens revoked (FR-036). */
   async setPassword(id: string, password: string, actor: Actor): Promise<void> {
     const user = await this.find(id);
+    refuseAdminAccount(user);
     const passwordHash = await hashPassword(password);
     await this.prisma.$transaction([
-      this.prisma.user.update({ where: { id }, data: { passwordHash } }),
+      // a reset recovers the account: a linked Google user must link again by email
+      this.prisma.user.update({ where: { id }, data: { passwordHash, googleSub: null } }),
       this.prisma.refreshToken.updateMany({
         where: { userId: id, revokedAt: null },
         data: { revokedAt: new Date() },
@@ -289,9 +308,11 @@ export class AdminUsersService {
   async setModerator(id: string, enabled: boolean, actor: Actor): Promise<AdminUserDto> {
     const before = await this.find(id);
     const kind: AuditKind = enabled ? 'moderator_on' : 'moderator_off';
+    refuseAdminAccount(before);
+    const notAdmin = { id, kind: 'learner' as const, role: { not: 'admin' as const } };
     const res = await this.prisma.user.updateMany({
-      where: enabled ? { id, kind: 'learner', status: 'active' } : { id, kind: 'learner' },
-      data: { isModerator: enabled },
+      where: enabled ? { ...notAdmin, status: 'active' } : notAdmin,
+      data: { role: enabled ? 'moderator' : 'learner' },
     });
     if (res.count === 0) {
       const now = await this.prisma.user.findUnique({ where: { id }, select: { status: true } });

@@ -27,6 +27,42 @@
   text-align: center;
 }
 
+/* fast 20261225-074000: Google sign-in under the form, and the data note of a new account */
+.or {
+  margin: 14px 0 10px;
+  text-align: center;
+  color: var(--color-muted);
+}
+
+.google {
+  display: flex;
+  justify-content: center;
+  min-height: 40px;
+}
+
+.googleFailed {
+  margin: 0;
+  text-align: center;
+  color: var(--color-muted);
+}
+
+.note {
+  font-size: 0.875rem;
+  color: var(--color-muted);
+}
+
+.consent {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin-bottom: 12px;
+}
+
+.loginCard .wide {
+  width: 100%;
+  margin-top: 4px;
+}
+
 /* Settings tabs */
 .tabs {
   display: flex;

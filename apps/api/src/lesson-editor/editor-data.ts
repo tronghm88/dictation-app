@@ -98,7 +98,7 @@ export interface SaverIds {
  * a name, "Moderator" or "Admin"; the admin sees a moderator's email or "Admin".
  */
 export async function saverLabels(
-  db: Pick<Db, 'user' | 'admin'>,
+  db: Pick<Db, 'user'>,
   savers: readonly SaverIds[],
   viewer: EditorActor['kind'],
 ): Promise<(saver: SaverIds) => string | null> {
@@ -109,7 +109,7 @@ export async function saverLabels(
       ? db.user.findMany({ where: { id: { in: userIds } }, select: { id: true, displayName: true, email: true } })
       : Promise.resolve([]),
     adminIds.length
-      ? db.admin.findMany({ where: { id: { in: adminIds } }, select: { id: true, email: true } })
+      ? db.user.findMany({ where: { id: { in: adminIds } }, select: { id: true, email: true } })
       : Promise.resolve([]),
   ]);
   const userById = new Map(users.map((u) => [u.id, u]));

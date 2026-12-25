@@ -115,6 +115,12 @@ export interface AppConfig {
   /** Admin sessions: idle timeout and maximum age (spec 003 FR-024). */
   admin: { idleTimeoutMin: number; maxSessionH: number };
   /**
+   * fast 20261225-074000. `clientId`: OAuth client id of Google sign-in (public); null = off.
+   * `adminEmail`: the admin account the api creates at start-up; null = none.
+   */
+  google: { clientId: string | null };
+  adminEmail: string | null;
+  /**
    * Express `trust proxy`: which reverse proxy may set X-Forwarded-For (e.g. nginx on the same
    * VPS → `loopback`). `false` = no proxy; the client address is the socket address.
    */
@@ -303,6 +309,11 @@ export function loadConfig(env: Env = process.env): AppConfig {
   const quotaTimeZone = str('QUOTA_TIME_ZONE') ?? 'Asia/Ho_Chi_Minh';
   if (!isTimeZone(quotaTimeZone)) invalid.push('QUOTA_TIME_ZONE (IANA time zone name)');
 
+  const adminEmail = str('ADMIN_EMAIL')?.toLowerCase() ?? null;
+  if (adminEmail && (adminEmail.length > 320 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(adminEmail))) {
+    invalid.push('ADMIN_EMAIL (email address)');
+  }
+
   const aiEnabled = bool('AI_REPORTS_ENABLED', false);
   let provider: AiProvider | undefined;
   let model: string | undefined;
@@ -334,6 +345,8 @@ export function loadConfig(env: Env = process.env): AppConfig {
     },
     sharedWorker: { enabled: bool('SHARED_WORKER_ENABLED', false) },
     admin: { idleTimeoutMin: int('ADMIN_IDLE_TIMEOUT_MIN', 30), maxSessionH: int('ADMIN_MAX_SESSION_H', 8) },
+    google: { clientId: str('GOOGLE_CLIENT_ID') ?? null },
+    adminEmail,
     trustProxy: trustProxy ?? false,
     library: { enabled: bool('LIBRARY_ENABLED', false) },
     quota: { dailyDefault: int('LESSON_DAILY_QUOTA_DEFAULT', 1, 0), timeZone: quotaTimeZone },

@@ -7,7 +7,8 @@ import { createUser, disconnectTestPrisma, libraryAccountIdForTest, testPrisma, 
 /**
  * Spec 005 T007: the `moderator_lesson_editor` migration (data-model §1–§8): defaults, the
  * `segment_reports` backfill, the partial unique index on active sentences and the CHECK that
- * keeps the library account from being a moderator.
+ * keeps the library account from being a moderator. Since fast 20261225-074000 the flag is
+ * `users.role`, so the checks below read the column that replaced it.
  */
 describe('migration moderator_lesson_editor', () => {
   const prisma = testPrisma();
@@ -112,8 +113,8 @@ describe('migration moderator_lesson_editor', () => {
       INSERT INTO lesson_progress (user_id, video_id, current_segment_idx, updated_at)
       VALUES (${userId}::uuid, ${videoId}::uuid, 3, now())`;
 
-    const [user] = await prisma.$queryRaw<Array<{ is_moderator: boolean }>>`SELECT is_moderator FROM users WHERE id = ${userId}::uuid`;
-    expect(user).toEqual({ is_moderator: false });
+    const [user] = await prisma.$queryRaw<Array<{ role: string }>>`SELECT role::text FROM users WHERE id = ${userId}::uuid`;
+    expect(user).toEqual({ role: 'learner' });
     const [video] = await prisma.$queryRaw<Array<Record<string, unknown>>>`
       SELECT timeline_version, timeline_saved_at, timeline_saved_by_admin_id, timeline_saved_by_user_id, info_updated_at
       FROM videos WHERE id = ${videoId}::uuid`;
@@ -134,13 +135,13 @@ describe('migration moderator_lesson_editor', () => {
 
   it('refuses a moderator library account (CHECK) and allows a moderator learner', async () => {
     const libraryId = await libraryAccountIdForTest(prisma);
-    await expect(prisma.$executeRaw`UPDATE users SET is_moderator = true WHERE id = ${libraryId}::uuid`).rejects.toThrow(
-      /users_moderator_learner_check/,
+    await expect(prisma.$executeRaw`UPDATE users SET role = 'moderator' WHERE id = ${libraryId}::uuid`).rejects.toThrow(
+      /users_role_learner_check/,
     );
     const { id } = await createUser();
-    await prisma.$executeRaw`UPDATE users SET is_moderator = true WHERE id = ${id}::uuid`;
-    const [row] = await prisma.$queryRaw<Array<{ is_moderator: boolean }>>`SELECT is_moderator FROM users WHERE id = ${id}::uuid`;
-    expect(row).toEqual({ is_moderator: true });
+    await prisma.$executeRaw`UPDATE users SET role = 'moderator' WHERE id = ${id}::uuid`;
+    const [row] = await prisma.$queryRaw<Array<{ role: string }>>`SELECT role::text FROM users WHERE id = ${id}::uuid`;
+    expect(row).toEqual({ role: 'moderator' });
   });
 
   it('keeps one timeline version per lesson and number, and deletes versions with the lesson', async () => {
@@ -185,7 +186,7 @@ describe('migration moderator_lesson_editor', () => {
       SELECT indexname, indexdef FROM pg_indexes
       WHERE tablename IN ('users', 'segments', 'segment_reports') ORDER BY indexname`;
     const def = (name: string) => rows.find((r) => r.indexname === name)?.indexdef ?? '';
-    expect(def('users_moderator_idx')).toMatch(/WHERE is_moderator/);
+    expect(def('users_role_idx')).toMatch(/WHERE \(role <> 'learner'::user_role\)/);
     expect(def('segments_video_id_idx_active_key')).toMatch(/UNIQUE.*\(video_id, idx\) WHERE \(retired_at IS NULL\)/);
     expect(def('segments_enrich_pending_idx')).toMatch(/WHERE \(enrich_pending AND \(retired_at IS NULL\)\)/);
     expect(def('segment_reports_video_id_status_created_at_idx')).toMatch(/\(video_id, status, created_at DESC\)/);

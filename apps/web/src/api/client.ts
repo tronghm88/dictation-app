@@ -113,8 +113,11 @@ export interface ApiClient {
   onSessionLost(listener: () => void): () => void;
 }
 
-/** Endpoints that must never trigger refresh-and-retry. */
-const NO_RETRY_PATHS = new Set<string>(['/auth/login', '/auth/refresh', '/auth/logout']);
+/**
+ * Endpoints that must never trigger refresh-and-retry. `/auth/logout` is not one of them: with an
+ * expired access token it must refresh and retry, or the refresh cookie stays usable.
+ */
+const NO_RETRY_PATHS = new Set<string>(['/auth/login', '/auth/google', '/auth/refresh']);
 
 interface RawOptions {
   body?: unknown;

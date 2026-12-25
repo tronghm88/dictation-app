@@ -1,10 +1,12 @@
 import { Body, Controller, HttpCode, Inject, Post, Req, Res, UseGuards } from '@nestjs/common';
 import type { CookieOptions, Request, Response } from 'express';
+import { ADMIN_COOKIE, adminCookieOptions } from '../admin/admin-session';
+import { checkOrigin } from '../admin/admin-session.guard';
 import type { AppConfig } from '../common/config/config';
 import { APP_CONFIG } from '../common/config/config.module';
 import { validateBody } from '../common/http/validate';
 import { NAME_SCHEMA, trimName } from '../common/name';
-import { AuthService, type IssuedTokens } from './auth.service';
+import { AuthService, type IssuedTokens, type SignIn } from './auth.service';
 import { AuditService } from '../audit/audit.service';
 import { ProblemException } from '../common/http/problem';
 import { CurrentUserId, JwtAuthGuard } from './jwt-auth.guard';
@@ -19,6 +21,17 @@ const LOGIN_SCHEMA = {
   properties: {
     email: { type: 'string', format: 'email', maxLength: 320 },
     password: { type: 'string', minLength: 8, maxLength: 256 },
+  },
+} as const;
+
+/** Same rules as `GoogleLoginRequest` in packages/contracts/openapi.yaml. */
+const GOOGLE_SCHEMA = {
+  type: 'object',
+  required: ['credential'],
+  additionalProperties: false,
+  properties: {
+    credential: { type: 'string', minLength: 1, maxLength: 4096 },
+    acceptDataNote: { const: true },
   },
 } as const;
 
@@ -89,11 +102,25 @@ export class AuthController {
     return { status: 'pending' as const };
   }
 
+  /** One sign-in for learners and admins (fast 20261225-074000). */
   @Post('login')
   @HttpCode(200)
   async login(@Body() body: unknown, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
     const { email, password } = validateBody<{ email: string; password: string }>(LOGIN_SCHEMA, body);
-    return this.respond(res, await this.auth.login(email, password, req.ip));
+    return this.signedIn(res, await this.auth.login(email, password, req.ip, this.fromWebApp(req)));
+  }
+
+  /** Sign-in with a Google ID token; only the web app's own origin may call it. */
+  @Post('google')
+  @HttpCode(200)
+  async google(@Body() body: unknown, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    checkOrigin(req, this.config);
+    const { credential, acceptDataNote } = validateBody<{ credential: string; acceptDataNote?: true }>(
+      GOOGLE_SCHEMA,
+      body,
+      422,
+    );
+    return this.signedIn(res, await this.auth.google(credential, acceptDataNote === true, req.ip));
   }
 
   @Post('refresh')
@@ -117,6 +144,19 @@ export class AuthController {
 
   private cookieOptions(): CookieOptions {
     return { httpOnly: true, secure: this.config.auth.cookieSecure, sameSite: 'strict', path: '/api/auth' };
+  }
+
+  /** An admin cookie is given to the web app's own origin only, like `/api/admin/login`. */
+  private fromWebApp(req: Request): boolean {
+    return req.headers.origin === this.config.webPublicUrl;
+  }
+
+  /** Sets the admin cookie, or removes one that a former admin session left on this browser. */
+  private signedIn(res: Response, { tokens, adminToken }: SignIn) {
+    const options = adminCookieOptions(this.config.auth.cookieSecure);
+    if (adminToken) res.cookie(ADMIN_COOKIE, adminToken, options);
+    else res.clearCookie(ADMIN_COOKIE, options);
+    return this.respond(res, tokens);
   }
 
   private respond(res: Response, t: IssuedTokens): { accessToken: string; expiresIn: number } {
