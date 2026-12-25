@@ -31,7 +31,7 @@
 ## 5. Close
 
 - [x] 5.1 `/speckit-execute-tests`: spec 003 has no `test-cases.md` and no tracker story; not run
-- [x] 5.2 Merge request draft: below; not committed, pushed or opened yet
+- [x] 5.2 Merge request draft: below; no request opened: the owner asked for a direct merge into local `main` (2026-12-25), not pushed
 - [x] 5.3 No tracker item to move to Resolved
 
 ## 6. Scope change: one account table (2026-12-25)
@@ -43,7 +43,7 @@
 - [x] 6.5 Migration rehearsed on a copy of the local database; schema and migrations match
 - [x] 6.6 Fresh-context security review of the scope change; worker finding fixed, one finding left to the owner
 - [x] 6.7 Constitution, spec 003, README, this folder
-- [ ] 6.8 Apply to the local database (needs the owner's yes)
+- [x] 6.8 Apply to the local database (2026-12-25, with the merge the owner asked for): backup taken, both migrations applied, row counts unchanged apart from `admins`, `admin_sessions` and `_prisma_migrations`; API and web rebuilt and restarted
 
 ## Evidence
 
