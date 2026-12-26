@@ -1,6 +1,27 @@
 <!--
 Sync Impact Report
 ==================
+Version change: 9.0.0 → 10.0.0
+Bump rationale: MAJOR — Principle I is redefined for feature 011-writing-exercise: more may be
+sent to the external AI. Approved by the project owner on 2026-12-26 (clarification of spec 011,
+option "A").
+
+Modified principles:
+  I.   Privacy and Controlled AI Use — a repeat review of the same writing text may also send the
+       comments of that text's earlier reviews; never scores, levels or another text.
+
+Modified constraints: none. Added sections: none. Removed sections: none.
+
+Templates:
+  ✅ .specify/templates/*                  — gates read from this file; no change needed
+  ✅ specs/011-writing-exercise/*          — updated with this version
+  ⚠ "PRD – YouTube Dictation App.md"       — does not describe the writing exercise; owner to update
+  ⚠ AI provider's terms                    — training use and retention not checked (spec 011)
+
+Deferred TODOs: none
+
+Previous report (9.0.0)
+-----------------------
 Version change: 8.0.0 → 9.0.0
 Bump rationale: MAJOR — Principles I, II and III are redefined for feature 011-writing-exercise.
 Approved by the project owner on 2026-12-26: changes 1 and 2 in
@@ -184,8 +205,10 @@ Deferred TODOs: none
 - For the writing exercise, an external AI provider MAY review a learner's own text, only after
   the learner agreed to a notice that names the provider and what is sent. Data sent MUST be
   limited to the question, the learner's text, the lesson level and a short list of the lesson's
-  main ideas. It MUST NOT contain account data, audio, or full transcripts. When the learner
-  withdraws the agreement, nothing more MUST be sent.
+  main ideas, and, when the same text is reviewed again, the comments of its earlier reviews.
+  Scores, criterion levels and comments on any other text MUST NOT be sent. It MUST NOT contain
+  account data, audio, or full transcripts. When the learner withdraws the agreement, nothing
+  more MUST be sent.
 - The AI provider, model and API key MUST be configurable without code changes; the key MUST
   come from the environment and MUST NOT be committed or logged. The same applies to the
   object store's endpoint and credentials.
@@ -416,4 +439,4 @@ status; no third-party calls that expose administrators (Principle I); simplicit
 - Code review MUST check compliance with these principles. `CLAUDE.md` and the current
   `plan.md` provide runtime development guidance.
 
-**Version**: 9.0.0 | **Ratified**: 2026-12-05 | **Last Amended**: 2026-12-26
+**Version**: 10.0.0 | **Ratified**: 2026-12-05 | **Last Amended**: 2026-12-26
