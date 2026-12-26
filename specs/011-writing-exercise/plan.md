@@ -19,12 +19,16 @@ Inside the existing api, worker, web app and database (no new deployable, no new
    a list of one's texts, a settings page, and a home suggestion.
 4. **Staff**: question editing, question reports, comment reports and totals.
 
+**Depends on spec 013** (AI cost control) for the record of AI calls, the limit of all calls, own
+limits and prices. It has no plan yet, so the review part waits for it (research R16).
+
 Two switches, both off by default: `WRITING_ENABLED` and `WRITING_REVIEW_ENABLED`.
 Details: [research.md](./research.md).
 
 **Go/no-go**: building does not depend on these; **switching the review on does**: (1) the provider's
 terms on training and retention are confirmed (OpenAI first), (2) the score evaluation passes on the
-configured model, with main ideas only. All quality checks are code or AI; there is no human scoring
+configured model, with main ideas only, (3) the record of calls and the limit of all calls of spec
+013 work. All quality checks are code or AI; there is no human scoring
 in this version (research R13). So the marks are shown to be stable, not proven correct.
 
 ## Technical Context
@@ -48,11 +52,11 @@ No `NEEDS CLARIFICATION` remains. Items to confirm are listed below.
 
 ## Constitution Check
 
-*GATE: passed before research and again after design. Constitution v10.0.0.*
+*GATE: passed before research and again after design. Constitution v10.1.0.*
 
 | Principle | Gate | Pre | Post-design evidence |
 |---|---|---|---|
-| I. Privacy, controlled AI | Text leaves only after agreement, with question, level, ideas and earlier comments of the same text; key from environment | ✅ | Fixed request object with a contract test; consent per notice version and provider; copied runs replaced; ideas copy-checked; database errors redacted |
+| I. Privacy, controlled AI | Text leaves only after agreement, with question, level, ideas and earlier comments of the same text; limit per user and record of each call; key from environment | ✅ | Fixed request object with a contract test; consent per notice version and provider; copied runs replaced; ideas copy-checked; database errors redacted |
 | II. Code computes | AI only chooses levels with quotes; code checks and scores | ✅ | [contracts/ai-review.md](./contracts/ai-review.md); input, model and prompt version stored |
 | III. Per-user isolation | `user_id` on learner tables; staff reads only the named exceptions; worker data untrusted | ✅ | All learner tables carry `user_id`, also comment reports; staff DTOs carry no text; ingest checked again |
 | IV. Test-first | New learning logic tested first | ✅ | Counting, copy, language, limits, score, quote rule, suggestion rules |
@@ -71,7 +75,7 @@ No violation, so there is no Complexity Tracking entry.
 ```text
 specs/011-writing-exercise/
 ├── spec.md  plan.md  research.md  data-model.md  quickstart.md
-├── contracts/  learner-api.md  staff-api.md  ingest-api-delta.md  ai-review.md  ui.md
+├── contracts/  learner-api.md  staff-api.md  ingest-api-delta.md  ai-review.md  ai-usage.md  ui.md
 ├── checklists/requirements.md
 └── tasks.md                    # /speckit-tasks
 ```
@@ -153,7 +157,8 @@ Stories P1 (US1, US2) need steps 0–3.
 | Backfill uses the worker's daily cap | New lessons wait | Lowest claim order; owner sets the cap for the backfill days |
 | Private information in texts | It is sent to the provider | Notice; withdraw; delete; terms check |
 | Spec 008/010 change before merge | Conflicts in home, lesson page | Merge first, again before release |
-| Cost grows with learners | Spend | Daily limit; totals; price settings |
+| Cost grows with learners | Spend | Daily limit; limit of all calls; record, prices and budget warnings of spec 013 |
+| Spec 013 is not planned yet | The review cannot be built | Build the rest first; plan 013 next |
 
 ## Owner decisions (2026-12-26)
 
@@ -165,6 +170,7 @@ Stories P1 (US1, US2) need steps 0–3.
   (research R14, constitution v10.0.0).
 - The four criterion levels are shown with a one-sentence reason each.
 - Texts are kept until the learner deletes them or the account is deleted.
+- AI cost control (spec 013) replaces writing's own cost record and adds the limits above.
 
 ## To confirm (owner)
 

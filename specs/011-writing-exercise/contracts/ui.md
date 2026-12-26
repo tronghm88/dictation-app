@@ -24,6 +24,8 @@ The learner UI is in Vietnamese. New folder `apps/web/src/features/writing/`.
 | done | score, four criteria, the text with marks, suggestions, strength, next step; "Viết lại" |
 | rewritten | note about progress, first and latest score together, one tab per review |
 | limit used | time of the next reviews; writing still saves |
+| own limit 0 | "Tài khoản của bạn hiện chưa được chấm bài."; writing still saves |
+| call limit | "Hôm nay đã hết lượt dùng AI. Bạn có thể gửi lại lúc …"; writing still saves |
 
 Essay on a phone: named, not writable ("Bài luận cần máy tính"); written essays are read-only.
 

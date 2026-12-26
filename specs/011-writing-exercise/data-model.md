@@ -10,7 +10,7 @@ UUID v7. CHECK constraints and partial indexes live in the migration.
 | `writing_kind` | `short_response`, `essay` |
 | `writing_state` | `queued`, `ready`, `unavailable` |
 | `writing_review_state` | `running`, `done`, `not_scored`, `failed` |
-| `writing_review_reason` | `not_english`, `copied`, `too_short`, `off_topic`, `provider_error`, `invalid_answer`, `timeout` |
+| `writing_review_reason` | `not_english`, `copied`, `too_short`, `off_topic`, `provider_error`, `invalid_answer`, `timeout`, `call_limit` |
 | `writing_report_reason` | `unclear`, `too_hard`, `not_about_lesson`, `private_topic`, `other` |
 | `writing_report_status` | `open`, `accepted`, `dismissed` |
 
@@ -70,7 +70,7 @@ Indexes: `(user_id, updated_at DESC)`, `(user_id, video_id)`.
 | `result?` (`jsonb`) | criteria (level, reason, quote), strength, mistakes (quote, context, correction, range in `written_text`), suggestions, progress, next step |
 | `score?` (`numeric(5,1)`) | short 0–100; essay 1–9 in half steps |
 | `provider?`, `model?`, `prompt_version?`, `guide_version?` | FR-051 |
-| `input_tokens`, `output_tokens`, `cost_usd?`, `attempts` | FR-050; no money value without price settings |
+| `attempts` | calls made; tokens and cost are in the shared record of spec 013, linked by the review id |
 | `created_at`, `finished_at?` | |
 
 Unique: `(text_id, number)`; `(text_id) WHERE state = 'running'`.
@@ -81,10 +81,14 @@ as `not_scored` at once. A final state never changes.
 
 ## `writing_review_uses` (learner data; ledger of the daily limit)
 
-`id`, `user_id` (FK, cascade), `day` (date in the learner's time zone), `review_id` (no FK),
+`id`, `user_id` (FK, cascade), `day` (date in the learner's time zone), `time_zone`, `review_id` (no FK),
 `video_id?` (no FK), `created_at`, `released_at?`. Index `(user_id, day)`.
 
-Used today = rows of `day` with `released_at IS NULL`. Released only when the review fails.
+Used today = rows of the current day with `released_at IS NULL`. Released only when the review fails.
+
+**Current day** (013 FR-006): take the latest row that is not released. If its `day` is still today in
+its own `time_zone`, that day and zone apply; else the day in the learner's time zone now. So a change
+of time zone opens no new day before the old one ends.
 
 ## `writing_consents` (learner data)
 
@@ -109,8 +113,7 @@ It stays when the text is deleted.
 ## `writing_daily_totals` (counter table, no `user_id`, no learner content)
 
 Key `(day, kind)`: `reviews_done`, `reviews_done_under_60s`, `reviews_not_scored`, `reviews_failed`,
-`texts_reviewed`, `texts_rewritten`, `score_delta_sum`, `comments_shown`, `comments_marked`,
-`input_tokens`, `output_tokens`, `cost_usd`.
+`texts_reviewed`, `texts_rewritten`, `score_delta_sum`, `comments_shown`, `comments_marked`.
 
 - `texts_reviewed`: +1 at the first scored review of a text.
 - `texts_rewritten`: +1 at its second scored review.
