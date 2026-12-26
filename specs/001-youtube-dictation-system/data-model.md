@@ -314,7 +314,7 @@ Defaults live in `packages/grading/src/config.ts` (learning logic, shared by web
 | `segmentation.noCutAfter` (worker) | built-in English list (articles, determiners, possessives, prepositions, "to") | `apps/worker/spikes/asr_align.md` |
 | `worker.dailyVideoLimit` | 1 | PRD §7 |
 | `jobs.stuckAfterH`, `jobs.maxAttempts` | 2, 3 | PRD §7 |
-| `streak.minActiveMinutes`, `streak.minLessons`, `streak.idleGapS` | 30, 1, 120 | F-38 |
+| `streak.minActiveMinutes`, `streak.minLessons`, `streak.idleGapS` | 10 (was 30; changed by spec 010), 1, 120 | F-38 |
 | `leitner.intervalsDays` | `[1, 2, 4, 8, 16]` (api server defaults; `users.settings.leitner.intervalsDays` overrides with 5 positive whole numbers) | F-26 |
 | `reports.insightThresholds` | accuracy Δ 5 pts; function words 20%; inflection 15%; boundary 10%; fast speech 3 w/s, Δ 15 pts, at least 3 sentences each | FR-066a, research R12 |
 | `reports.minPairCount` | 2 | FR-065a |

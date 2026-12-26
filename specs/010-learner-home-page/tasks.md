@@ -197,7 +197,7 @@ Tuesday only.
 - [x] T059 [P] Add an integration case to `apps/api/test/integration/home.spec.ts` with 200 worked lessons: the query count does not grow with lessons and the answer takes under 500 ms locally
 - [x] T060 [P] Check accessibility and layout of `apps/web/src/features/home/` at 375px and 1280px: keyboard order, names on progress and fire, text alternative of the week strip, no horizontal scroll (contracts/ui.md)
 - [x] T061 [P] Document the new environment variables in `apps/api/README.md` (do not open `.env` files; tell the owner to add them to `.env.example`)
-- [ ] T062 [P] Ask the owner, then update F-38, F-40, F-41 in `PRD – YouTube Dictation App.md` and rules R10, R17, R20 in `docs/requirements/learner-home-page.md`
+- [X] T062 [P] Ask the owner, then update F-38, F-40, F-41 in `PRD – YouTube Dictation App.md` and rules R10, R17, R20 in `docs/requirements/learner-home-page.md`
 - [x] T063 Run `npm run build && npm run typecheck && npm run lint && npm run test` and the e2e suite; compare with the T002 baseline
 - [ ] T064 Run the manual checks of `specs/010-learner-home-page/quickstart.md`, then build and restart the app served through ngrok for the owner
 
@@ -247,6 +247,6 @@ All → Polish (T058–T064)
   alone and in the next full run).
 - Added after an independent review: the tablet layout follows the same flag as the reading order,
   and `segment_attempts.progress_at` so that unfinished work counts as recent work.
-- Open: T062 (needs the owner: PRD and requirement document) and T064 (manual checks and the ngrok
-  build). Not committed. Human code review is still needed.
+- T062 done on 2026-12-26 (PRD and requirement document). The code is committed (`caab8e5`) and the
+  app served through ngrok was rebuilt. Open: T064 manual checks, and human code review.
 
