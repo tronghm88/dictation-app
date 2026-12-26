@@ -239,5 +239,6 @@ and builds none of its own.
 AI feature needs a limit for each user, failed calls count, and each call is recorded. Our earlier
 design gave a failed review back without any limit on calls, which breaks that rule.
 
-**Effect on the build**: the review runner cannot be built before spec 013 offers the record and the
-limit of all calls. Everything before it can be built now. **Confirm**: who builds that base.
+**Effect on the build**: the review runner cannot be built before step 1 of the spec 013 plan is on
+`main`. Everything before it can be built now. **Decided by the owner on 2026-12-26** (option A):
+013 is planned and its base built first.

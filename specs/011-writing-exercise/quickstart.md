@@ -21,7 +21,7 @@ Production migration and deployment need human approval. Deploy the API before t
 | `WRITING_AI_MODEL` | `AI_MODEL` | review model; required when review is on |
 | `WRITING_AI_EFFORT` | unset | only for reasoning models |
 | `WRITING_AI_MAX_OUTPUT_TOKENS` | 8000 | |
-| `WRITING_REVIEWS_PER_DAY` | 4 | |
+| `WRITING_REVIEWS_PER_DAY` | 4 | read by spec 013 |
 | `WRITING_NOTICE_VERSION` | `2026-12-1` | change it when the company or purpose changes |
 
 Word targets, limits, comment counts, time limits, label thresholds and the language threshold are settings too (`common/config/config.ts`).

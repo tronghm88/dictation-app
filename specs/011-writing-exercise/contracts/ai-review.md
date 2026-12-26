@@ -87,6 +87,6 @@ The check function is `checkAnswer(data, { writtenText, maskedText, copiedRanges
 
 ## Record of calls
 
-Each provider call is wrapped in `beginCall` and `finishCall` of spec 013
-([ai-usage.md](./ai-usage.md)): the record is saved before the call, and tokens and result after it,
-also for a failed call. Writing works out no cost and stores no tokens.
+Each provider call goes through `AiUsageService.call` of spec 013 ([ai-usage.md](./ai-usage.md)),
+which checks the limit, records the call and stores tokens and result, also for a failed call.
+Writing works out no cost and stores no tokens.
