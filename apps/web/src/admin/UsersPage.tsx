@@ -177,6 +177,16 @@ export function UsersPage() {
     },
   });
 
+  /** spec 013 FR-035: one click both ways; nothing is lost by turning AI off. */
+  const aiAccess = useMutation({
+    mutationFn: ({ user, enabled }: { user: AdminUser; enabled: boolean }) =>
+      client.put<AdminUser>(`/users/${encodeURIComponent(user.id)}/ai-access`, { enabled }),
+    onSuccess: (_res, { user, enabled }) =>
+      setMessage({ kind: 'success', text: enabled ? `Đã bật AI cho ${user.email}.` : `Đã tắt AI của ${user.email}.` }),
+    onError: () => setMessage({ kind: 'error', text: 'Không đổi được quyền dùng AI. Hãy thử lại.' }),
+    onSettled: () => void reload(),
+  });
+
   const moderator = useMutation({
     mutationFn: ({ user, enabled }: { user: AdminUser; enabled: boolean }) =>
       client.put<AdminUser>(`/users/${encodeURIComponent(user.id)}/moderator`, {
@@ -288,6 +298,7 @@ export function UsersPage() {
                   <th scope="col">Ngày đăng ký</th>
                   <th scope="col">Đăng nhập gần nhất</th>
                   <th scope="col">Thư viện</th>
+                  <th scope="col">AI</th>
                   <th scope="col">Vai trò</th>
                   <th scope="col">Bài mới mỗi ngày</th>
                   <th scope="col">Thao tác</th>
@@ -307,6 +318,17 @@ export function UsersPage() {
                     <td className={`${ui.mono} ${css.date}`}>{formatDate(u.lastSignInAt)}</td>
                     <td>
                       {u.libraryAccess ? <Badge tone="blue">Có</Badge> : <Badge tone="plain">Không</Badge>}
+                    </td>
+                    <td className={css.nowrap}>
+                      {u.aiEnabled ? (
+                        <StatusBadge tone="success" icon="check">
+                          Được dùng
+                        </StatusBadge>
+                      ) : (
+                        <StatusBadge tone="warning" icon="lock">
+                          Chưa bật
+                        </StatusBadge>
+                      )}
                     </td>
                     <td>
                       {u.isAdmin ? (
@@ -380,6 +402,20 @@ export function UsersPage() {
                             >
                               <Icon name="book" size={16} />
                               {u.libraryAccess ? 'Tắt thư viện' : 'Bật thư viện'}
+                            </button>
+                          )}
+                          {!u.isAdmin && (
+                            <button
+                              type="button"
+                              aria-label={`${u.aiEnabled ? 'Tắt AI' : 'Bật AI'} ${u.email}`}
+                              disabled={aiAccess.isPending}
+                              onClick={() => {
+                                setMessage(null);
+                                aiAccess.mutate({ user: u, enabled: !u.aiEnabled });
+                              }}
+                            >
+                              <Icon name="bulb" size={16} />
+                              {u.aiEnabled ? 'Tắt AI' : 'Bật AI'}
                             </button>
                           )}
                           {canGiveModerator(u) && (

@@ -982,6 +982,23 @@ paths:
         '404': { description: Unknown id, or the library account, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
         '409': { $ref: '#/components/responses/StatusChanged' }
         '422': { $ref: '#/components/responses/Problem' }
+  /admin/users/{id}/ai-access:
+    put:
+      tags: [admin]
+      security: [ { adminSession: [] } ]
+      summary: Turn online AI on or off for an account (spec 013 FR-035); audit ai_access_set
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: false, required: [enabled], properties: { enabled: { type: boolean } } }
+      responses:
+        '200': { description: Updated, content: { application/json: { schema: { $ref: '#/components/schemas/AdminUser' } } } }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { description: Unknown id, or the library account, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+        '422': { $ref: '#/components/responses/Problem' }
   /admin/users/{id}/moderator:
     put:
       tags: [admin]
@@ -1814,7 +1831,7 @@ components:
         cannot be disabled, given a password or made moderator here (409 admin_account).
       type: object
       additionalProperties: false
-      required: [id, name, email, status, createdAt, lastSignInAt, libraryAccess, isModerator, isAdmin, dailyLessonQuota]
+      required: [id, name, email, status, createdAt, lastSignInAt, libraryAccess, aiEnabled, isModerator, isAdmin, dailyLessonQuota]
       properties:
         id: { type: string, format: uuid }
         name: { type: [string, 'null'], description: The learner's name; null when none is set }
@@ -1823,6 +1840,7 @@ components:
         createdAt: { type: string, format: date-time }
         lastSignInAt: { type: [string, 'null'], format: date-time }
         libraryAccess: { type: boolean, description: 'The stored library_access flag (an active moderator also reads the library, spec 005 R1)' }
+        aiEnabled: { type: boolean, description: 'The account may use online AI (spec 013 FR-035)' }
         isModerator: { type: boolean, description: 'The stored moderator flag (spec 005 FR-001); kept while the account is disabled' }
         isAdmin: { type: boolean, description: 'Account with role admin' }
         dailyLessonQuota: { $ref: '#/components/schemas/AdminDailyQuota' }
@@ -1952,6 +1970,10 @@ components:
             importId: { type: string, format: uuid }
             title: { type: [string, 'null'] }
             failed: { type: integer, minimum: 1 }
+        - type: object
+          additionalProperties: false
+          required: [kind, limit, until]
+          properties: { kind: { const: ai_app_limit }, limit: { type: integer, minimum: 0 }, until: { type: string, format: date-time } }
     AdminJob:
       type: object
       additionalProperties: false
@@ -2614,7 +2636,7 @@ components:
         videoId: { type: [string, 'null'], format: uuid, description: Lesson reports; null when the lesson is no longer readable }
         videoTitle: { type: [string, 'null'] }
         locale: { type: string, enum: [vi, en] }
-        aiStatus: { type: string, enum: [pending, ready, unavailable, disabled] }
+        aiStatus: { type: string, enum: [pending, ready, unavailable, disabled, limit] }
         insights:
           type: array
           items:

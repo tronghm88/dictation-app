@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { AiUsageService } from '../ai-usage/ai-usage.service';
 import type { AppConfig } from '../common/config/config';
 import { APP_CONFIG } from '../common/config/config.module';
 import { PrismaService } from '../common/db/prisma.service';
@@ -8,7 +9,9 @@ import { CLOCK, type Clock } from '../common/time/clock';
 export type DashboardWarning =
   | { kind: 'worker_offline'; lastSeenAt: string | null }
   | { kind: 'youtube_cooldown'; until: string }
-  | { kind: 'import_failures'; importId: string; title: string | null; failed: number };
+  | { kind: 'import_failures'; importId: string; title: string | null; failed: number }
+  /** spec 013 FR-036: today's AI calls of all users reached the limit; AI waits until `until`. */
+  | { kind: 'ai_app_limit'; limit: number; until: string };
 
 /**
  * Active problems for the Dashboard banners (spec 006 FR-037, research R7). Only non-revoked
@@ -20,6 +23,7 @@ export class DashboardService {
     private readonly prisma: PrismaService,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
     @Inject(CLOCK) private readonly clock: Clock,
+    private readonly aiUsage: AiUsageService,
   ) {}
 
   async warnings(): Promise<DashboardWarning[]> {
@@ -55,6 +59,8 @@ export class DashboardService {
     }
     if (cooldown?.until) items.push({ kind: 'youtube_cooldown', until: cooldown.until.toISOString() });
     for (const f of failures) items.push({ kind: 'import_failures', importId: f.importId, title: f.title, failed: f.failed });
+    const aiLimit = await this.aiUsage.appLimitReached();
+    if (aiLimit) items.push({ kind: 'ai_app_limit', ...aiLimit });
     return items;
   }
 }

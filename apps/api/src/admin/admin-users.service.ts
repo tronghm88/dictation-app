@@ -19,6 +19,8 @@ export interface AdminUserDto {
   lastSignInAt: string | null;
   /** spec 004 FR-011 */
   libraryAccess: boolean;
+  /** spec 013 FR-035: the account may use online AI */
+  aiEnabled: boolean;
   /** spec 005 FR-001: role `moderator`; kept while the account is disabled */
   isModerator: boolean;
   /** fast 20261225-074000: an admin account; this page cannot disable it or change its password */
@@ -43,6 +45,7 @@ const FIELDS = {
   createdAt: true,
   lastSignInAt: true,
   libraryAccess: true,
+  aiEnabled: true,
   role: true,
   dailyLessonQuota: true,
   dailyLessonQuotaUnlimited: true,
@@ -57,6 +60,7 @@ type Row = {
   createdAt: Date;
   lastSignInAt: Date | null;
   libraryAccess: boolean;
+  aiEnabled: boolean;
   role: UserRole;
   dailyLessonQuota: number | null;
   dailyLessonQuotaUnlimited: boolean;
@@ -79,6 +83,7 @@ function toDto(r: Row, quotaDefault: number): AdminUserDto {
     createdAt: r.createdAt.toISOString(),
     lastSignInAt: r.lastSignInAt ? r.lastSignInAt.toISOString() : null,
     libraryAccess: r.libraryAccess,
+    aiEnabled: r.aiEnabled,
     isModerator: r.role === 'moderator',
     isAdmin: r.role === 'admin',
     dailyLessonQuota: {
@@ -147,7 +152,7 @@ export class AdminUsersService {
     const [items, counts] = await Promise.all([
       this.prisma.$queryRaw<Row[]>`
         SELECT id, display_name AS "displayName", email::text AS email, status, created_at AS "createdAt", last_sign_in_at AS "lastSignInAt",
-               library_access AS "libraryAccess", role, daily_lesson_quota AS "dailyLessonQuota",
+               library_access AS "libraryAccess", ai_enabled AS "aiEnabled", role, daily_lesson_quota AS "dailyLessonQuota",
                daily_lesson_quota_unlimited AS "dailyLessonQuotaUnlimited"
         FROM users ${where}
         ORDER BY created_at DESC, id DESC
@@ -293,6 +298,25 @@ export class AdminUsersService {
       targetEmail: before.email,
       ip: actor.ip,
       detail: auditDetail.libraryAccess(enabled),
+    });
+    return this.toDto(await this.prisma.user.findUniqueOrThrow({ where: { id }, select: FIELDS }));
+  }
+
+  /**
+   * Turns online AI on or off for an account (spec 013 FR-035), in any status. The flag is read
+   * on every AI call, so it applies at once. Audit `ai_access_set`.
+   */
+  async setAiAccess(id: string, enabled: boolean, actor: Actor): Promise<AdminUserDto> {
+    const before = await this.find(id);
+    await this.prisma.user.updateMany({ where: { id, kind: 'learner' }, data: { aiEnabled: enabled } });
+    await this.audit.record({
+      kind: 'ai_access_set',
+      outcome: 'ok',
+      adminId: actor.adminId,
+      targetUserId: id,
+      targetEmail: before.email,
+      ip: actor.ip,
+      detail: auditDetail.aiAccessSet(enabled),
     });
     return this.toDto(await this.prisma.user.findUniqueOrThrow({ where: { id }, select: FIELDS }));
   }

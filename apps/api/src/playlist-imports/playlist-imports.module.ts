@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { AdminModule } from '../admin/admin.module';
+import { AiUsageModule } from '../ai-usage/ai-usage.module';
 import { AuditModule } from '../audit/audit.module';
 import { DashboardController } from './dashboard.controller';
 import { DashboardService } from './dashboard.service';
@@ -12,7 +13,7 @@ import { PlaylistImportsService } from './playlist-imports.service';
  * functions used by JobsModule inside its transactions).
  */
 @Module({
-  imports: [AdminModule, AuditModule],
+  imports: [AdminModule, AuditModule, AiUsageModule],
   controllers: [PlaylistImportsController, DashboardController],
   providers: [PlaylistImportsService, DashboardService],
 })

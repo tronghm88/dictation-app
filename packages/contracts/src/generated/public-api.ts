@@ -3898,6 +3898,62 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/users/{id}/ai-access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Turn online AI on or off for an account (spec 013 FR-035); audit ai_access_set */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["Id"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        enabled: boolean;
+                    };
+                };
+            };
+            responses: {
+                /** @description Updated */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdminUser"];
+                    };
+                };
+                401: components["responses"]["Problem"];
+                403: components["responses"]["Problem"];
+                /** @description Unknown id */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                422: components["responses"]["Problem"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/users/{id}/moderator": {
         parameters: {
             query?: never;
@@ -6214,6 +6270,8 @@ export interface components {
             lastSignInAt: string | null;
             /** @description The stored library_access flag (an active moderator also reads the library, spec 005 R1) */
             libraryAccess: boolean;
+            /** @description The account may use online AI (spec 013 FR-035) */
+            aiEnabled: boolean;
             /** @description The stored moderator flag (spec 005 FR-001); kept while the account is disabled */
             isModerator: boolean;
             /** @description Account with role admin */
@@ -6341,6 +6399,12 @@ export interface components {
             importId: string;
             title: string | null;
             failed: number;
+        } | {
+            /** @constant */
+            kind: "ai_app_limit";
+            limit: number;
+            /** Format: date-time */
+            until: string;
         };
         /** @description One queued or processing job. A learner's job (owner learner) has title null and carries no account, lesson or error data (Constitution III). */
         AdminJob: {
@@ -6969,7 +7033,7 @@ export interface components {
             /** @enum {string} */
             locale: "vi" | "en";
             /** @enum {string} */
-            aiStatus: "pending" | "ready" | "unavailable" | "disabled";
+            aiStatus: "pending" | "ready" | "unavailable" | "disabled" | "limit";
             insights: {
                 /** @description Catalogue code, e.g. CONFUSES_SOUND_ALIKE */
                 code: string;
