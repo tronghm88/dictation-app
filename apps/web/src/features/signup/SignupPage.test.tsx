@@ -2,6 +2,7 @@ import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { codedProblem, json, mockBackend, problem, renderApp } from '../../test/renderApp';
+import { DATA_NOTE } from './SignupPage';
 
 const OPEN = { 'GET /meta': [json(200, { signupEnabled: true, sharedWorkerEnabled: false })] };
 const ANON = { 'POST /auth/refresh': [problem(401, 'Unauthorized')] };
@@ -57,6 +58,14 @@ describe('SignupPage (spec 003 US1)', () => {
     renderApp('/signup', fetch);
     expect(await screen.findByText('Hiện chưa mở đăng ký.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Tạo tài khoản' })).not.toBeInTheDocument();
+  });
+});
+
+describe('SignupPage data note (spec 013 FR-017)', () => {
+  it('says that the app counts each use of AI and that administrators see the numbers', () => {
+    expect(DATA_NOTE).toContain(
+      'Ứng dụng đếm số lần mỗi người dùng AI; quản trị viên xem được các con số này, không xem được nội dung qua đó.',
+    );
   });
 });
 

@@ -91,6 +91,13 @@ describe('ReportsPage (T125, US6)', () => {
     expect(await screen.findByText(note)).toBeInTheDocument();
   });
 
+  it('says nothing about AI when a limit left the report without AI comments (spec 013 FR-007)', async () => {
+    renderApp('/reports', backend(json(200, [report({ aiStatus: 'limit', insights: [] })])));
+    const article = await screen.findByRole('article');
+    expect(article).not.toHaveTextContent(/nhận xét của AI|AI không/i);
+    expect(article.querySelector('p:empty')).toBeNull();
+  });
+
   it('filters by scope and keeps the filter in the address', async () => {
     const fetch = backend(json(200, [report()]));
     const { router } = renderApp('/reports', fetch);

@@ -19,8 +19,8 @@ function reportTitle({ scope, periodStart, periodEnd, videoId, videoTitle }: Rep
   return `Báo cáo bài học: ${videoTitle || (videoId ? 'Video' : 'không còn xem được')}`;
 }
 
-/** What the learner can expect from the AI part (FR-069). */
-function aiNote({ aiStatus, insights, provider, model }: Report): string {
+/** What the learner can expect from the AI part (FR-069); null = nothing to say. */
+function aiNote({ aiStatus, insights, provider, model }: Report): string | null {
   switch (aiStatus) {
     case 'pending':
       return 'Nhận xét của AI đang được chuẩn bị và sẽ tự hiện ở đây.';
@@ -28,6 +28,9 @@ function aiNote({ aiStatus, insights, provider, model }: Report): string {
       return 'Không lấy được nhận xét của AI. Các nhận xét còn lại vẫn đầy đủ.';
     case 'disabled':
       return 'Nhận xét của AI đang tắt. Các nhận xét còn lại vẫn đầy đủ.';
+    // spec 013 FR-007: a limit was reached; the report is complete and no message is needed
+    case 'limit':
+      return null;
     case 'ready': {
       if (!insights.some((i) => i.source === 'ai')) return 'AI không có nhận xét thêm.';
       const source = [provider, model].filter(Boolean).join(', ');
@@ -40,6 +43,7 @@ function aiNote({ aiStatus, insights, provider, model }: Report): string {
 export function ReportItem({ report }: { report: Report }) {
   const id = useId();
   const { insights, practiceSentences, scope, videoId } = report;
+  const note = aiNote(report);
   return (
     <article className={styles.report} aria-labelledby={id}>
       <h2 id={id}>{reportTitle(report)}</h2>
@@ -82,7 +86,7 @@ export function ReportItem({ report }: { report: Report }) {
           </ul>
         </section>
       )}
-      <p className={styles.aiNote}>{aiNote(report)}</p>
+      {note && <p className={styles.aiNote}>{note}</p>}
     </article>
   );
 }
