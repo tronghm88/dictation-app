@@ -253,6 +253,10 @@ describe('reports', () => {
       const [week] = await hcm.reports('?scope=week');
       expect(week).toMatchObject({ scope: 'week', periodStart: '2026-12-07', periodEnd: '2026-12-13', videoId: null, videoTitle: null });
       expect(week.input).toMatchObject({ current: { sentences: 2 }, qualifiedDays: 2, previous: null });
+      // spec 010 FR-020: a report that exists keeps what it was made from
+      await prisma.dailyActivity.create({ data: { userId: hcm.userId, date: new Date('2026-12-09'), activeSeconds: 700 } });
+      await runAt('2026-12-13T17:31:00Z');
+      expect((await hcm.reports('?scope=week'))[0].input).toMatchObject({ qualifiedDays: 2 });
       expect((await ny.reports('?scope=week')).map((r) => r.periodStart)).toEqual(['2026-11-30']);
 
       expect(await runAt('2026-12-14T05:29:59Z')).toMatchObject({ week: 0 });

@@ -1,6 +1,7 @@
 # Feature requirement: Learner home page
 
-- **Status**: Approved by the owner on 2026-12-26, including the rules marked [Proposed]
+- **Status**: Approved by the owner on 2026-12-26, including the rules marked [Proposed]. Updated on
+  2026-12-26 with the owner's later answers; changed text is marked **[Changed]**
 - **Date**: 2026-12-26
 - **Kind**: product requirement (what and why). Technical design is out of this document.
 
@@ -71,6 +72,8 @@ This replaces the streak rules in PRD F-38 and F-40, and the optional streak fre
   - *Rise:* each study day fills 10% of the empty part.
   - *Fade:* missed days cost (missed days ÷ 7)² of the fire's strength on the last study day. After
     7 missed days in a row the fire is out.
+  - *Rounding:* the fire is shown as a whole number. The fade starts from the whole number shown on
+    the last study day. [Changed]
   - Today is not a missed day until it is over.
 
 | Example | Fire |
@@ -96,32 +99,33 @@ Fixed rules choose the suggestions, not AI. [Proposed, all of this section]
 
 - **R10 Main task.** The first match wins:
   1. The lesson used most recently that still has an unfinished exercise.
-  2. A new lesson: ready, not started, and at the same level as the last finished lesson if
-     possible.
-  3. If the learner has no lesson: help to choose one (section 6).
+  2. Otherwise, one button that opens "Luyện tập", where the learner chooses. The page does not
+     suggest a lesson that the learner has not started. [Changed]
 - **R11 Which exercise.** For that lesson: the exercise the learner already started; otherwise
   listening quiz first, then dictation. A lesson without a quiz goes straight to dictation.
 - **R12 Cards.** The number of cards due now, with a button to review them. Hidden when none are due.
-- **R13 One more exercise.** The next unfinished exercise of another recent lesson. Hidden when there
-  is none.
+- **R13 One more exercise** (computer only) **[Changed]**. The next unfinished exercise of another
+  recent lesson. Hidden when there is none.
 - **R14 Shadowing** is not suggested in this version, because it has no "finished" state. Learners
   open it from the lesson page.
 - **R15 Phone.** Only the listening quiz and cards are suggested. If a dictation is unfinished, a
-  short text says it is waiting on the computer.
-- **R16 Weekly numbers** (computer only): sentences done, share correct at the first check, cards
-  reviewed. Each is compared with the same days of last week, so Monday is not compared with a full
+  short text says it is waiting on the computer. "Phone" means any device on which the app already
+  blocks dictation, so a tablet without a mouse is included. [Changed]
+- **R16 Weekly numbers** (computer only): sentences done, share correct at the first check (the same
+  average accuracy as on the Statistics page **[Changed]**), cards reviewed. Each is compared with the same days of last week, so Monday is not compared with a full
   week. A lower number is shown without red or warning words. Hidden when both weeks are empty.
 
 ## 6. Special cases
 
 - **R17 New learner.** The fire is not lit, with the text "Học 10 phút hoặc xong một bài". The page
-  offers the library (only to learners who have library access) and adding their own lesson, and
-  explains the three exercises in one line each. No weekly numbers.
+  has a button to "Luyện tập" and explains the three exercises in one line each. No weekly numbers.
+  The library appears on "Luyện tập" only for learners who have library access. [Changed]
 - **R18 Lesson still being prepared.** If it is the learner's only lesson, the page says it is being
   prepared and does not offer to start it.
 - **R19 Back after 3 or more missed days.** A welcome text, the unchanged day count, the fire as it
   is now, and the usual main task. No text about what was lost.
-- **R20 Everything finished.** If no suggestion is left, the page offers to choose or add a lesson.
+- **R20 Everything finished.** If no suggestion is left, the page shows the button to "Luyện tập".
+  [Changed]
 - **R21 Lesson no longer available.** It is never suggested. Study days already earned stay.
 - **R22 Privacy.** Only the learner sees their own page.
 
@@ -136,7 +140,7 @@ Fixed rules choose the suggestions, not AI. [Proposed, all of this section]
 5. A learner who missed 10 days sees fire 0 and the same day count as before the break.
 6. A learner who changes the goal from 30 to 15 minutes keeps the same fire and day count.
 7. On a phone, no dictation or shadowing task is offered.
-8. A new learner without library access sees no library button.
+8. A new learner without library access is offered no library.
 9. On Tuesday, weekly numbers are compared with Monday and Tuesday of last week.
 
 ## 8. Not in this version
@@ -152,6 +156,9 @@ is no baseline yet.
 - Study days per active learner per week.
 - Share of learners who study again within 7 days after a missed day.
 - Share of home page visits that lead to an exercise.
+
+For the third one, the app records only daily totals for all learners together: the number of home
+page visits and the number that led to an exercise. It does not store who visited. [Changed]
 
 For the first two, count the weeks before release with the new 10-minute rule too; otherwise the
 easier rule alone would look like an improvement.
@@ -178,4 +185,4 @@ should be easy to change.
 
 - Weekly and monthly reports use the same study-day rule, so new reports will show more study days
   than old ones. Old reports do not change.
-- PRD F-38, F-40 and F-41 need an update after approval.
+- PRD F-38, F-40 and F-41 were updated on 2026-12-26.

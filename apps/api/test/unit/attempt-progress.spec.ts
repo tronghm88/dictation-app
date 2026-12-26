@@ -61,6 +61,7 @@ describe('toAttemptProgress (FR-032b: resume continues time and ranges)', () => 
     score: null,
     startedAt: new Date('2026-12-08T10:00:00Z'),
     endedAt: null,
+      progressAt: null,
   };
 
   it('returns time spent, replayed ranges and hints used with the counts, and nothing else', () => {

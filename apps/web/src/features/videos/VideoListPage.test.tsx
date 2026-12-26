@@ -4,6 +4,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Video } from '../../api';
 import { codedProblem, json, mockBackend, renderApp } from '../../test/renderApp';
 import { VIDEO_LIST_POLL_MS, progressText, videoListPollInterval } from './VideoListPage';
+import { recordingStore } from '../shadowing/deviceStore';
+
+vi.mock('../shadowing/deviceStore', async () => {
+  const { memoryRecordingStore } = await import('../../test/memoryRecordingStore');
+  return { recordingStore: memoryRecordingStore() };
+});
 
 const video = (over: Partial<Video>): Video => ({
   id: '00000000-0000-0000-0000-000000000000',
@@ -64,9 +70,9 @@ describe('videoListPollInterval', () => {
 describe('VideoListPage (US1, FR-010..FR-012)', () => {
   it('opens at /videos with the add button and says when there is no lesson', async () => {
     const fetch = mockBackend({ ...signedIn, 'GET /videos': [json(200, [])] });
-    renderApp('/', fetch);
+    renderApp('/videos', fetch);
 
-    expect(await screen.findByRole('heading', { level: 1, name: 'Luyện nghe' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Luyện tập' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Thêm bài học' })).toBeInTheDocument();
     expect(await screen.findByText('Bạn chưa có bài nào. Hãy bấm "Thêm bài học".')).toBeInTheDocument();
   });
@@ -529,6 +535,53 @@ describe('VideoListPage audio lessons and delete (spec 002 US3, T053)', () => {
     await waitFor(() => expect(screen.queryByText('Episode 12 - Daily Routines')).not.toBeInTheDocument());
     expect(deletes(fetch)).toHaveLength(1);
     expect(deletes(fetch)[0]?.[0]).toBe(`/api/videos/${AUDIO_ID}`);
+  });
+
+  describe('the shadowing recording on this device (spec 008)', () => {
+    const token = `h.${btoa(JSON.stringify({ sub: 'ann' }))}.s`;
+    const recording = (userId: string, videoId: string) => ({
+      userId,
+      videoId,
+      recordingId: 'r1',
+      status: 'done' as const,
+      mimeType: 'audio/webm',
+      startS: 0,
+      endS: 5,
+      recordedMs: 5000,
+      marks: [],
+      createdAt: '2026-12-25T00:00:00Z',
+    });
+    const left = async () => [
+      ...(await recordingStore.find('ann', AUDIO_ID)).map((m) => m.userId),
+      ...(await recordingStore.find('bob', AUDIO_ID)).map((m) => m.userId),
+    ];
+
+    async function deleteLesson(response: Response) {
+      await recordingStore.create(recording('ann', AUDIO_ID));
+      await recordingStore.create(recording('bob', AUDIO_ID));
+      const fetch = mockBackend({
+        'POST /auth/refresh': [json(200, { accessToken: token })],
+        'GET /videos': [json(200, [audio])],
+        'GET /me/limits': [limits()],
+        [`DELETE /videos/${AUDIO_ID}`]: [response],
+      });
+      renderApp('/videos', fetch);
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole('button', { name: 'Xóa bài: Episode 12 - Daily Routines' }));
+      await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Xóa bài' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    }
+
+    it('goes with a deleted lesson, only for the account that deleted it', async () => {
+      await deleteLesson(new Response(null, { status: 204 }));
+      await waitFor(async () => expect(await left()).toEqual(['bob']));
+    });
+
+    it('stays when the lesson could not be deleted', async () => {
+      await deleteLesson(codedProblem(502, 'audio_store_unavailable'));
+      await screen.findByRole('alert');
+      expect(await left()).toEqual(['ann', 'bob']);
+    });
   });
 
   it('has no delete action on library lessons or on lessons still in preparation', async () => {

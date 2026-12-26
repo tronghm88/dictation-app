@@ -23,6 +23,15 @@ describe('ActivityCounter', () => {
     counter = new ActivityCounter({ now: () => nowMs, send });
   });
 
+  it('drop() forgets the last interaction without counting it (spec 008)', async () => {
+    interactAt(0, 20);
+    at(50);
+    counter.drop();
+    interactAt(60, 70);
+    await counter.flush();
+    expect(sent()).toEqual([30]);
+  });
+
   it('counts the time between interactions', async () => {
     interactAt(0, 20, 50, 60);
     await counter.flush();

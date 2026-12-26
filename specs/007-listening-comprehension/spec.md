@@ -348,9 +348,14 @@ question is gone for the next learner and that past scores are calculated withou
 
 - **FR-031**: The lesson page MUST show the two exercises as two tabs with step numbers, with the
   title and level badge shared above them. Tabs MUST work with the keyboard.
+  *(Changed 2026-12-26 by [spec 008](../008-shadowing-practice/spec.md): there is a third tab,
+  "Shadowing", without a step number, and the tabs are shown also when the lesson has no quiz or the
+  quiz is switched off.)*
 - **FR-032**: The page MUST open on the tab the learner used last on that lesson. With no last
   tab: dictation when the learner already has dictation progress or the lesson has no quiz, else
   the quiz. On a phone, a lesson with a quiz MUST open on the quiz.
+  *(Changed 2026-12-26 by [spec 008](../008-shadowing-practice/spec.md): the tab used last can also
+  be "Shadowing".)*
 - **FR-033**: Dictation behaviour, shortcuts and saved progress MUST NOT change. Dictation
   shortcuts MUST NOT act while the quiz tab is open.
 - **FR-034**: Lesson lists MUST show the status of each exercise (not started, in progress, done

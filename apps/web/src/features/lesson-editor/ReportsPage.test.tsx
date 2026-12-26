@@ -292,7 +292,7 @@ describe('"Báo lỗi bài học" nav item (spec 005 T077)', () => {
   it('is hidden from learners who are not moderators', async () => {
     const fetch = backend({ 'GET /me/role': [json(200, { isModerator: false })], 'GET /videos': [json(200, [])] });
     renderApp('/videos', fetch);
-    expect(await screen.findByRole('heading', { name: 'Luyện nghe' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Luyện tập' })).toBeInTheDocument();
     await waitFor(() => expect(callsTo(fetch, 'GET', '/me/role')).toHaveLength(1));
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(screen.queryByRole('link', { name: /Báo lỗi bài học/ })).not.toBeInTheDocument();

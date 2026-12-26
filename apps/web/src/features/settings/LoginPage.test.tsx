@@ -60,12 +60,12 @@ describe('LoginPage', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('thử quá nhiều lần');
   });
 
-  it('goes to videos when already signed in', async () => {
+  it('goes to the home page when already signed in', async () => {
     const fetch = mockBackend({ 'POST /auth/refresh': [json(200, { accessToken: 'tok' })] });
     const { router } = renderApp('/login', fetch);
 
-    expect(await screen.findByRole('heading', { name: 'Luyện nghe' })).toBeInTheDocument();
-    expect(router.state.location.pathname).toBe('/videos');
+    expect(await screen.findByRole('heading', { name: 'Trang chủ' })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/');
   });
 
   it.each([
@@ -160,8 +160,8 @@ describe('LoginPage with Google', () => {
     await user.click(agree);
     await user.click(next);
 
-    expect(await screen.findByRole('heading', { name: 'Luyện nghe' })).toBeInTheDocument();
-    expect(router.state.location.pathname).toBe('/videos');
+    expect(await screen.findByRole('heading', { name: 'Trang chủ' })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/');
     expect(bodies(fetch)[1]).toEqual({ credential: 'google-credential', acceptDataNote: true });
   });
 

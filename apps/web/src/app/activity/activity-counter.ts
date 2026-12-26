@@ -48,6 +48,11 @@ export class ActivityCounter {
     this.lastMs = null;
   }
 
+  /** Like `pause`, but the time since the last interaction is not counted (spec 008). */
+  drop() {
+    this.lastMs = null;
+  }
+
   /** Sends what is counted, one call after the other; a failed call stays for the next flush. */
   async flush(): Promise<void> {
     if (this.flushing) return;

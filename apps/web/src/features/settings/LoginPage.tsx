@@ -43,7 +43,7 @@ function safeRedirect(from: string | undefined): string {
   if (from && from.startsWith('/') && !from.startsWith('//') && !from.startsWith('/login')) {
     return from;
   }
-  return '/videos';
+  return '/';
 }
 
 /**
@@ -77,7 +77,7 @@ export function LoginPage() {
   if (status === 'authenticated' && !submitting) {
     if (!forAdmin) return <Navigate to={from} replace />;
     if (!role.settled) return loader;
-    if (!role.isAdmin) return <Navigate to="/videos" replace />;
+    if (!role.isAdmin) return <Navigate to="/" replace />;
   }
 
   async function signIn(attempt: () => Promise<void>, onError: (err: unknown) => void) {

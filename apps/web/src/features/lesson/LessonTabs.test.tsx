@@ -91,7 +91,6 @@ afterEach(() => installMatchMedia.restore());
 
 describe('quiz off or not readable: the page as before', () => {
   it.each([
-    ['the state is off', () => json(200, quiz('off'))],
     ['the api has no quiz route', () => problem(404, 'Not found')],
     ['the quiz read fails', () => problem(500, 'down')],
   ])('%s: no tabs, dictation as today', async (_name, answer) => {
@@ -191,7 +190,8 @@ describe('dictation never waits for the quiz (constitution VI)', () => {
   });
 });
 
-describe('the two tabs', () => {
+// With the quiz off there are tabs too (spec 008 FR-015): see `ShadowingPanel.test.tsx`.
+describe('the tabs', () => {
   it('opens on dictation on desktop, under the title, the level and the back link', async () => {
     const fetch = backend(() => json(200, quiz('ready')));
     renderApp(`/videos/${VIDEO}`, fetch);
@@ -230,6 +230,8 @@ describe('the two tabs', () => {
     await user.keyboard('{Home}');
     expect(tab(QUIZ_TAB)).toHaveFocus();
     await user.keyboard('{End}');
+    expect(tab('3 · Shadowing')).toHaveFocus();
+    await user.keyboard('{ArrowLeft}');
     expect(tab(DICTATION_TAB)).toHaveFocus();
     await user.keyboard('{Enter}');
     expect(tab(DICTATION_TAB)).toHaveAttribute('aria-selected', 'true');

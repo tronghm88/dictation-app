@@ -8,6 +8,18 @@ const learner = { userId: USER, timeZone: 'Asia/Ho_Chi_Minh' };
 
 /** Spec 001 T109: what a report is computed from (FR-065, FR-065a). */
 describe('buildReportInput', () => {
+  it('counts the study days of the period with the study-day rule (spec 010 FR-023)', async () => {
+    const { db, calls } = fakeReportDb([{ totals: totals(1, 50, 0.5) }, { totals: totals(0, null, null) }], { qualifiedDays: 2 });
+    await buildReportInput(db, learner, { scope: 'week', start: '2026-12-07' }, defaults);
+    expect(calls.find((c) => c.method === 'dailyActivity.count')?.args).toEqual({
+      where: {
+        userId: USER,
+        date: { gte: new Date('2026-12-07T00:00:00Z'), lte: new Date('2026-12-13T00:00:00Z') },
+        OR: [{ qualified: true }, { activeSeconds: { gte: 600 } }, { lessonsCompleted: { gte: 1 } }],
+      },
+    });
+  });
+
   it('numbers the repeated pairs, keeps hard sentences as ids and compares with the week before', async () => {
     const pairs = [
       { expected: 'there', typed: 'their', errorType: 'spelling', count: 5 },
@@ -53,7 +65,13 @@ describe('buildReportInput', () => {
     expect(calls).toEqual([
       {
         method: 'dailyActivity.count',
-        args: { where: { userId: USER, qualified: true, date: { gte: new Date('2026-12-07'), lte: new Date('2026-12-13') } } },
+        args: {
+          where: {
+            userId: USER,
+            date: { gte: new Date('2026-12-07'), lte: new Date('2026-12-13') },
+            OR: [{ qualified: true }, { activeSeconds: { gte: 600 } }, { lessonsCompleted: { gte: 1 } }],
+          },
+        },
       },
     ]);
   });

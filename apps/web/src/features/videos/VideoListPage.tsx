@@ -4,12 +4,15 @@ import { useLocation, useSearchParams } from 'react-router';
 import { problemCode } from '../../api';
 import type { JobStage, MyCategory, MyLimits, Video } from '../../api';
 import { Modal } from '../../app/Modal';
+import { accountIdOf } from '../../app/auth/accountId';
 import { useApi } from '../../app/auth/AuthContext';
 import { LessonTile, videoTitle } from '../listening/LessonTile';
 import listening from '../listening/listening.module.css';
 import { AddLessonModal } from './AddVideoPage';
 import { MyCategoriesModal } from './MyCategoriesModal';
 import { lessonsOf, NO_CATEGORY, NO_CATEGORY_LABEL, shownCategory, useMyCategories } from './myCategories';
+import { recordingStore } from '../shadowing/deviceStore';
+import { removeRecordings } from '../shadowing/recordingRules';
 import { canSeeLibrary, limitsQueryKey, videoListQueryKey, videosQueryKey } from './videosQuery';
 import type { ListNotice } from './videosQuery';
 import styles from './videos.module.css';
@@ -199,7 +202,13 @@ export function VideoListPage() {
   const remove = useMutation({
     mutationFn: ({ kind, id }: { kind: Confirm['kind']; id: string }) =>
       kind === 'cancel' ? api.cancelVideo(id) : api.deleteVideo(id),
-    onSuccess: () => setRemoveError(null),
+    onSuccess: (_, { kind, id }) => {
+      setRemoveError(null);
+      // A deleted lesson takes its shadowing recording with it (spec 008). Not a reason to fail:
+      // a recording left behind can no longer be opened.
+      const account = accountIdOf(api.getAccessToken());
+      if (kind === 'delete' && account) void removeRecordings(recordingStore, account, id).catch(() => undefined);
+    },
     onError: (err, { kind }) =>
       setRemoveError(
         kind === 'delete'

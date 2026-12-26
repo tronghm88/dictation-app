@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import type { MySettings } from '../../api/types';
 import { json, mockBackend, problem, renderApp } from '../../test/renderApp';
 
-const settings = (locale: MySettings['locale']): MySettings => ({ locale, name: null, activity: { idleGapS: 120, flushS: 60 } });
+const settings = (locale: MySettings['locale']): MySettings => ({ locale, name: null, activity: { idleGapS: 120, flushS: 60 }, shadowing: { maxMinutes: 30 }, dailyGoalMinutes: 30 });
 const signedIn = { 'POST /auth/refresh': [json(200, { accessToken: 'tok' })] };
 
 describe('LanguagePage (T125, FR-066c)', () => {

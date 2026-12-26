@@ -299,9 +299,9 @@ test('a moderator has no link to the import pages and cannot open them', async (
   await expect(nav.getByRole('link', { name: /^Báo lỗi bài học/ })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Nhập từ YouTube' })).toHaveCount(0);
 
-  // a signed-in learner who is not an admin is sent back to the lessons (fast 20261225-074000)
+  // a signed-in learner who is not an admin is sent back to the home page (spec 010)
   await page.goto('/admin/imports');
-  await expect(page).toHaveURL('/videos');
+  await expect(page).toHaveURL('/');
   await expect(page.getByRole('heading', { level: 1, name: 'Nhập từ YouTube' })).toHaveCount(0);
   await context.close();
 });

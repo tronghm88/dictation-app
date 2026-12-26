@@ -303,6 +303,10 @@ switching the configured provider or the learner's language still produces a cor
 
 ### User Story 7 - Daily streak and heatmap (Priority: P3)
 
+*(Changed 2026-12-26 by [spec 010](../010-learner-home-page/spec.md): a day counts after 10 active minutes, not 30. The current
+and longest streak are replaced by the total number of study days and a fire from 0 to 100. Where
+the text below says otherwise, including scenario 4, spec 010 applies.)*
+
 The learner sees the current streak, the longest streak and a calendar heatmap of study days.
 A day counts when the learner studies actively for at least 30 minutes, or completes at least
 one dictation lesson. [US-09, F-38..F-40]
@@ -632,17 +636,23 @@ completed lesson, one with neither) and check the streak and heatmap.
 
 **Streak**
 
-- **FR-070**: A day MUST count as a study day when active study time is at least 30 minutes, or
+- **FR-070**: A day MUST count as a study day when active study time is at least 10 minutes, or
   at least one lesson is completed; both thresholds MUST be configurable. [F-38]
+  *(Changed 2026-12-26 by [spec 010](../010-learner-home-page/spec.md) FR-016 and FR-020; was: at least 30 minutes.
+  Earlier days are counted again with the new rule.)*
 - **FR-071**: Active time MUST include dictation and flashcard review, and MUST exclude gaps
   without interaction longer than 2 minutes (configurable). [F-38]
+  *(Extended 2026-12-26 by [spec 008](../008-shadowing-practice/spec.md) FR-013: recorded shadowing
+  time, without pauses, is also active time; the rule that drops time without interaction does not
+  apply while recording.)*
 - **FR-072**: A lesson MUST count as completed when every sentence is completed or skipped, on
   the day of its last sentence. A lesson MUST count as completed only the first time; active
   minutes from practising it again MUST still count. [F-38]
 - **FR-073**: Days MUST be calculated on the server in the learner's time zone (default
   Asia/Ho_Chi_Minh). [F-39]
-- **FR-074**: The system MUST show the current streak, the longest streak, and a daily heatmap.
-  [F-40]
+- **FR-074**: The system MUST show the total number of study days, the fire (0 to 100), and a
+  daily heatmap. [F-40] *(Changed 2026-12-26 by [spec 010](../010-learner-home-page/spec.md) FR-017 to FR-022; was: the
+  current streak, the longest streak, and a daily heatmap.)*
 
 **Installability**
 

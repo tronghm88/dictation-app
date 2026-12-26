@@ -20,7 +20,7 @@ learner's lesson state. One new counter table records daily home page totals.
 
 **Language/Version**: TypeScript (NestJS api, React PWA), as today
 **Primary Dependencies**: NestJS, Prisma, React, React Router, TanStack Query; no new dependency
-**Storage**: PostgreSQL; new table `home_daily_totals`
+**Storage**: PostgreSQL; new table `home_daily_totals`, new column `segment_attempts.progress_at`
 **Testing**: Vitest (unit, integration, contract, component), Playwright (e2e)
 **Target Platform**: web, computer and phone
 **Project Type**: web application in a monorepo (`apps/api`, `apps/web`, `packages/*`)
