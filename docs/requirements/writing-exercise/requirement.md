@@ -52,14 +52,18 @@ The core is **write → get feedback → rewrite**. The score supports this; it 
   minute. [Proposed, to be measured]
 - **W12** Marks and feedback follow `scoring-guide.md`. A text that cannot be scored gets a reason and
   a next step, never 0. [Proposed]
-- **W13** The learner first sees hints, rewrites, and then sees the corrections with the first and the
-  latest score. They can also open the corrections without rewriting. [Proposed]
+- **W13** The learner sees their own text with every mistake marked and corrected, plus suggestions
+  for more natural wording. They can rewrite and send it again, see the first and latest score, and
+  open every earlier review. They can switch on "hide answers" to fix the mistakes themselves.
+  **Changed by the owner on 2026-12-26** (before: hints first, corrections only after a rewrite).
+  [Decided]
 - **W14** Each learner has 4 reviews a day; a rewrite uses one. The number can be changed in the
   settings. When they are used up, the learner can still write and save a draft. [Proposed]
 - **W15** If the review fails, the text is kept, the learner can try again, and no review is used up.
   [Proposed]
-- **W16** The learner can mark a comment as wrong. The app keeps only the comment and the sentence it
-  quotes, so the owner can improve the guides. The learner is told this before sending. [Proposed]
+- **W16** The learner can mark a comment as wrong. Readers see only the comment and the sentence it quotes, so the owner can
+  improve the guides. The system keeps the report linked to the account, and readers never see who
+  sent it (owner, 2026-12-26). The learner is told this before sending. [Proposed]
 
 ## 6. Privacy
 
@@ -67,9 +71,10 @@ The core is **write → get feedback → rewrite**. The score supports this; it 
   which company, why, and "do not write private information about yourself or others". Without
   agreement they can still write, but get no review. They can withdraw later in the settings.
   [Proposed]
-- **W18** Only these are sent: the question, the learner's text, the lesson level, and a short list of
-  the lesson's main ideas. Never name, email, account number, audio or the full transcript.
-  [Proposed]
+- **W18** Only these are sent: the question, the learner's text, the lesson level, a short list of the
+  lesson's main ideas and, for a rewrite, the comments of the earlier reviews of that text. Never
+  name, email, account number, audio or the full transcript. **Changed by the owner on 2026-12-26**.
+  [Decided]
 - **W19** Before release, the owner confirms in the provider's terms that the texts are not used to
   train AI models and how long they are kept. **Not checked yet.** [Proposed]
 - **W20** Only the learner sees their texts, scores and feedback. They can delete a text at any time.
@@ -92,7 +97,8 @@ The core is **write → get feedback → rewrite**. The score supports this; it 
 3. A learner who did not agree to the notice cannot send a text for review; nothing leaves the app.
 4. A text that is mostly copied from the lesson is not scored and the learner is told why.
 5. Every comment shown quotes words that are in the learner's text.
-6. After feedback, corrections stay hidden until the learner rewrites or asks for them.
+6. After feedback, every mistake is marked on the learner's text with its correction; with "hide
+   answers" on, the corrections are hidden until opened.
 7. A failed review does not use up a daily review.
 8. After 4 reviews in a day, the next one is refused with the time when it is possible again.
 9. No administrator or moderator page shows a learner's text, except a sentence the learner chose to
@@ -119,6 +125,7 @@ The sign-up data note must also be updated, because today it does not mention le
   marked less well.
 - Test the questions that AI makes. The questions in the test set were written by hand for the test.
 - Compare with a person: at least 20 real answers scored by someone who can judge English writing.
+  **Deferred by the owner on 2026-12-26**: not in this version; only code and AI checks.
 - Record the AI use and cost of each review from the first day, for later pricing decisions.
 
 ## 11. Not in this version

@@ -112,21 +112,27 @@ level. Give each criterion a whole number from 1 to 9.
 
 ## 7. Feedback
 
-1. **One strength**, with a quote.
-2. **The most useful mistakes first**: at most 3 for A and 5 for B. Each has the quote, the kind of
-   mistake and a hint. The corrected version is not shown yet.
-3. **One thing to do next**, the change that would help the text most.
-4. The learner **rewrites** the text. Rewriting is suggested, never required.
-5. After the rewrite, or when the learner asks, the corrected versions are shown, with the first and
-   second scores.
+**Changed by the owner on 2026-12-26.**
 
-Explanations use the learner's language setting. Quotes and corrections stay in English. The app never
-writes the whole answer for the learner.
+0. **The level of each criterion** with a one-sentence reason that holds no correction.
+1. **One strength**, with a quote.
+2. **Every mistake**, marked on the learner's text: the wrong words, the correction, the kind of
+   mistake and a short explanation that does not contain the correction.
+3. **Writing it more naturally**: at most 5 suggestions of better wording or collocations, fit for the
+   lesson level. They are not mistakes and do not change the score.
+4. **One thing to do next**, the change that would help the text most.
+5. The learner **rewrites** the text. Rewriting is suggested, never required. The next review gets the
+   comments of the earlier reviews of the same text and says what was fixed. It judges the new version
+   on its own; it never gets the earlier scores.
+
+Explanations use the learner's language setting. Quotes and corrections stay in English. A correction
+covers only the words that are wrong. The app never offers a whole rewritten answer.
 
 ## 8. What the scorer returns
 
 For each answer: criterion 1 to 4 (each with a level and one short reason with a quote), special case
-if any, one strength, the mistakes, one next step. No total.
+if any, one strength, all mistakes, the suggestions, a note about progress (rewrites only), one next
+step. No total.
 
 ## 9. When the guides are good enough (proposed)
 
@@ -135,6 +141,7 @@ if any, one strength, the mistakes, one next step. No total.
 - All special cases in the test set are caught.
 - On at least 20 real learner answers, the AI is within one level of a human scorer on 80% of the
   criteria. This needs a person who can judge English writing.
+  **Deferred by the owner on 2026-12-26**: not in this version.
 
 ## 10. Where the review runs
 
