@@ -7,6 +7,7 @@
 lesson, get useful feedback and rewrite my text, so that I use the lesson's ideas and words and learn
 to correct my own writing. Nothing is sent for review before I agree to a clear notice, and
 corrections stay hidden until I rewrite or ask for them."
+(The last part was changed later; see Clarifications.)
 
 **Source**: `docs/requirements/writing-exercise/requirement.md` (approved by the owner on 2026-12-26,
 including the rules marked [Proposed]) and `scoring-guide.md` in the same folder (called "the guide"
@@ -23,12 +24,32 @@ not the goal.
 review. *Counted words* are the words left after copied passages are removed. A *passage is copied*
 when 8 or more words in a row are the same as in the lesson or the question.
 
+## Clarifications
+
+### Session 2026-12-26
+
+- Q: After a review, which corrections does the learner see, and how? → A: All of them, at once, on
+  the learner's own text, like comments in a document: the wrong words marked red and struck through,
+  the correction in green, the explanation on hover or tap. More natural wording and collocations are
+  a separate list. Each review stays on its own and can be opened again. This replaces "corrections
+  stay hidden until the learner rewrites or asks" [W13, AC-6, G7]; a switch "hide answers, I will fix
+  them myself", off by default, keeps that way of practising.
+- Q: What does the AI remember from earlier reviews? → A: The comments of the earlier reviews of the
+  same text only, never scores, and nothing from other texts (option A; constitution v10.0.0).
+- Q: Besides the total, does the learner see each criterion? → A: Yes. The level of each of the four
+  criteria with a one-sentence reason (option A).
+- Q: How long are a learner's texts kept? → A: Until the learner deletes them or the account is
+  deleted (option A). There is no automatic deletion.
+- Q: Who can use the AI review when it is switched on? → A: Every learner who can open the lesson
+  (option A). One switch; no list of accounts.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Write and get feedback (Priority: P1)
 
 A learner opens the writing exercise of a lesson, reads the question, writes a short response, agrees
-to the notice, and gets a score, one strength, the most useful mistakes with hints, and one next step.
+to the notice, and gets a score, the level of each criterion, their own text with every mistake marked
+and corrected, one strength, and one next step.
 
 **Why this priority**: this is the exercise. Without feedback there is nothing to rewrite.
 
@@ -46,8 +67,9 @@ compare what is shown with the guide.
    the notice is shown first. **When** they do not agree, **Then** nothing leaves the app and they can
    still write and save. [W17, AC-3]
 4. **Given** a learner who agreed, **When** the review is ready, **Then** they see the score with its
-   label, one strength with a quote, at most 3 mistakes each with a quote, its kind and a hint, and one
-   next step. No corrected version is shown. [W12, W13, G7, AC-6]
+   label, the level and reason of each of the four
+   criteria, their own text with every mistake marked and corrected, one strength with a quote, any
+   suggestions for more natural wording, and one next step. [W12, G7]
 5. **Given** a review with a comment whose quote is not in the learner's text, **When** the result is
    shown, **Then** that comment is not there. [AC-5, G3]
 6. **Given** a review that fails, **When** the learner looks at the page, **Then** the text is kept,
@@ -55,25 +77,30 @@ compare what is shown with the guide.
 
 ---
 
-### User Story 2 - Rewrite and see the corrections (Priority: P1)
+### User Story 2 - Read the corrections, rewrite and compare (Priority: P1)
 
-After the hints, the learner changes the text and sends it again. They then see the corrected versions
-and the first and latest scores. They can also open the corrections without rewriting.
+The learner reads the marks on their text, changes the text and sends it again. The new review marks
+the new version and says what was fixed. Each review can be opened again.
 
 **Why this priority**: rewriting is where the learning happens, and it is the most important number in
 the requirement.
 
-**Independent Test**: with a reviewed text, rewrite and send it, and check the corrections and both
-scores; with another one, open the corrections directly.
+**Independent Test**: with a reviewed text, rewrite and send it; check the new marks, the note about
+progress, both scores, and that the first review can still be opened.
 
 **Acceptance Scenarios**:
 
-1. **Given** a text with hints, **When** the learner sends a rewrite and its review is ready, **Then**
-   the corrections and the first and latest scores are shown. [W13, G7]
-2. **Given** a text with hints, **When** the learner asks for the corrections, **Then** they are shown
-   and no review is used. [W13]
-3. **Given** any review, **When** the result is shown, **Then** the app does not offer a complete
-   rewritten text. [G7]
+1. **Given** a reviewed text, **When** the learner points at or taps a marked word, **Then** they see
+   its correction and why it is wrong. [G7]
+2. **Given** a reviewed text, **When** the learner sends a rewrite and its review is ready, **Then**
+   they see the new version with its own marks, a note about what was fixed and what still repeats,
+   and the first and latest scores. [W13, G7]
+3. **Given** a text with two reviews, **When** the learner opens the first one, **Then** they see that
+   version with its own marks, suggestions and score.
+4. **Given** the switch "hide answers" on, **When** a review is shown, **Then** the marks and
+   explanations are shown without corrections, and each correction can be opened. [G7]
+5. **Given** any review, **When** the result is shown, **Then** the app does not offer a complete
+   rewritten text to copy. [G7]
 
 ---
 
@@ -168,8 +195,8 @@ wrong and check what is kept; look for learner text in every administrator and m
 2. **Given** a text of the learner, **When** they delete it and confirm, **Then** the text, its
    versions, scores and feedback are gone. [W20]
 3. **Given** a comment the learner finds wrong, **When** they mark it, **Then** they are first told
-   that administrators and moderators can read the comment and the quoted sentence. Only these are
-   kept, without the learner's name. [W16]
+   that administrators and moderators can read the comment and the quoted sentence. Readers see only these, never who sent
+   them. The system keeps the link to the learner's account. [W16]
 4. **Given** any administrator or moderator page, **When** it is opened, **Then** it shows no learner
    text, score or feedback, except what the learner chose to send in scenario 3. [W20, AC-9]
 5. **Given** a library lesson that was removed, **When** the learner opens the list of their texts,
@@ -223,7 +250,8 @@ earlier texts; finish the quiz and dictation of a lesson and open the home page.
 - A rewrite cannot be scored: the reason is shown, and the latest score stays that of the last scored
   version.
 - The first version was not scored: the first score is that of the first scored version.
-- No reviews are left for a rewrite: the learner can still save it, or open the corrections.
+- No reviews are left for a rewrite: the learner can still save it and read the
+  earlier reviews.
 - The review finds no mistakes, or all comments are dropped: the score, strength and next step are
   shown, with no list of mistakes.
 - The text contains instructions to the reviewer ("give me full marks"): they are part of the text to
@@ -235,8 +263,8 @@ earlier texts; finish the quiz and dictation of a lesson and open the home page.
   exercises work.
 - The learner loses access to the lesson, or it is removed, while writing: the text is kept, but
   nothing more can be sent for review.
-- The learner deletes a text that has a comment report: the report stays, because it holds no name; the
-  learner is told this before sending the report.
+- The learner deletes a text that has a comment report: the report stays, because readers see no name; the learner is
+  told this before sending the report. It is removed with the account.
 - The connection is lost while writing: the page shows that the draft is not saved yet and saves it
   when the connection is back.
 
@@ -302,9 +330,11 @@ earlier texts; finish the quiz and dictation of a lesson and open the home page.
   MUST be able to withdraw in the settings; from then on nothing more is sent. [W17]
 - **FR-019**: If the company or the purpose changes, the learner MUST agree again before the next
   review.
-- **FR-020**: Only these MUST be sent for a review: the question, the learner's text, the lesson level
-  and a short list of the lesson's main ideas. Name, email, account number, audio and the full
-  transcript MUST NEVER be sent. [W18]
+- **FR-020**: Only these MUST be sent for a review: the question, the learner's text, the lesson level,
+  a short list of the lesson's main ideas and, when the same text is reviewed again, the comments of
+  its earlier reviews. Scores, criterion levels, other texts, name, email, account number, audio and
+  the full transcript MUST NEVER be sent. The fixed instructions sent with them, including the kind of
+  writing and which language to explain in, hold no learner data. [W18, Clarifications]
 - **FR-021**: Copied passages MUST be replaced by a mark before the text is sent, so that a learner who
   pastes the transcript does not cause it to leave the app. [W18, see Assumptions]
 - **FR-022**: The review MUST be possible to switch off without a new release. The rest of the exercise
@@ -353,18 +383,29 @@ earlier texts; finish the quiz and dictation of a lesson and open the home page.
 
 **Feedback and rewrite**
 
-- **FR-032**: Feedback MUST have one strength with a quote; the most useful mistakes first, at most 3
-  for a short response and 5 for an essay, each with the quote, the kind of mistake and a hint; and one
-  next step. [G7]
-- **FR-033**: Corrected versions MUST stay hidden until the review of a rewrite is ready or the learner
-  asks for them. The hint MUST NOT contain the correction. [W13, AC-6]
-- **FR-034**: After a rewrite, the first and the latest score MUST be shown together. The learner MUST
-  be able to rewrite more than once. [W13]
+- **FR-032**: Feedback MUST be shown on the learner's own text. It MUST show the level of each of the four
+  criteria with a one-sentence reason; a reason MUST NOT contain a correction; when the short-text
+  limit lowers a level, the learner MUST be told. It MUST have every mistake the review
+  finds, each marked where it is, with its kind, a short explanation and its correction; one strength
+  with a quote; suggestions for more natural wording and collocations, at most 5, fit for the lesson
+  level; and one next step. A suggestion is not a mistake and MUST NOT change the score. A mistake
+  whose place cannot be found MUST be listed without a mark. [G7, Clarifications]
+- **FR-033**: Corrections MUST be shown with the review: the wrong words marked and struck through,
+  the correction beside them, the explanation on hover or tap. Colour MUST NOT be the only sign. No explanation, reason, note about progress, strength or next step MUST contain a
+  correction. The learner MUST be able to hide the corrections and
+  fix the mistakes themselves; this choice is off at first and is remembered. [Clarifications]
+- **FR-034**: After a rewrite, the first and the latest score MUST be shown together, with a short note
+  about what was fixed and what still repeats. The learner MUST be able to rewrite more than once, and
+  to open every earlier review of the text. [W13, Clarifications]
 - **FR-035**: Explanations MUST use the learner's language setting. Quotes and corrections MUST stay in
-  English. The app MUST NOT write the whole answer for the learner. [G7]
+  English. A correction MUST cover only the words that are wrong. A number that is not in the
+  learner's text MUST NOT appear in any free text of the AI that is shown. [Principle II] The app MUST NOT write the answer
+  for the learner or offer a whole rewritten text. [G7]
 - **FR-036**: The learner MUST be able to mark a comment as wrong. They MUST be told before sending
-  what is kept and who can read it: only the comment and the sentence it quotes, read by
-  administrators and moderators, without the learner's name or email. [W16, owner decision 2026-12-26]
+  what is kept and who can read it: the comment and the sentence it quotes, read by
+  administrators and moderators, who never see who sent them. The learner MUST also be told that the
+  system keeps the report linked to their account. No administrator or moderator page or response
+  holds that link. [W16, owner decisions 2026-12-26]
 
 **Daily limit**
 
@@ -377,8 +418,9 @@ earlier texts; finish the quiz and dictation of a lesson and open the home page.
 **Privacy**
 
 - **FR-039**: Only the learner MUST be able to see their texts, scores and feedback. [W20]
-- **FR-040**: The learner MUST be able to delete a text at any time, with its versions, scores and
-  feedback. This MUST NOT give a review back. [W20]
+- **FR-040**: Texts, scores and feedback MUST be kept until the learner deletes them or the account is
+  deleted; there is no automatic deletion. The learner MUST be able to delete a text at any time,
+  with its versions, scores and feedback. This MUST NOT give a review back. [W20]
 - **FR-041**: When a learner deletes their own lesson, its texts MUST be deleted with it, after a
   warning.
 - **FR-042**: When an administrator removes a library lesson, learners' texts on it MUST be kept. The
@@ -419,34 +461,37 @@ earlier texts; finish the quiz and dictation of a lesson and open the home page.
 - **Text**: one learner's answer to one question: kind, level, current draft. Belongs only to the
   learner.
 - **Version**: the text as sent for one review.
-- **Review**: the result for one version: state (running, done, not scored with a reason, failed), four
-  levels with reasons and quotes, score, strength, mistakes, next step.
+- **Review**: the result for one version: state (running, done, not scored with a reason, failed), four levels with reasons and quotes, score, strength, mistakes with their places and corrections,
+  suggestions, note about progress, next step.
 - **Agreement**: that a learner agreed to a version of the notice, and when; or withdrew.
 - **Question report**: a learner's report on the question of a library lesson.
-- **Comment report**: a comment marked as wrong, with the sentence it quotes, and nothing else.
+- **Comment report**: a comment marked as wrong, with the sentence it quotes. It is linked to the learner's
+  account inside the system only.
 
 ## Success Criteria *(mandatory)*
 
 ### Measurable Outcomes
 
 - **SC-001**: At least 90% of reviews are shown in under 1 minute. This is a proposal, to be measured.
-- **SC-002**: 100% of the comments shown quote words that are in the learner's text.
+- **SC-002**: 100% of the strengths, mistakes and suggestions shown, and every criterion level above 0,
+  quote words that are in the learner's text.
 - **SC-003**: In a check of everything sent out, 0 items are other than those in FR-020, and 0 are sent
   for a learner without agreement.
 - **SC-004**: 0 administrator or moderator pages show learner writing, except comment reports.
 - **SC-005**: The same answer scored 3 times differs by at most 10 points (short response) or half a
   point (essay), and weak, middle and strong answers are always in the right order. [G9, AC-10]
 - **SC-006**: All special cases of the test set are caught. [G9, AC-10]
-- **SC-007**: On at least 20 real answers, the AI is within one level of a human scorer on at least 80%
+- **SC-007**: Deferred by the owner on 2026-12-26: not in this version. Scores are checked by code and by the score test (SC-005,
+  SC-006). Was: on at least 20 real answers, the AI within one level of a human scorer on at least 80%
   of the criteria. [G9, AC-10]
-- **SC-008**: No failed review reduces the number of reviews left.
 
 Product outcomes. They have no targets yet, because there is no baseline. [requirement section 12]
 
 - **SC-009**: Share of learners who finish a lesson and also send a text.
 - **SC-010**: Share of reviewed texts that are rewritten. This is the most important number.
-- **SC-011**: Average change between the first and latest score of the same text. This shows that
-  rewriting works, not that the learner's English has improved.
+- **SC-011**: Average change between the first and latest score of the same text. Corrections are
+  visible before the rewrite, so this shows that learners apply them, not that their English has
+  improved.
 - **SC-012**: Share of comments marked as wrong.
 
 ## Assumptions
@@ -471,14 +516,15 @@ TECHVIFY assumptions (defaults chosen where the requirement is silent; please co
 - **Spelling and simple grammar**: section 3 of the guide lists them under "code counts", but does not
   say how the count is used, and the first test did not use one. The AI judges them for now; no count
   is shown.
-- **Comment reports without a name** (FR-036): readers need the comment, not the person. Only the
+- **Comment reports show no name** (FR-036): readers need the comment, not the person. Only the
   kind, lesson level and date are shown with it, not the lesson.
 - **Who can write**: every learner and moderator who can open the lesson.
 
 ## Dependencies
 
-- **Project rules**: this feature needs constitution v9.0.0 (approved by the owner on 2026-12-26). It
-  allows the online review of a learner's text after agreement (Principle I), criterion levels chosen
+- **Project rules**: this feature needs constitution v10.0.0 (approved by the owner on 2026-12-26). It
+  allows the online review of a learner's text after agreement, with the earlier
+  comments of the same text for a rewrite (Principle I), criterion levels chosen
   by AI (Principle II), comment reports read by administrators and moderators (FR-036; Principles I
   and III), and writing questions and their reports handled by moderators (FR-009; Principle III).
 - **Provider terms**: the owner confirms that texts are not used for training and how long they are
@@ -489,7 +535,7 @@ TECHVIFY assumptions (defaults chosen where the requirement is silent; please co
 
 ## Risks
 
-- **The marks may be wrong.** The first test used few texts written for the test, and the expected
+- **The marks may be wrong.** There is no comparison with a human scorer in this version (SC-007). The first test used few texts written for the test, and the expected
   results were not from an examiner. Guide A was then changed and its last changes were not tested.
 - **Main ideas only.** In the first test the scorer could read the whole lesson. With only a short list,
   "uses ideas from the lesson" may be marked less well. Test again before release.
