@@ -57,7 +57,8 @@ The core is **write → get feedback → rewrite**. The score supports this; it 
   open every earlier review. They can switch on "hide answers" to fix the mistakes themselves.
   **Changed by the owner on 2026-12-26** (before: hints first, corrections only after a rewrite).
   [Decided]
-- **W14** Each learner has 4 reviews a day; a rewrite uses one. The number can be changed in the
+- **W14** (see also `../ai-cost-control.md`, 2026-12-26: a limit of 20 AI calls a day, failed ones
+  included, and an administrator can change the limit of one account) Each learner has 4 reviews a day; a rewrite uses one. The number can be changed in the
   settings. When they are used up, the learner can still write and save a draft. [Proposed]
 - **W15** If the review fails, the text is kept, the learner can try again, and no review is used up.
   [Proposed]
@@ -78,7 +79,8 @@ The core is **write → get feedback → rewrite**. The score supports this; it 
 - **W19** Before release, the owner confirms in the provider's terms that the texts are not used to
   train AI models and how long they are kept. **Not checked yet.** [Proposed]
 - **W20** Only the learner sees their texts, scores and feedback. They can delete a text at any time.
-  Administrators see only totals: number of reviews and AI cost. [Proposed]
+  Administrators see only counts and costs, in total and, since 2026-12-26, for each account
+  (`../ai-cost-control.md`). [Proposed]
 
 ## 7. Study day and home page
 

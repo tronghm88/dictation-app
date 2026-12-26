@@ -43,6 +43,14 @@ when 8 or more words in a row are the same as in the lesson or the question.
 - Q: Who can use the AI review when it is switched on? → A: Every learner who can open the lesson
   (option A). One switch; no list of accounts.
 
+### Changes from spec 013 (AI cost control), approved by the owner on 2026-12-26
+
+- A user has a limit of all AI calls for each day, and failed calls count (FR-030, FR-037).
+- An administrator can set the review limit of one account (FR-037).
+- The use and cost of reviews is kept in the shared record of spec 013 (FR-050).
+- Administrators may see the number of reviews and the cost for each account (FR-043).
+- The sign-up data note says that AI use is counted for each user (FR-045).
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Write and get feedback (Priority: P1)
@@ -218,6 +226,13 @@ Each learner has 4 reviews a day. They see how many are left and when they can s
    time when it is possible again, and they can still write and save. [W14, AC-8]
 2. **Given** 1 review left, **When** the learner sends texts from two devices at the same time,
    **Then** only one is reviewed. [W14]
+3. **Given** an account whose review limit an administrator set to 0, **When** the learner opens the
+   exercise, **Then** they can write and save but get no review. [013 FR-009]
+4. **Given** an online AI that always fails, **When** the learner tries again and again, **Then** no
+   review is used up, and after 20 calls that day they are told when they can try again.
+   [013 FR-004]
+5. **Given** 4 reviews used today, **When** the learner changes their time zone, **Then** they get no
+   more reviews before that day has ended. [013 FR-006]
 
 ---
 
@@ -246,6 +261,8 @@ earlier texts; finish the quiz and dictation of a lesson and open the home page.
 
 - The learner closes the page while a review is running: the result is there when they come back.
 - A review takes too long: it ends as a failed review (FR-030), not as an endless wait.
+- The limit of all calls is reached while a review needs a second call: the review fails, is given
+  back, and the learner is told when to try again.
 - The learner sends the same text again without changes: it is refused before a review is used.
 - A rewrite cannot be scored: the reason is shown, and the latest score stays that of the last scored
   version.
@@ -378,7 +395,8 @@ earlier texts; finish the quiz and dictation of a lesson and open the home page.
   | Shown as | The score and a label: below 50 "Cần luyện thêm", 50–74 "Khá", 75 and above "Tốt" | A range of half a point each side, inside 1–9, with "Ước lượng để luyện tập, không phải điểm IELTS chính thức" |
 
 - **FR-030**: If a review fails or takes too long, the text MUST be kept, the learner MUST be able to
-  try again, and no review MUST be used up. [W15]
+  try again, and no review MUST be used up. [W15] Each call to the
+  AI still counts toward the limit of all calls (FR-037). [013 FR-004]
 - **FR-031**: The learner MUST be able to leave the page during a review and find the result later.
 
 **Feedback and rewrite**
@@ -410,8 +428,10 @@ earlier texts; finish the quiz and dictation of a lesson and open the home page.
 **Daily limit**
 
 - **FR-037**: Each learner MUST have 4 reviews a day, counted over all lessons and both kinds; a
-  rewrite uses one. The day MUST be the learner's own day. The number MUST be changeable by
-  configuration. [W14]
+  rewrite uses one. The day MUST be the learner's own day, and a change of time zone MUST NOT give
+  more reviews before that day ends. The number MUST be changeable by configuration, and an
+  administrator MUST be able to set it for one account, also to 0. The limit of all AI calls of
+  spec 013 (20 a day) applies as well. [W14, 013 FR-004, FR-006, FR-009]
 - **FR-038**: The learner MUST see how many reviews are left. When none is, sending MUST be refused
   with the time when it is possible again; writing and saving MUST still work. [W14, AC-8]
 
@@ -426,10 +446,12 @@ earlier texts; finish the quiz and dictation of a lesson and open the home page.
 - **FR-042**: When an administrator removes a library lesson, learners' texts on it MUST be kept. The
   learner MUST be able to find, read and delete them in a simple list, but MUST NOT get new reviews for
   them. The same applies when a learner loses access to the lesson. [owner decision 2026-12-26]
-- **FR-043**: Apart from comment reports (FR-036), administrators MUST see only totals: number of
-  reviews and AI cost. Moderators MUST see neither. [W20]
+- **FR-043**: Apart from comment reports (FR-036), administrators MUST see only counts and costs:
+  totals, and the number of reviews and the AI cost for each account (the page of spec 013).
+  Moderators MUST see neither. [W20, 013]
 - **FR-044**: Texts and feedback MUST NOT appear in the app's logs or error messages.
-- **FR-045**: The data note at sign-up MUST mention learners' texts. [requirement section 9]
+- **FR-045**: The data note at sign-up MUST mention learners' texts, and that the app counts each
+  user's use of AI and that administrators can see the numbers. [requirement section 9, 013 FR-017]
 
 **Study day, history and home page**
 
@@ -444,8 +466,9 @@ earlier texts; finish the quiz and dictation of a lesson and open the home page.
 
 **Measurement**
 
-- **FR-050**: The AI use and cost of every review MUST be recorded from the first day. [requirement
-  section 10]
+- **FR-050**: The AI use and cost of every review MUST be recorded from the first day, in the shared
+  record of spec 013, one entry for each call, with no text or lesson. The review MUST NOT run
+  without that record. [requirement section 10, 013 FR-012 to FR-014]
 - **FR-051**: Each review MUST be kept with the versions of the question, the guide and the AI model
   that made it, so results can be checked later. It is deleted with the text; only totals stay.
 - **FR-052**: The system MUST record enough to measure SC-009 to SC-012, without keeping any text for
@@ -522,11 +545,13 @@ TECHVIFY assumptions (defaults chosen where the requirement is silent; please co
 
 ## Dependencies
 
-- **Project rules**: this feature needs constitution v10.0.0 (approved by the owner on 2026-12-26). It
+- **Project rules**: this feature needs constitution v10.1.0 (approved by the owner on 2026-12-26). It
   allows the online review of a learner's text after agreement, with the earlier
   comments of the same text for a rewrite (Principle I), criterion levels chosen
   by AI (Principle II), comment reports read by administrators and moderators (FR-036; Principles I
   and III), and writing questions and their reports handled by moderators (FR-009; Principle III).
+- **AI cost control (spec 013)**: the shared record of calls and the limit of all calls must exist
+  before the review is built ([contracts/ai-usage.md](./contracts/ai-usage.md)).
 - **Provider terms**: the owner confirms that texts are not used for training and how long they are
   kept. **Not checked yet.** The review MUST stay switched off for learners until this is done. [W19]
 - The learner home page and the 10-minute study day (spec 010), the listening quiz (spec 007), the
