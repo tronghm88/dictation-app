@@ -73,7 +73,8 @@ after a restart). The web client polls every 2 s.
 like the report AI step (automatic retries hours later do not help a learner who is waiting).
 
 **Limits**: at most 2 provider calls per review (the second only after an error or an invalid
-answer), each at most `AI_TIMEOUT_MS`; the whole review at most 120 s.
+answer), each at most `AI_TIMEOUT_MS`; the whole review at most 120 s. Each call also counts toward
+the limit of all calls (R16).
 
 ## R6. AI provider, model and request
 
@@ -95,11 +96,11 @@ first setup uses **OpenAI**, because the owner has a key; the model is changed a
   code checks them (FR-028 requires this anyway).
 
 **Choosing the model**: run the score evaluation (R13) with each candidate. It shows pass or fail,
-time, tokens and cost. Reasoning models can use part of `WRITING_AI_MAX_OUTPUT_TOKENS` (default
+time and tokens. Reasoning models can use part of `WRITING_AI_MAX_OUTPUT_TOKENS` (default
 8000) for reasoning.
 
-**Cost**: no estimate here, because the model is not chosen. Tokens are always recorded. Money is
-calculated only when the two price settings are filled, for the model in use.
+**Cost**: no estimate here, because the model is not chosen. Tokens, prices and cost are kept by
+spec 013 (R16).
 
 **Confirm** (blocks switching reviews on, W19): OpenAI's terms on training and retention, and again
 for any other provider. `store: false` alone does not answer this.
@@ -142,8 +143,8 @@ row. Deleting a text keeps the row.
 
 **Rationale**: FR-030, FR-037, FR-040, two devices (US7). Same pattern as `videos/quota.service.ts`.
 
-**Known gap**: a learner who changes their time zone could get extra reviews once. Accepted
-(**Assumption**).
+**Time zone**: each row keeps the zone it was counted in, so a change of zone gives no new day before
+the old one ends (013 FR-006; data-model.md).
 
 ## R10. Privacy points found in the code
 
@@ -227,3 +228,16 @@ them, not that they learnt them.
 - **An explanation that contains its correction** is replaced by a fixed text for the kind of mistake.
 - **Same text again**: refused when it equals the last version that was scored or not scorable. After
   a failed review it may be sent again.
+
+## R16. Cost control is shared (spec 013)
+
+**Decision**: the record of AI calls, the limit of all calls, own limits per account and the model
+prices belong to spec 013. Writing uses them through [contracts/ai-usage.md](./contracts/ai-usage.md)
+and builds none of its own.
+
+**Rationale**: 013 FR-012, FR-014: one record, so sums agree. Constitution v10.1.0 (Principle I): an
+AI feature needs a limit for each user, failed calls count, and each call is recorded. Our earlier
+design gave a failed review back without any limit on calls, which breaks that rule.
+
+**Effect on the build**: the review runner cannot be built before spec 013 offers the record and the
+limit of all calls. Everything before it can be built now. **Confirm**: who builds that base.

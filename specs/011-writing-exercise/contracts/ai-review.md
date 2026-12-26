@@ -71,7 +71,8 @@ required (OpenAI strict mode).
 8. Cut over-long strings; remove control characters.
 9. Apply the limits for short texts, then compute the score.
 
-Invalid answer or provider error → one more call; then `failed`, and the use is released.
+Invalid answer or provider error → one more call; then `failed`, and the use is released. When the
+second call is refused by the limit of all calls, the review is `failed` with `call_limit`.
 
 The check function is `checkAnswer(data, { writtenText, maskedText, copiedRanges }, kind)`.
 
@@ -84,8 +85,8 @@ The check function is `checkAnswer(data, { writtenText, maskedText, copiedRanges
 | Score | sum × 5 | mean, rounded to 0.5, a tie goes up |
 | Shown | label: < 50, 50–74, ≥ 75 | score ± 0.5, inside 1–9 |
 
-## Cost record
+## Record of calls
 
-`cost_usd` = input tokens × `WRITING_AI_PRICE_INPUT_PER_MTOK` / 1e6 + output tokens × output price,
-summed over the calls of the review. Without the price settings, tokens are stored and `cost_usd` is empty. A call that ends in an error reports no tokens, so the total can
-be a little low; the provider's bill is the source of truth.
+Each provider call is wrapped in `beginCall` and `finishCall` of spec 013
+([ai-usage.md](./ai-usage.md)): the record is saved before the call, and tokens and result after it,
+also for a failed call. Writing works out no cost and stores no tokens.

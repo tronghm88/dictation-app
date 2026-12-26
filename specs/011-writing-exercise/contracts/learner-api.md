@@ -27,7 +27,8 @@ With `WRITING_ENABLED=false`, lesson routes answer `state: "off"` and writes ans
   }],
   "history": [{ "textId": "…", "kind": "essay", "updatedAt": "…", "latestScore": 6 }],
   "consent": { "agreed": false, "noticeVersion": "2026-12-1", "provider": "openai" },
-  "reviews": { "enabled": true, "perDay": 4, "left": 4, "resetsAt": "2026-12-27T00:00:00+07:00" },
+  "reviews": { "enabled": true, "perDay": 4, "left": 4, "resetsAt": "2026-12-27T00:00:00+07:00",
+               "blockedBy": null },          // null | reviews | calls; perDay is the account's own limit
   "autosaveDelayMs": 2000
 }
 ```
@@ -78,6 +79,7 @@ Checks, in this order; the first that fails answers:
 | `unchanged_text` | 409 | same as the last scored or unscorable version |
 | `text_too_long` | 422 | over `maxWords` |
 | `daily_limit` | 409 | body has `resetsAt`. Checked after the code cases, which are free |
+| `call_limit` | 409 | no AI call left today (spec 013); body has `resetsAt` |
 
 ### `GET /writing/reviews/{id}`
 

@@ -21,12 +21,10 @@ Production migration and deployment need human approval. Deploy the API before t
 | `WRITING_AI_MODEL` | `AI_MODEL` | review model; required when review is on |
 | `WRITING_AI_EFFORT` | unset | only for reasoning models |
 | `WRITING_AI_MAX_OUTPUT_TOKENS` | 8000 | |
-| `WRITING_AI_PRICE_INPUT_PER_MTOK`, `…_OUTPUT_PER_MTOK` | unset | of the model in use; unset = no cost in money |
 | `WRITING_REVIEWS_PER_DAY` | 4 | |
 | `WRITING_NOTICE_VERSION` | `2026-12-1` | change it when the company or purpose changes |
 
-Word targets, limits, comment counts, time limits, label thresholds, prices and the language
-threshold are settings too (`common/config/config.ts`).
+Word targets, limits, comment counts, time limits, label thresholds and the language threshold are settings too (`common/config/config.ts`).
 
 ## 3. Automated checks
 
@@ -50,8 +48,10 @@ npm run lint && npm run typecheck
    Pass: same answer 3 times within 10 points or half a point; weak < middle < strong; A-4, A-5,
    A-6 and a non-English answer not scored.
 
-To try another model: change `WRITING_AI_MODEL` (and the prices), run the evaluation again, and
-compare results, time and cost. Another provider also needs its terms checked, and learners are asked
+3. The record of calls and the limit of all calls (spec 013) work — **not built**.
+
+To try another model: change `WRITING_AI_MODEL` (and its price, spec 013), run the evaluation again,
+and compare results, time and tokens. Another provider also needs its terms checked, and learners are asked
 to agree again.
 
 ## 5. Manual scenarios
@@ -73,3 +73,6 @@ to agree again.
 | 13 | Open every admin and moderator page | No learner text except reported comments |
 | 14 | On a phone, a lesson without a quiz | Writing tab works; essay needs a computer |
 | 15 | Search the API log after 4–8 | No text, feedback or key |
+| 16 | Use an AI that always fails, send again and again | No review used; at most 20 calls; every call is in the record of spec 013 |
+| 17 | Use 4 reviews, change the time zone | No new review before that day ends |
+| 18 | Administrator sets an account's reviews to 0 | It can write and save, but gets no review |

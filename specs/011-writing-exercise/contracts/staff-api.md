@@ -49,9 +49,10 @@ No lesson, learner, user id, text id or review id.
   "reviews": { "done": 0, "notScored": 0, "failed": 0, "doneUnder60sShare": null },
   "texts": { "reviewed": 0, "rewritten": 0, "rewrittenShare": null, "averageScoreChange": { "short_response": null, "essay": null } },
   "comments": { "shown": 0, "marked": 0, "markedShare": null },
-  "learners": { "finishedALesson": 0, "alsoSentAText": 0 },
-  "cost": { "inputTokens": 0, "outputTokens": 0, "usd": 0 }
+  "learners": { "finishedALesson": 0, "alsoSentAText": 0 }
 }
 ```
+
+Cost and use, in total and for each account, are on the page "Chi phí AI" of spec 013, not here.
 
 A moderator gets `403` (FR-043).
