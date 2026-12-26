@@ -212,8 +212,8 @@ earlier texts; finish the quiz and dictation of a lesson and open the home page.
 2. **Given** a lesson with earlier texts, **When** the learner opens the exercise, **Then** they can
    read each text with its question, scores and feedback. [W23]
 3. **Given** a lesson whose quiz and dictation are done and that has no text sent for review, **When**
-   the home page has no unfinished exercise to offer as "one more exercise", **Then** it may offer
-   writing. On a phone it offers only the short response. [W22]
+   the home page on a computer has no unfinished exercise to offer as "one more exercise", **Then** it
+   may offer writing. On a phone it does not. [W22, changed by spec 010]
 
 ### Edge Cases
 
@@ -395,9 +395,10 @@ earlier texts; finish the quiz and dictation of a lesson and open the home page.
   exercises. A sent text MUST NOT by itself count a study day. [W21]
 - **FR-047**: The learner MUST be able to see earlier texts and scores of a lesson. [W23]
 - **FR-048**: Statistics and AI reports MUST NOT include writing scores or texts. [W23]
-- **FR-049**: The home page MAY suggest writing as "one more exercise" for a lesson whose listening
-  quiz (if it has one) and dictation are done. On a phone, only a short response MUST be suggested. It
-  MUST NOT be the main task. [W22]
+- **FR-049**: On a computer, the home page MAY suggest writing as "one more exercise" for a lesson
+  whose listening quiz (if it has one) and dictation are done. A phone MUST NOT suggest it, because
+  spec 010 (clarified 2026-12-26) does not show that block on a phone. Writing MUST NOT be the main
+  task. [W22, changed by spec 010 FR-011]
 
 **Measurement**
 
