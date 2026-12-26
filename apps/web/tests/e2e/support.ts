@@ -71,6 +71,15 @@ export class FakeBackend {
   /** `audio` makes the lesson an audio lesson played from `AUDIO_URL` (spec 002 US2). */
   source: 'youtube' | 'audio' = 'youtube';
   audioUrlRequests = 0;
+  /**
+   * Spec 008: set before `prepare` to give the lesson its tabs with the quiz off, so Shadowing can
+   * be opened. Without it the quiz read answers 404 and the page is dictation alone, as before.
+   */
+  shadowing: { maxMinutes: number } | null = null;
+  lastTab: string | null = null;
+  activity: { activeSeconds: number; kind: string }[] = [];
+  /** Every api call with its body, to check that no audio is sent (spec 008 FR-011). */
+  requests: { method: string; path: string; body: string | null }[] = [];
   private seq = 0;
 
   constructor(
@@ -127,18 +136,57 @@ export class FakeBackend {
     };
   }
 
+  /** The api of the Shadowing tab; `null` for every other call. */
+  private handleShadowing(method: string, path: string, body: Record<string, unknown>) {
+    if (!this.shadowing) return null;
+    if (method === 'GET' && path === '/me/settings') {
+      const settings = { locale: 'vi', name: null, activity: { idleGapS: 120, flushS: 60 }, shadowing: this.shadowing };
+      return { status: 200, body: settings };
+    }
+    if (method === 'PUT' && path === `/videos/${VIDEO_ID}/tab` && !this.quiz) {
+      this.lastTab = String(body.tab);
+      return { status: 204 };
+    }
+    if (method === 'POST' && path === '/activity') {
+      this.activity.push(body as { activeSeconds: number; kind: string });
+      return { status: 204 };
+    }
+    if (method === 'GET' && path === `/videos/${VIDEO_ID}/quiz` && !this.quiz) {
+      const { source, title, durationS, youtubeId } = this.lesson().video;
+      return {
+        status: 200,
+        body: {
+          lesson: { videoId: VIDEO_ID, title, source, youtubeId, durationS, level: null, levelIsEstimate: false },
+          state: 'off',
+          canRecreate: false,
+          lastTab: this.lastTab,
+          hasDictationProgress: false,
+          limits: { listens: 2, shortPlays: 3, fullSpeeds: [1], laterSpeeds: [0.75, 1] },
+          questions: [],
+          openTry: null,
+          results: { first: null, latest: null },
+        },
+      };
+    }
+    return null;
+  }
+
   async handle(route: Route, request: Request) {
     const url = new URL(request.url());
     const path = url.pathname.replace(/^\/api/, '');
     const method = request.method();
+    this.requests.push({ method, path, body: request.postData() });
     const body = request.postData()
       ? (JSON.parse(request.postData() ?? '{}') as Record<string, unknown>)
       : {};
     const json = (status: number, data: unknown) =>
       route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(data) });
 
-    if (method === 'POST' && path === '/auth/refresh')
-      return json(200, { accessToken: 'test-token', expiresIn: 900 });
+    if (method === 'POST' && path === '/auth/refresh') {
+      // Shadowing keeps its recordings per account: it needs a token that names one (spec 008).
+      const accessToken = this.shadowing ? `h.${btoa(JSON.stringify({ sub: 'learner-1' }))}.s` : 'test-token';
+      return json(200, { accessToken, expiresIn: 900 });
+    }
     if (method === 'GET' && path === `/videos/${VIDEO_ID}/lesson`) return json(200, this.lesson());
     if (method === 'GET' && path === `/videos/${VIDEO_ID}/audio`) {
       if (this.source !== 'audio') return json(409, { type: 'urn:dictation:problem:not_audio', status: 409 });
@@ -218,7 +266,7 @@ export class FakeBackend {
       return json(200, segment);
     }
     if (method === 'POST' && /^\/segments\/[^/]+\/report$/.test(path)) return route.fulfill({ status: 204 });
-    const answer = this.quiz?.handle(method, path, body);
+    const answer = this.handleShadowing(method, path, body) ?? this.quiz?.handle(method, path, body);
     if (answer) {
       return answer.body === undefined ? route.fulfill({ status: answer.status }) : json(answer.status, answer.body);
     }

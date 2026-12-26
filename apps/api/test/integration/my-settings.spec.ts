@@ -42,7 +42,7 @@ describe('/me/settings', () => {
     const res = await me.get();
     expect(res.status).toBe(200);
     expectMatchesContract(res, 'get', '/me/settings');
-    expect(res.body).toEqual({ locale: 'vi', name: null, activity: { idleGapS: 120, flushS: 60 } });
+    expect(res.body).toEqual({ locale: 'vi', name: null, activity: { idleGapS: 120, flushS: 60 }, shadowing: { maxMinutes: 30 } });
   });
 
   it('changes the language of this learner only', async () => {
@@ -51,7 +51,7 @@ describe('/me/settings', () => {
     const res = await me.patch({ locale: 'en' });
     expect(res.status).toBe(200);
     expectMatchesContract(res, 'patch', '/me/settings');
-    expect(res.body).toEqual({ locale: 'en', name: null, activity: { idleGapS: 120, flushS: 60 } });
+    expect(res.body).toEqual({ locale: 'en', name: null, activity: { idleGapS: 120, flushS: 60 }, shadowing: { maxMinutes: 30 } });
     expect((await me.get()).body.locale).toBe('en');
     expect((await other.get()).body.locale).toBe('vi');
     expect((await me.patch({ locale: 'vi' })).body.locale).toBe('vi');
@@ -110,7 +110,7 @@ describe('/me/settings', () => {
       const res = await me.patch({ name: '  Windy H ' });
       expect(res.status).toBe(200);
       expectMatchesContract(res, 'patch', '/me/settings');
-      expect(res.body).toEqual({ locale: 'en', name: 'Windy H', activity: { idleGapS: 120, flushS: 60 } });
+      expect(res.body).toEqual({ locale: 'en', name: 'Windy H', activity: { idleGapS: 120, flushS: 60 }, shadowing: { maxMinutes: 30 } });
       expect(await me.storedName()).toBe('Windy H');
       expect((await other.get()).body.name).toBeNull();
     });

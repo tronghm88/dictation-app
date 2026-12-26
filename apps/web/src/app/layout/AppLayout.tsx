@@ -20,7 +20,7 @@ export function AppLayout() {
   const { logout } = useAuth();
   const api = useApi();
   const { pathname } = useLocation();
-  // "Luyện nghe" opens the library tab when this learner can see the library (spec 004 FR-038c).
+  // "Luyện tập" opens the library tab when this learner can see the library (spec 004 FR-038c).
   const limits = useQuery({ queryKey: limitsQueryKey, queryFn: () => api.getLimits() });
   const libraryVisible = canSeeLibrary(limits.data);
   // the learner's name (fast 20261219-113633); no greeting when none is set

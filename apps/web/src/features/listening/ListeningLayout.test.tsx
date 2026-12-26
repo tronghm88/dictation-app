@@ -1,4 +1,4 @@
-// Fast change 20261217-223000: one menu item "Luyện nghe" with the tabs "Thư viện" / "File của tôi".
+// Fast change 20261217-223000: one menu item "Luyện tập" with the tabs "Thư viện" / "File của tôi".
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
@@ -33,11 +33,11 @@ const lesson = (over: Partial<Video>): Video => ({
 });
 
 const menu = () => within(screen.getByRole('navigation', { name: 'Điều hướng chính' }));
-const tabs = () => screen.getByRole('navigation', { name: 'Luyện nghe' });
+const tabs = () => screen.getByRole('navigation', { name: 'Luyện tập' });
 const listUrls = (fetch: ReturnType<typeof mockBackend>) =>
   fetch.mock.calls.map(([u]) => u).filter((u) => u.split('?')[0] === '/api/videos');
 
-describe('"Luyện nghe" menu item and tabs (fast 20261217-223000)', () => {
+describe('"Luyện tập" menu item and tabs (fast 20261217-223000)', () => {
   it('has one menu item that opens the library tab; the other tab shows only own lessons', async () => {
     const fetch = mockBackend({
       ...signedIn,
@@ -49,12 +49,12 @@ describe('"Luyện nghe" menu item and tabs (fast 20261217-223000)', () => {
     const { router } = renderApp('/settings/language', fetch);
     const user = userEvent.setup();
     await waitFor(() =>
-      expect(menu().getByRole('link', { name: /Luyện nghe/ })).toHaveAttribute('href', '/library'),
+      expect(menu().getByRole('link', { name: /Luyện tập/ })).toHaveAttribute('href', '/library'),
     );
     expect(menu().queryByRole('link', { name: /Video|Thư viện/ })).not.toBeInTheDocument();
 
-    await user.click(menu().getByRole('link', { name: /Luyện nghe/ }));
-    expect(await screen.findByRole('heading', { level: 1, name: 'Luyện nghe' })).toBeInTheDocument();
+    await user.click(menu().getByRole('link', { name: /Luyện tập/ }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Luyện tập' })).toBeInTheDocument();
     expect(await screen.findByRole('list', { name: 'Chủ đề' })).toBeInTheDocument();
     expect(within(tabs()).getByRole('link', { name: 'Thư viện' })).toHaveAttribute('aria-current', 'page');
 
@@ -62,7 +62,7 @@ describe('"Luyện nghe" menu item and tabs (fast 20261217-223000)', () => {
     expect(await screen.findByRole('link', { name: 'My talk' })).toBeInTheDocument();
     expect(router.state.location.pathname).toBe('/videos');
     expect(within(tabs()).getByRole('link', { name: 'File của tôi' })).toHaveAttribute('aria-current', 'page');
-    expect(menu().getByRole('link', { name: /Luyện nghe/ })).toHaveAttribute('aria-current', 'page');
+    expect(menu().getByRole('link', { name: /Luyện tập/ })).toHaveAttribute('aria-current', 'page');
     expect(listUrls(fetch).every((u) => u === '/api/videos?origin=mine')).toBe(true);
   });
 
@@ -75,7 +75,7 @@ describe('"Luyện nghe" menu item and tabs (fast 20261217-223000)', () => {
     });
     renderApp('/videos', fetch);
     expect(await screen.findByRole('link', { name: 'My talk' })).toBeInTheDocument();
-    expect(menu().getByRole('link', { name: /Luyện nghe/ })).toHaveAttribute('href', '/videos');
+    expect(menu().getByRole('link', { name: /Luyện tập/ })).toHaveAttribute('href', '/videos');
     expect(screen.queryByRole('link', { name: 'Thư viện' })).not.toBeInTheDocument();
     // FR-009a: a lesson moved to the library stays reachable, labelled, without a delete action.
     const tile = screen.getByRole('link', { name: 'Moved talk' }).closest('li')!;

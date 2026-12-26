@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApiClient } from '../../api';
 import { json, mockBackend, noContent, problem } from '../../test/renderApp';
 import { AppProviders } from '../AppProviders';
+import { beat, stopBeating } from './recordingHeartbeat';
 import { useActiveTime } from './useActiveTime';
 import type { ActiveTimeOptions, ActivityKind } from './useActiveTime';
 
@@ -29,6 +30,7 @@ describe('useActiveTime (T132)', () => {
     vi.useRealTimers();
     vi.restoreAllMocks();
     delete (document as { visibilityState?: unknown }).visibilityState;
+    stopBeating();
   });
 
   async function open(
@@ -65,6 +67,21 @@ describe('useActiveTime (T132)', () => {
     }
   };
 
+  it('counts nothing while a shadowing recording runs in another tab (spec 008 FR-013)', async () => {
+    const { posts, unmount } = await open();
+    await type(10);
+    for (let i = 0; i < 30; i++) {
+      beat();
+      await pass(1);
+      press();
+    }
+    stopBeating();
+    await type(10);
+    unmount();
+    await pass(0);
+    expect(posts()).toEqual([{ activeSeconds: 20, kind: 'dictation' }]);
+  });
+
   it('sends active seconds every minute with the default settings', async () => {
     const { posts } = await open();
     await type(121);
@@ -75,7 +92,7 @@ describe('useActiveTime (T132)', () => {
   });
 
   it('uses the settings of the api', async () => {
-    const { posts } = await open(() => json(200, { locale: 'vi', activity: { idleGapS: 5, flushS: 10 } }));
+    const { posts } = await open(() => json(200, { locale: 'vi', activity: { idleGapS: 5, flushS: 10 }, shadowing: { maxMinutes: 30 } }));
     press();
     await pass(6); // longer than 5 s: not counted
     await type(6);

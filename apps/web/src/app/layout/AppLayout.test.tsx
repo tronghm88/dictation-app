@@ -11,7 +11,7 @@ describe('AppLayout (spec 003 US8)', () => {
       'GET /videos': [json(200, [])],
     });
     renderApp('/videos', fetch);
-    expect(await screen.findByRole('heading', { name: 'Luyện nghe' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Luyện tập' })).toBeInTheDocument();
     for (const link of screen.getAllByRole('link')) {
       expect(link.getAttribute('href') ?? '').not.toMatch(/^\/admin/);
     }
@@ -19,7 +19,7 @@ describe('AppLayout (spec 003 US8)', () => {
 });
 
 describe('AppLayout greeting (fast 20261219-113633)', () => {
-  const me = (name: string | null) => ({ locale: 'vi', name, activity: { idleGapS: 120, flushS: 60 } });
+  const me = (name: string | null) => ({ locale: 'vi', name, activity: { idleGapS: 120, flushS: 60 }, shadowing: { maxMinutes: 30 } });
   const backend = (name: string | null) =>
     mockBackend({
       'POST /auth/refresh': [json(200, { accessToken: 'tok' })],
@@ -35,7 +35,7 @@ describe('AppLayout greeting (fast 20261219-113633)', () => {
   it('shows no greeting for a learner without a name', async () => {
     const fetch = backend(null);
     renderApp('/videos', fetch);
-    expect(await screen.findByRole('heading', { name: 'Luyện nghe' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Luyện tập' })).toBeInTheDocument();
     await waitFor(() => expect(fetch.mock.calls.some(([u]) => u === '/api/me/settings')).toBe(true));
     // let the settings answer render before checking that nothing is shown
     await new Promise((resolve) => setTimeout(resolve, 50));

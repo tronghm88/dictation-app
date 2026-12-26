@@ -298,10 +298,11 @@ enum QuizReportStatus {
   @@map("quiz_report_status")
 }
 
-/// The two exercises of a lesson page (spec 007).
+/// The exercises of a lesson page (spec 007; `shadowing`: spec 008).
 enum LessonTab {
   quiz
   dictation
+  shadowing
 
   @@map("lesson_tab")
 }

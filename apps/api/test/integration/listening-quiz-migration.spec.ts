@@ -86,7 +86,7 @@ describe('migration listening_quiz', () => {
     expect(await values('quiz_question_type')).toEqual(['main', 'detail', 'inference']);
     expect(await values('quiz_report_reason')).toEqual(['wrong_answer', 'unclear', 'not_in_audio', 'other']);
     expect(await values('quiz_report_status')).toEqual(['open', 'accepted', 'dismissed']);
-    expect(await values('lesson_tab')).toEqual(['quiz', 'dictation']);
+    expect(await values('lesson_tab')).toEqual(['quiz', 'dictation', 'shadowing']); // 'shadowing': spec 008
     expect(await values('job_type')).toContain('create_quiz');
     expect(await values('audit_kind')).toEqual(
       expect.arrayContaining([

@@ -11,7 +11,7 @@ const ACTIVITY_SCHEMA = {
   additionalProperties: false,
   properties: {
     activeSeconds: { type: 'integer', minimum: 1, maximum: MAX_CALL_S },
-    kind: { type: 'string', enum: ['dictation', 'flashcards', 'quiz'] },
+    kind: { type: 'string', enum: ['dictation', 'flashcards', 'quiz', 'shadowing'] },
   },
 } as const;
 

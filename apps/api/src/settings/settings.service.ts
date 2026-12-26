@@ -11,6 +11,8 @@ export interface MySettingsDto {
   name: string | null;
   /** How the web counts and sends active time (FR-071). */
   activity: { idleGapS: number; flushS: number };
+  /** The longest shadowing recording (spec 008 FR-005). */
+  shadowing: { maxMinutes: number };
 }
 
 @Injectable()
@@ -47,6 +49,7 @@ export class SettingsService {
 
   private toDto(locale: Locale, name: string | null): MySettingsDto {
     const { idleGapS, flushS } = this.config.defaults.streak;
-    return { locale, name, activity: { idleGapS, flushS } };
+    const { maxMinutes } = this.config.shadowing;
+    return { locale, name, activity: { idleGapS, flushS }, shadowing: { maxMinutes } };
   }
 }

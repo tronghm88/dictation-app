@@ -636,6 +636,9 @@ completed lesson, one with neither) and check the streak and heatmap.
   at least one lesson is completed; both thresholds MUST be configurable. [F-38]
 - **FR-071**: Active time MUST include dictation and flashcard review, and MUST exclude gaps
   without interaction longer than 2 minutes (configurable). [F-38]
+  *(Extended 2026-12-26 by [spec 008](../008-shadowing-practice/spec.md) FR-013: recorded shadowing
+  time, without pauses, is also active time; the rule that drops time without interaction does not
+  apply while recording.)*
 - **FR-072**: A lesson MUST count as completed when every sentence is completed or skipped, on
   the day of its last sentence. A lesson MUST count as completed only the first time; active
   minutes from practising it again MUST still count. [F-38]

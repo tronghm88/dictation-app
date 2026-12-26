@@ -7,19 +7,19 @@ import { useApi } from '../../app/auth/AuthContext';
 import type { LessonFrom } from '../listening/LessonTile';
 import { QuizPanel } from '../quiz/QuizPanel';
 import { quizQuery } from '../quiz/quizQuery';
+import { ShadowingPanel } from '../shadowing/ShadowingPanel';
 import { LESSON_REMOVED } from '../videos/videosQuery';
 import type { ListNotice } from '../videos/videosQuery';
 import { DesktopOnly, useIsDictationCapable } from './DesktopOnly';
 import { DictationPanel, lessonQuery } from './DictationPanel';
-import { LessonTabs, lessonPanelId, lessonTabId, LESSON_TABS } from './LessonTabs';
+import { LessonTabs, lessonPanelId, lessonTabId, LESSON_TAB_IDS } from './LessonTabs';
 import { LevelEstimatePanel } from './LevelEstimatePanel';
 import { toLessonData } from './lessonModel';
 import styles from './lesson.module.css';
 
-const asTab = (value: string | null): LessonTab | null =>
-  LESSON_TABS.find((t) => t.id === value)?.id ?? null;
+const asTab = (value: string | null): LessonTab | null => LESSON_TAB_IDS.find((id) => id === value) ?? null;
 
-/** The lesson page (US2, T075; spec 007 FR-031): the listening quiz and dictation. */
+/** The lesson page (US2, T075): listening quiz (spec 007), dictation and shadowing (spec 008). */
 export function LessonPage() {
   const { videoId = '' } = useParams();
   return <LessonShell key={videoId} videoId={videoId} />;
@@ -37,9 +37,9 @@ function defaultTabOf(quiz: Quiz, capable: boolean): LessonTab {
 }
 
 /**
- * Header and tabs around the two panels. Dictation never depends on the quiz (constitution VI):
- * while the quiz is off, its read fails or takes too long, there are no tabs and the page is
- * dictation alone, desktop only (FR-082), as before the quiz.
+ * Header and tabs around the panels. Dictation never depends on the quiz (constitution VI): while
+ * the quiz read fails or takes too long, there are no tabs and the page is dictation alone, desktop
+ * only (FR-082), as before the quiz. With the quiz switched off there are tabs without the quiz.
  */
 function LessonShell({ videoId }: { videoId: string }) {
   const api = useApi();
@@ -82,7 +82,8 @@ function LessonShell({ videoId }: { videoId: string }) {
   }, [waitingLate]);
 
   /** The quiz read the tabs are built from; `null` shows the page without tabs. */
-  const data = quiz.data && quiz.data.state !== 'off' && !keepPlain ? quiz.data : null;
+  const data = quiz.data && !keepPlain ? quiz.data : null;
+  const tabs = LESSON_TAB_IDS.filter((id) => id !== 'quiz' || data?.state !== 'off');
   /** Fixed once: neither a resized window nor a new read may change the tab during practice. */
   const [defaultTab, setDefaultTab] = useState<{ tab: LessonTab; remember: boolean } | null>(null);
   // Tabs that come late are added around dictation, without leaving it. Worked out in this render
@@ -97,15 +98,17 @@ function LessonShell({ videoId }: { videoId: string }) {
         }
       : null);
   if (defaultTab === null && first !== null) setDefaultTab(first);
-  const tab: LessonTab = data ? (requested ?? first?.tab ?? 'dictation') : 'dictation';
+  const chosen: LessonTab = data ? (requested ?? first?.tab ?? 'dictation') : 'dictation';
+  // A remembered or linked quiz tab, on a lesson that has none now.
+  const tab: LessonTab = tabs.includes(chosen) ? chosen : 'dictation';
 
   const shownTab = data ? tab : null;
   /** A tab the learner chose (a click, or a `?tab=` link) is always remembered. */
   const remember = requested !== null || first?.remember === true;
   const savedTab = useRef<LessonTab | null>(null);
   useEffect(() => {
-    // The dictation tab of a phone is only a note: it was not used.
-    if (!shownTab || !remember || (shownTab === 'dictation' && !capable)) return;
+    // The dictation and shadowing tabs of a phone are only notes: they were not used.
+    if (!shownTab || !remember || (shownTab !== 'quiz' && !capable)) return;
     if (savedTab.current === shownTab) return;
     savedTab.current = shownTab;
     api.saveLessonTab(videoId, shownTab).catch(() => undefined);
@@ -122,7 +125,8 @@ function LessonShell({ videoId }: { videoId: string }) {
     if (quiz.isPending && !fellBack) return loading;
   } else {
     if (quiz.isPending) return loading;
-    if (!data) {
+    // Without a quiz a phone has no exercise to offer.
+    if (!data || data.state === 'off') {
       // On a phone the quiz is the only exercise: a failed read must be possible to repeat.
       const status = isApiError(quiz.error) ? quiz.error.status : 0;
       if (quiz.isError && status !== 404 && status !== 409) {
@@ -144,6 +148,27 @@ function LessonShell({ videoId }: { videoId: string }) {
   // A panel is built when its tab is first opened and then kept (typed text, listening place).
   if (!opened.has(tab)) setOpened(new Set([...opened, tab]));
 
+  const panel = (id: LessonTab) => {
+    if (id === 'quiz') {
+      return (
+        data && (
+          <QuizPanel quiz={data} version={quiz.dataUpdatedAt} active={tab === id} onReload={reloadQuiz} />
+        )
+      );
+    }
+    if (id === 'dictation') {
+      return capable ? (
+        <DictationPanel embedded={data !== null} active={tab === id} />
+      ) : (
+        <DesktopOnly heading="h2" />
+      );
+    }
+    if (!capable) {
+      return <DesktopOnly heading="h2" title="Hãy dùng máy tính để luyện shadowing" text={null} />;
+    }
+    return data && <ShadowingPanel lesson={data.lesson} active={tab === id} />;
+  };
+
   // One tree with and without tabs, so that tabs that come late do not rebuild dictation.
   return (
     <div className={data ? styles.page : undefined}>
@@ -155,6 +180,7 @@ function LessonShell({ videoId }: { videoId: string }) {
       )}
       {data && (
         <LessonTabs
+          tabs={tabs}
           selected={tab}
           onSelect={(next) => {
             setParams(
@@ -168,7 +194,7 @@ function LessonShell({ videoId }: { videoId: string }) {
           }}
         />
       )}
-      {LESSON_TABS.map(({ id }) => (
+      {LESSON_TAB_IDS.map((id) => (
         <div
           key={id}
           role={data ? 'tabpanel' : undefined}
@@ -176,21 +202,7 @@ function LessonShell({ videoId }: { videoId: string }) {
           aria-labelledby={data ? lessonTabId(id) : undefined}
           hidden={tab !== id}
         >
-          {opened.has(id) &&
-            (id === 'quiz' ? (
-              data && (
-                <QuizPanel
-                  quiz={data}
-                  version={quiz.dataUpdatedAt}
-                  active={tab === id}
-                  onReload={reloadQuiz}
-                />
-              )
-            ) : capable ? (
-              <DictationPanel embedded={data !== null} active={tab === id} />
-            ) : (
-              <DesktopOnly heading="h2" />
-            ))}
+          {opened.has(id) && panel(id)}
         </div>
       ))}
     </div>

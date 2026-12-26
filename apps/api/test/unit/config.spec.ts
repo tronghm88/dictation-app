@@ -27,6 +27,12 @@ describe('loadConfig', () => {
     expect(loadConfig(base).defaults.audio).not.toHaveProperty('maxDurationS');
   });
 
+  it('limits a shadowing recording to 30 minutes unless SHADOWING_MAX_MINUTES says otherwise (spec 008)', () => {
+    expect(loadConfig(base).shadowing).toEqual({ maxMinutes: 30 });
+    expect(loadConfig({ ...base, SHADOWING_MAX_MINUTES: '5' }).shadowing).toEqual({ maxMinutes: 5 });
+    expect(() => loadConfig({ ...base, SHADOWING_MAX_MINUTES: '0' })).toThrow('SHADOWING_MAX_MINUTES');
+  });
+
   describe('audio orphan sweep (security review follow-up)', () => {
     it('runs every 60 min with a 24 h grace, 100 deletes per run, not a dry run', () => {
       expect(loadConfig(base).audioSweep).toEqual({ intervalMin: 60, graceH: 24, maxDeletes: 100, dryRun: false });

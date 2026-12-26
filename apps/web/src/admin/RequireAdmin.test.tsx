@@ -65,7 +65,7 @@ describe('admin pages use the one sign-in page', () => {
       'GET /me/role': [json(200, { isModerator: false, isAdmin: false })],
       'GET /admin/session': [NO_SESSION],
     });
-    expect(await screen.findByRole('heading', { name: 'Luyện nghe' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Luyện tập' })).toBeInTheDocument();
     expect(router.state.location.pathname).toBe('/videos');
   });
 

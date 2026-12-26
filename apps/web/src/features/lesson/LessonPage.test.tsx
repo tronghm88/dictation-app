@@ -1068,7 +1068,7 @@ describe('LessonPage removed while open (spec 004 US5, T066)', () => {
     });
     await openLesson(fetch);
     await user.click(screen.getByRole('button', { name: 'Câu sau' }));
-    expect(await screen.findByRole('heading', { level: 1, name: 'Luyện nghe' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Luyện tập' })).toBeInTheDocument();
     expect(screen.getByText('Bài học này đã bị gỡ.')).toBeInTheDocument();
   });
 

@@ -2,8 +2,8 @@
 For additional context about technologies to be used, project structure,
 shell commands, and other important information, read the current plan:
 specs/010-learner-home-page/plan.md
-(it is a delta on specs/008-shadowing-practice/plan.md, on the 008 branch until it is merged, which
-is a delta on specs/007-listening-comprehension/plan.md, which is a delta on
+(it is a delta on specs/008-shadowing-practice/plan.md, which is a delta on
+specs/007-listening-comprehension/plan.md, which is a delta on
 specs/006-worker-continuous-import/plan.md, which is a delta on
 specs/005-moderator-lesson-editor/plan.md, which is a delta on
 specs/004-master-library/plan.md, which is a delta on

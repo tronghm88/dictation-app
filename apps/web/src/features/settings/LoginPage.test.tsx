@@ -64,7 +64,7 @@ describe('LoginPage', () => {
     const fetch = mockBackend({ 'POST /auth/refresh': [json(200, { accessToken: 'tok' })] });
     const { router } = renderApp('/login', fetch);
 
-    expect(await screen.findByRole('heading', { name: 'Luyện nghe' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Luyện tập' })).toBeInTheDocument();
     expect(router.state.location.pathname).toBe('/videos');
   });
 
@@ -160,7 +160,7 @@ describe('LoginPage with Google', () => {
     await user.click(agree);
     await user.click(next);
 
-    expect(await screen.findByRole('heading', { name: 'Luyện nghe' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Luyện tập' })).toBeInTheDocument();
     expect(router.state.location.pathname).toBe('/videos');
     expect(bodies(fetch)[1]).toEqual({ credential: 'google-credential', acceptDataNote: true });
   });

@@ -78,6 +78,14 @@ below where a minimum is `> 0`, a score outside `0`–`1`) stops the start-up wi
 | `EDITOR_MIN_WORD_S` | no | `0.05` | shortest time given to a word the editor adds (seconds); `> 0` |
 | `EDITOR_LOW_CONFIDENCE_SCORE` | no | `0.3` | a saved word with a lower ASR score is marked low-confidence; keep equal to the worker's `lowConfidenceScore`; `0`–`1` |
 
+### Shadowing (spec 008)
+
+Recordings stay in the learner's browser; the api stores no audio for them.
+
+| Variable | Required | Default | Meaning |
+|---|---|---|---|
+| `SHADOWING_MAX_MINUTES` | no | `30` | longest shadowing recording, without pauses; min `1`. Sent to the web in `GET /me/settings` |
+
 ### Listening quiz (spec 007, research R12)
 
 Off by default. Switch it on only after the quality review of the questions has passed
