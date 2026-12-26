@@ -1,6 +1,35 @@
 <!--
 Sync Impact Report
 ==================
+Version change: 8.0.0 → 9.0.0
+Bump rationale: MAJOR — Principles I, II and III are redefined for feature 011-writing-exercise.
+Approved by the project owner on 2026-12-26: changes 1 and 2 in
+docs/requirements/writing-exercise/requirement.md section 9, changes 3 and 4 while the spec was
+written.
+
+Modified principles:
+  I.   Privacy and Controlled AI Use — (1) an online AI may review a learner's own text, after the
+       learner agreed, with only the question, the lesson level and a short list of main ideas;
+       (3) moderators and administrators may read a comment that a learner reported as wrong, with
+       the sentence it quotes and without who reported it.
+  II.  Code Computes, AI Interprets — (2) for the writing exercise only, AI may choose the level of
+       each criterion, with a quote as proof; code checks it and computes the score.
+  III. Per-User Isolation — (3) reading writing comment reports; (4) moderators may read and change
+       the writing questions of library lessons and resolve reports on them.
+
+Modified constraints: none. Added sections: none. Removed sections: none.
+
+Templates:
+  ✅ .specify/templates/*                  — gates read from this file; no change needed
+  ✅ specs/011-writing-exercise/spec.md    — written for this version
+  ⚠ "PRD – YouTube Dictation App.md"       — does not describe the writing exercise; owner to update
+  ⚠ Sign-up data note                      — must mention learners' texts (spec 011 FR-045)
+  ⚠ AI provider's terms                    — training use and retention not checked (spec 011)
+
+Deferred TODOs: none
+
+Previous report (8.0.0)
+-----------------------
 Version change: 7.0.0 → 8.0.0
 Bump rationale: MAJOR — Principle III is redefined for fast change
 20261225-074000-google-signin-single-login: one account table with one role (learner, moderator,
@@ -152,11 +181,16 @@ Deferred TODOs: none
   limited to aggregated statistics and practice items selected by code (for example expected
   word / typed word pairs and their counts). It MUST NOT contain account data (email, name,
   user or device IDs), audio, or full transcripts.
+- For the writing exercise, an external AI provider MAY review a learner's own text, only after
+  the learner agreed to a notice that names the provider and what is sent. Data sent MUST be
+  limited to the question, the learner's text, the lesson level and a short list of the lesson's
+  main ideas. It MUST NOT contain account data, audio, or full transcripts. When the learner
+  withdraws the agreement, nothing more MUST be sent.
 - The AI provider, model and API key MUST be configurable without code changes; the key MUST
   come from the environment and MUST NOT be committed or logged. The same applies to the
   object store's endpoint and credentials.
-- Learning data (practice, answers, quiz tries and listen counts, scores, notebook,
-  statistics, reports) MUST be visible only to the owning learner. Lesson content (transcript, translations, vocabulary, audio) MUST be
+- Learning data (practice, answers, quiz tries and listen counts, writing texts and their
+  feedback, scores, notebook, statistics, reports) MUST be visible only to the owning learner. Lesson content (transcript, translations, vocabulary, audio) MUST be
   visible only to the owning account, except library lessons: content the admin puts in the
   master library MAY be read by learners the admin gave library access, while the library is
   switched on. Wrong-answer reports on library lessons (report kind, the learner's note, the
@@ -164,9 +198,11 @@ Deferred TODOs: none
   (Principle III). Moderators see the reporter's display name, or the email partly hidden when
   the learner has no name; administrators MAY see the full email. Question reports on library
   lessons (reason, the learner's note, the question, the date and who reported) MAY be read in
-  the same way, without the learner's answers or score. Moderators MAY see the display
+  the same way, without the learner's answers, texts or score. Writing comment reports (a feedback
+  comment the learner reported as wrong and the sentence it quotes) MAY be read by moderators and
+  administrators, only when the learner chose to send them, and without who reported. Moderators MAY see the display
   name of the moderator who last saved a lesson. A moderator MUST NOT see a full email, typed
-  answers or any other practice data of another learner. No other sharing and no cross-user
+  answers or, apart from the reports above, any other practice data of another learner. No other sharing and no cross-user
   cache.
 - Secrets MUST NOT be committed. Configuration comes from environment variables.
 
@@ -174,7 +210,8 @@ Rationale: personal-use scope and YouTube terms (PRD §10, R-01, R-02; NFR-04). 
 anonymised practice data, which the owner accepted sending to a cloud provider (amendment
 2.0.0); lesson data stays local because it is built from audio. Owner audio is the owner's own
 study material; the owner accepted keeping it in a private third-party store so it can be
-played on any computer (amendment 3.0.0). The library lets the owner prepare good lessons once
+played on any computer (amendment 3.0.0). Learners need feedback on their own sentences within the
+study session, so their texts may be reviewed online with their agreement (amendment 9.0.0). The library lets the owner prepare good lessons once
 for a private group; learners' own uploads are their personal study material (amendment 5.0.0).
 YouTube audio is never stored or played.
 
@@ -183,7 +220,11 @@ YouTube audio is never stored or played.
 - Anything that can be computed deterministically (scoring, word diff, error classification,
   statistics, streaks, speech rate) MUST be computed by code, not by an LLM.
 - An LLM MAY only interpret pre-aggregated numbers and propose recommendations. It MUST NOT
-  produce or change any number shown to the learner.
+  produce or change any number shown to the learner, except as in the next point.
+- For the writing exercise only, an LLM MAY choose the level of each scoring criterion, with a
+  quote from the learner's text as proof. Code MUST check that each level is in its allowed range
+  and that each quote is in the text, MUST NOT use a level whose quote is not there, and MUST
+  compute the score. A level that means "nothing to judge" needs no quote.
 - Every LLM output MUST be validated by code before it is stored: JSON schema check, and for
   vocabulary items a `wordRange` that matches words in the source sentence. Items that fail
   are dropped.
@@ -203,9 +244,10 @@ Rationale: prevents fabricated vocabulary and statistics (PRD §5, F-22, F-35, R
   that every content row still has an owning `user_id`.
 - Administrators MAY see account data, and the lesson content of library lessons, of lessons a
   learner suggested for the library, and the titles of a learner's lessons when moving them to
-  the library. Administrators MAY read wrong-answer reports on library lessons. Administrators
-  MUST NOT see learners' practice data (answers, scores, notebook, statistics, AI evaluation
-  reports); counts are allowed.
+  the library. Administrators MAY read wrong-answer reports and question reports on library
+  lessons, and writing comment reports (Principle I). Apart from these reports, administrators
+  MUST NOT see learners' practice data (answers, writing texts, scores, notebook, statistics, AI
+  evaluation reports); counts are allowed.
 - One person has one account, with exactly one role: learner, moderator or administrator.
   The administrator role MUST be given only by the deployment (`ADMIN_EMAIL`) or the operator
   (`seed:admin`), never from the web. Administrator functions MUST be reached only with a
@@ -219,14 +261,18 @@ Rationale: prevents fabricated vocabulary and statistics (PRD §5, F-22, F-35, R
   or removes it, and the role is checked on every request. Moderator functions MUST be separate
   from administrator functions (own routes and guard). A moderator MAY read and change the
   content of library lessons (title, level, category, tags, sentences and their words, quiz
-  questions) and MAY read and resolve wrong-answer reports and quiz question reports on library
-  lessons. A moderator MUST NOT read or change
+  questions, writing questions) and MAY read and resolve wrong-answer reports, quiz question
+  reports and writing question reports on library lessons. A moderator MAY read writing comment
+  reports (Principle I). Apart from these reports, a moderator MUST NOT read or change
   learners' own lessons or any practice data. Every moderator change MUST be in the audit log,
   and the previous sentences of a lesson MUST be kept so the admin can restore them.
-- Listing wrong-answer reports and quiz question reports of library lessons across learners are
-  the only reads of learner tables that are not scoped by `user_id`; they are allowed only for
-  moderators and administrators and MUST be limited to library lessons. Removing a reported
-  quiz question MUST NOT expose any learner's answers or score.
+- Listing wrong-answer reports, quiz question reports and writing question reports of library
+  lessons, and writing comment reports, across learners are the only reads of learner tables that
+  are not scoped by `user_id`; they are allowed only for moderators and administrators. The first
+  three MUST be limited to library lessons. A writing comment report MUST show only the comment,
+  the quoted sentence, the kind of writing, the lesson level and the date, never the lesson or the
+  learner. Changing or removing a reported question MUST NOT expose any learner's answers, texts
+  or score.
 - Each worker MUST authenticate with its own revocable device token, stored only as a hash,
   and belongs to one account. Device tokens MUST be limited to `/ingest/*`.
 - The operator MAY mark a worker as shared. A shared worker MAY claim jobs of any active
@@ -370,4 +416,4 @@ status; no third-party calls that expose administrators (Principle I); simplicit
 - Code review MUST check compliance with these principles. `CLAUDE.md` and the current
   `plan.md` provide runtime development guidance.
 
-**Version**: 8.0.0 | **Ratified**: 2026-12-05 | **Last Amended**: 2026-12-25
+**Version**: 9.0.0 | **Ratified**: 2026-12-05 | **Last Amended**: 2026-12-26
