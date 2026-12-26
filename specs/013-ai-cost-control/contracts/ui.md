@@ -26,6 +26,12 @@ Icon and text, `role="status"`: "Chi phí AI đã đạt 80% ngân sách tháng.
 sách AI tháng này. AI vẫn đang chạy." (error), "Dự kiến chi phí AI tháng này vượt ngân sách."
 (warning). Each links to the page.
 
+## AI access
+
+Users page: a column "AI" (icon and text "Được dùng" / "Chưa bật") and the row action "Bật AI" /
+"Tắt AI". Banners on the overview: "Chưa có giá cho model …, chưa cảnh báo ngân sách được."
+(warning) and "Hôm nay đã dùng hết giới hạn gọi AI của cả app. AI tạm dừng đến …" (warning).
+
 ## Users page
 
 Row action "Giới hạn AI": for each limit the default or an own number (0 allowed), "Về mặc định", and

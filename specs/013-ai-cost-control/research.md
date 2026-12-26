@@ -104,6 +104,31 @@ Spec 011 waits for the record and the limit of all calls. So step 1 of the deliv
 what writing and the reports need; the admin page follows. Migration name
 `20261227100000_ai_usage`: it sorts before writing's `20261228000000_writing_exercise`.
 
+## R11. AI access of an account
+
+**Decision** (owner, clarification): `users.ai_enabled`. The migration adds it as `true` for every
+row that exists and then makes `false` the default, so every later way of making an account
+(Google sign-in, sign-up, operator tools) starts without AI, with no change to those paths.
+
+An account without access: `limitFor` answers 0, `call` refuses with `AiLimitError { key: "access" }`,
+and no limit day is noted. Writing and reports behave as for a limit of 0.
+
+**Recommendation**: tests and fixtures that expect AI must set `ai_enabled`.
+
+## R12. Limit for the whole app
+
+**Decision** (owner, clarification): `AI_APP_CALLS_PER_DAY`, 300 by default, counts today's calls of
+all users. Empty = all online AI off. Operator calls are not counted and not refused.
+
+The check runs under one app lock taken before the account lock, so two accounts cannot pass the
+last call together. The transaction is short and the volume small.
+
+## R13. Missing price
+
+The overview gets a warning `ai_price_missing` with the models: the model of each switched-on
+feature without a price, and models of this month's calls that have no cost for that reason. The AI
+keeps running.
+
 ## Confirm (owner)
 
 1. **Prices**: the owner enters them for the model in use, from the provider's price list.

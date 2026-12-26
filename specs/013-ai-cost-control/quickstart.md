@@ -17,6 +17,7 @@ Production migration and deployment need human approval.
 | `AI_CALLS_PER_DAY` | 20 | all features together, per account; empty = all AI off |
 | `WRITING_REVIEWS_PER_DAY` | 4 | empty = writing review off |
 | `AI_REPORT_COMMENTS_PER_DAY` | 3 | empty = report comments off |
+| `AI_APP_CALLS_PER_DAY` | 300 | all accounts together; empty = all AI off |
 | `AI_MODEL_PRICES` | unset | `model=in/out` in US$ per million tokens, comma separated |
 | `AI_MONTHLY_BUDGET_USD` | unset | unset = no warnings |
 | `AI_BUDGET_WARN_PERCENT` | 80 | |
@@ -45,3 +46,6 @@ npm run lint && npm run typecheck
 | 8 | Download the CSV twice | No name or email; different numbers |
 | 9 | Sign in as a moderator, open `/admin/ai-cost` | Refused |
 | 10 | Compare total, features and accounts of a month | The same sum |
+| 11 | Make a new account with Google and one with a password, approve it | Neither gets AI until "Bật AI"; old accounts still do |
+| 12 | Set `AI_APP_CALLS_PER_DAY=2` and use AI three times | The third sends nothing; banner on the overview; no use lost |
+| 13 | Switch to a model without a price | Banner on the overview names the model; AI still runs |
