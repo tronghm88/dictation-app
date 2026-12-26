@@ -1,6 +1,31 @@
 <!--
 Sync Impact Report
 ==================
+Version change: 10.0.0 → 10.1.0
+Bump rationale: MINOR — guidance is added to Principles I, III and VII for feature
+013-ai-cost-control; nothing is removed or redefined. Approved by the project owner on 2026-12-26
+("Duyệt, theo từng người").
+
+Modified principles:
+  I.   Privacy and Controlled AI Use — every feature that uses an external AI provider has a limit
+       for each user and records its use, without content.
+  III. Per-User Isolation — the counts administrators may see include AI use and its cost for each
+       account.
+  VII. Configuration over Hard-Coding — AI limits, prices and budget are configuration.
+
+Modified constraints: none. Added sections: none. Removed sections: none.
+
+Templates:
+  ✅ .specify/templates/*                  — gates read from this file; no change needed
+  ✅ specs/013-ai-cost-control/spec.md     — written for this version
+  ⚠ specs/011-writing-exercise/*           — FR-043, FR-050 and the planned totals must follow spec
+                                             013 (one shared record, use for each account)
+  ⚠ AI comments in reports (spec 001 US6)  — have no limit for each user until spec 013 is built
+
+Deferred TODOs: none
+
+Previous report (10.0.0)
+------------------------
 Version change: 9.0.0 → 10.0.0
 Bump rationale: MAJOR — Principle I is redefined for feature 011-writing-exercise: more may be
 sent to the external AI. Approved by the project owner on 2026-12-26 (clarification of spec 011,
@@ -212,6 +237,10 @@ Deferred TODOs: none
 - The AI provider, model and API key MUST be configurable without code changes; the key MUST
   come from the environment and MUST NOT be committed or logged. The same applies to the
   object store's endpoint and credentials.
+- Every feature that calls an external AI provider for a user MUST have a limit for each user and
+  day, checked by the server before the call. Failed calls MUST count toward a limit too. A feature
+  without a configured limit MUST NOT run. Each call MUST be recorded with account, feature, model,
+  tokens, cost and result, and MUST NOT be recorded with any content or lesson.
 - Learning data (practice, answers, quiz tries and listen counts, writing texts and their
   feedback, scores, notebook, statistics, reports) MUST be visible only to the owning learner. Lesson content (transcript, translations, vocabulary, audio) MUST be
   visible only to the owning account, except library lessons: content the admin puts in the
@@ -270,7 +299,7 @@ Rationale: prevents fabricated vocabulary and statistics (PRD §5, F-22, F-35, R
   the library. Administrators MAY read wrong-answer reports and question reports on library
   lessons, and writing comment reports (Principle I). Apart from these reports, administrators
   MUST NOT see learners' practice data (answers, writing texts, scores, notebook, statistics, AI
-  evaluation reports); counts are allowed.
+  evaluation reports); counts are allowed, including the AI use and its cost for each account.
 - One person has one account, with exactly one role: learner, moderator or administrator.
   The administrator role MUST be given only by the deployment (`ADMIN_EMAIL`) or the operator
   (`seed:admin`), never from the web. Administrator functions MUST be reached only with a
@@ -352,7 +381,8 @@ Rationale: AD-01, PRD §7 fault tolerance, NFR-09, R-04, R-10.
 
 - Tunable thresholds MUST live in configuration, not in code: hint-ladder listen counts,
   segmentation parameters, padding, scoring weights, streak thresholds, Leitner intervals,
-  daily lesson quotas, the worker's daily job cap, and length and size limits of lessons.
+  daily lesson quotas, the worker's daily job cap, length and size limits of lessons, and the
+  limits, prices and budget of AI use.
 - Changing one of these values MUST NOT require a code change or a migration.
 
 Rationale: many values in the PRD are marked "tạm, để test" (temporary, for testing).
@@ -439,4 +469,4 @@ status; no third-party calls that expose administrators (Principle I); simplicit
 - Code review MUST check compliance with these principles. `CLAUDE.md` and the current
   `plan.md` provide runtime development guidance.
 
-**Version**: 10.0.0 | **Ratified**: 2026-12-05 | **Last Amended**: 2026-12-26
+**Version**: 10.1.0 | **Ratified**: 2026-12-05 | **Last Amended**: 2026-12-26

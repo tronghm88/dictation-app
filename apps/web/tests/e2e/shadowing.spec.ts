@@ -25,13 +25,19 @@ async function record(page: Page) {
   await expect(page.getByText('● Đang ghi')).toBeVisible();
 }
 
-/** Seconds the saved audio really plays: it is loaded and its position moves. */
+/**
+ * Seconds the saved audio really plays: it is loaded and its position moves. A recorded file can
+ * take most of a second to start in headless Chromium, so wait for the position, not for a time.
+ */
 async function playsAudio(page: Page): Promise<number> {
   const audio = saved(page).locator('audio');
   await expect(audio).toHaveAttribute('src', /^blob:/);
   return audio.evaluate(async (el: HTMLAudioElement) => {
     await el.play();
-    await new Promise((resolve) => setTimeout(resolve, 1000));
+    const deadline = performance.now() + 5000;
+    while (el.currentTime <= 0.5 && performance.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
     el.pause();
     return el.currentTime;
   });
