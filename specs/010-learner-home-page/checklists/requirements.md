@@ -31,6 +31,8 @@
 
 ## Notes
 
-- One conflict was found in the approved requirement (fire after 1 missed day: 76 by the formula,
-  75 in the table). The spec resolves it in FR-019; the owner should confirm.
+- Clarified on 2026-12-26 (5 questions): fire calculation, no new-lesson suggestion, phone blocks,
+  measurement data, share correct. Re-validated after the answers; all items still pass.
+- The clarifications change rules R10, R17 and R20 of the approved requirement document, which has
+  not been updated.
 - SC-005 to SC-007 have no targets yet, by decision of the requirement (no baseline).

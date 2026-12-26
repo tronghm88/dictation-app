@@ -23,6 +23,20 @@ must not make learners feel guilty, or show so many numbers that starting become
 the optional streak freeze F-41. It changes spec 001 FR-070 and FR-074, and every later rule that
 says "counts for the streak" (specs 002, 007, 008) now means "counts for the study day".
 
+## Clarifications
+
+### Session 2026-12-26
+
+- Q: How is the fire calculated after missed days? → A: The fade starts from the whole number shown
+  on the last study day, so every value of the approved table holds.
+- Q: Which lessons can the home page suggest as a new lesson? → A: None. The page sends the learner
+  to "Luyện tập" to choose. This changes the approved rules R10, R17 and R20.
+- Q: Does a phone show "one more exercise"? → A: No. A phone shows only the main task and the cards.
+- Q: What is recorded to measure home page visits? → A: Only daily totals for all learners
+  together. No account is stored.
+- Q: What does "share correct at the first check" mean? → A: The same figure as the Statistics page,
+  the average accuracy at the first check.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Continue where I stopped (Priority: P1)
@@ -43,9 +57,8 @@ and check the lesson, exercise and sentence that open.
    "Trang chủ" is the first menu item. [R1]
 3. **Given** a direct link to another page, **When** the learner opens it, **Then** that page opens,
    not the home page. [R1]
-4. **Given** no unfinished exercise and a ready lesson not yet started, **When** the page opens,
-   **Then** that new lesson is the main task, preferring the level of the last finished lesson.
-   [R10]
+4. **Given** no unfinished exercise, **When** the page opens, **Then** the main task is one button
+   that opens "Luyện tập", and no new lesson is suggested. [R10, changed by clarification]
 5. **Given** a lesson with a listening quiz and dictation, neither started, **When** it is
    suggested, **Then** the quiz is offered first. A lesson without a quiz offers dictation. [R11]
 6. **Given** a phone, **When** the page opens, **Then** only the listening quiz and cards are
@@ -86,8 +99,8 @@ message against the table in FR-019.
 
 ### User Story 3 - Cards due and one more exercise (Priority: P3)
 
-Under the main task the learner sees how many cards are due, and one more exercise from another
-recent lesson.
+Under the main task the learner sees how many cards are due and, on a computer, one more exercise
+from another recent lesson.
 
 **Why this priority**: adds variety and keeps review on time, but the page works without it.
 
@@ -98,8 +111,9 @@ cards and one lesson, check that both are hidden.
 
 1. **Given** 8 cards are due, **When** the page opens, **Then** it shows 8 with a button that starts
    the review. **Given** none are due, **Then** the block is hidden. [R12]
-2. **Given** another recent lesson with an unfinished exercise, **When** the page opens, **Then**
-   that exercise is offered. **Given** there is none, **Then** the block is hidden. [R13]
+2. **Given** another recent lesson with an unfinished exercise, **When** the page opens on a
+   computer, **Then** that exercise is offered. **Given** there is none, or the learner is on a
+   phone, **Then** the block is hidden. [R13]
 3. **Given** a lesson the learner can no longer open, **When** the page opens, **Then** it is not
    suggested anywhere, and study days already earned stay. [R21]
 
@@ -108,7 +122,7 @@ cards and one lesson, check that both are hidden.
 ### User Story 4 - Start, restart, and nothing left (Priority: P4)
 
 A new learner learns how to start. A learner back after a break is welcomed. A learner who finished
-everything is led to another lesson.
+everything is led to the "Luyện tập" page.
 
 **Why this priority**: these are the moments when a learner is most likely to leave.
 
@@ -117,18 +131,19 @@ back after 5 days, and as a learner with everything finished.
 
 **Acceptance Scenarios**:
 
-1. **Given** a new learner with no lesson of their own, **When** the page opens, **Then** the fire
-   is not lit, with "Học 10 phút hoặc xong một bài", the page offers adding a lesson and explains
-   the three exercises in one line each, and shows no weekly numbers. [R17]
-2. **Given** a new learner without library access, **When** the page opens, **Then** there is no
-   library button. **Given** library access, **Then** there is one. [AC-8, R17]
+1. **Given** a new learner, **When** the page opens, **Then** the fire is not lit, with "Học 10
+   phút hoặc xong một bài", the page has a button to "Luyện tập", explains the three exercises in
+   one line each, and shows no weekly numbers. [R17]
+2. **Given** a new learner without library access, **When** they press the button, **Then**
+   "Luyện tập" shows no library. **Given** library access, **Then** the library is there.
+   [AC-8, R17, changed by clarification]
 3. **Given** the learner's only lesson is still being prepared, **When** the page opens, **Then** it
    says so and does not offer to start it. [R18]
 4. **Given** 3 or more missed days, **When** the learner returns, **Then** they see a welcome text,
    the unchanged day count, the fire as it is now and the usual main task, and no text about what
    was lost. [R19]
-5. **Given** no suggestion is left, **When** the page opens, **Then** it offers to choose or add a
-   lesson. [R20]
+5. **Given** no suggestion is left, **When** the page opens, **Then** it shows the button to
+   "Luyện tập". [R20]
 
 ---
 
@@ -192,9 +207,10 @@ and what they are compared with.
 - **FR-001**: After sign-in the app MUST open on the home page. A direct link to another page MUST
   still open that page. [R1]
 - **FR-002**: "Trang chủ" MUST be the first item of the main menu. [R1]
-- **FR-003**: On a computer, study tasks MUST come first, with the fire and day count beside them
-  and the weekly numbers below. On a phone, the order MUST be fire and day count, today's progress,
-  main task, cards, one more exercise. [Layout, R15]
+- **FR-003**: On a computer, study tasks MUST come first. Beside them MUST be the fire, the day
+  count, the days of the current week with the study days marked, and today's progress. The weekly
+  numbers MUST be below. On a phone, the order MUST be fire
+  and day count, today's progress, main task, cards. [Layout, R15]
 - **FR-004**: The page MUST use the app's existing look. [R2]
 - **FR-005**: Moderators MUST see the same page as learners. The administration area MUST NOT
   change.
@@ -202,24 +218,24 @@ and what they are compared with.
 
 **Suggestions** (fixed rules; no AI)
 
-- **FR-007**: The main task MUST be the first match of: (1) the lesson worked on most recently that
-  still has an unfinished exercise; (2) a new lesson that is ready and not started, at the same
-  level as the last finished lesson if possible; (3) if the learner has no lesson, help to choose
-  one. [R10]
+- **FR-007**: The main task MUST be the lesson worked on most recently that still has an unfinished
+  exercise. If there is none, it MUST be one button that opens "Luyện tập", as the menu opens it.
+  The page MUST NOT suggest a lesson that the learner has not started. [R10, changed by
+  clarification]
 - **FR-008**: For the suggested lesson, the exercise MUST be the one already started; otherwise the
   listening quiz first, then dictation. A lesson without a quiz goes to dictation. [R11]
 - **FR-009**: Opening a suggested exercise MUST take one action and resume at the learner's place.
   [AC-1]
 - **FR-010**: The number of cards due now MUST be shown with a button to review them, and hidden
   when none are due. [R12]
-- **FR-011**: "One more exercise" MUST be the next unfinished exercise of another recent lesson, and
-  hidden when there is none. [R13]
+- **FR-011**: On a computer, "one more exercise" MUST be the next unfinished exercise of another
+  recent lesson, and hidden when there is none. A phone MUST NOT show it. [R13]
 - **FR-012**: Shadowing MUST NOT be suggested. [R14]
 - **FR-013**: On a phone, only the listening quiz and cards MUST be suggested. An unfinished
   dictation MUST be mentioned as waiting on the computer, without a button to start it. [R15]
 - **FR-014**: A lesson the learner cannot open, or that is not ready, MUST NOT be offered to start.
   If the learner's only lesson is being prepared, the page MUST say so. [R18, R21]
-- **FR-015**: If no suggestion is left, the page MUST offer to choose or add a lesson. [R20]
+- **FR-015**: If no suggestion is left, the page MUST show the button to "Luyện tập". [R20]
 
 **Study day, day count and fire**
 
@@ -233,8 +249,8 @@ and what they are compared with.
   Missed days cost (missed days ÷ 7)² of the fire's strength on the last study day; after 7 missed
   days in a row it is 0. Today is not a missed day until it is over. [R5]
 - **FR-019**: The fire MUST give these values. It is shown rounded to a whole number. The rise is
-  calculated without rounding; the fade starts from the whole number shown on the last study day
-  (see Assumptions). [R5, AC-4]
+  calculated without rounding; the fade starts from the whole number shown on the last study day.
+  [R5, AC-4]
 
   | Example | Fire |
   |---|---|
@@ -263,22 +279,26 @@ and what they are compared with.
 **Weekly numbers**
 
 - **FR-027**: On a computer, the page MUST show sentences done, share correct at the first check and
-  cards reviewed for this week, each compared with the same days of last week. [R16]
+  cards reviewed for this week, each compared with the same days of last week. Share correct is the
+  same figure as on the Statistics page: the average accuracy at the first check, not the share of
+  sentences that were fully correct. [R16]
 - **FR-028**: A lower number MUST be shown without red colour or warning words. The block MUST be
   hidden when both compared periods are empty. [R16]
 
 **New and returning learners**
 
 - **FR-029**: For a learner with no practice yet, the page MUST show the fire not lit with "Học 10
-  phút hoặc xong một bài", offer adding their own lesson and, only with library access, the library,
-  explain the three exercises in one line each, and show no weekly numbers. [R17]
+  phút hoặc xong một bài", show the button to "Luyện tập", explain the three exercises in one line
+  each, and show no weekly numbers. A learner without library access MUST NOT be offered the
+  library. [R17, AC-8]
 - **FR-030**: After 3 or more missed days, the page MUST show a welcome text, the unchanged day
   count, the current fire and the usual main task, and no text about what was lost. [R19]
 
 **Measurement**
 
-- **FR-031**: The system MUST record enough to measure SC-005 to SC-007, per account and without
-  lesson text or answers. [requirement section 9]
+- **FR-031**: For SC-007 the system MUST record only daily totals for all learners together: the
+  number of home page visits and the number that led to an exercise. It MUST NOT store which account
+  visited. SC-005 and SC-006 use the study days already stored. [requirement section 9]
 
 ### Key Entities
 
@@ -288,7 +308,8 @@ and what they are compared with.
 - **Daily goal**: the learner's chosen minutes per day.
 - **Suggestion**: a lesson and one of its exercises, or the due cards, offered now. Decided when the
   page is opened.
-- **Home page visit**: that a learner opened the page and whether an exercise followed.
+- **Home page totals**: for one date, the number of visits and the number that led to an exercise,
+  with no link to any account.
 
 ## Success Criteria *(mandatory)*
 
@@ -314,22 +335,17 @@ with the new 10-minute rule too.
 
 TECHVIFY assumptions (defaults chosen where the requirement is silent; please confirm):
 
-- **Fire rounding**: with exact values, "77, then 1 missed day" gives 76, not the 75 of the approved
-  table. Starting the fade from the whole number shown on the last study day gives every value in
-  the table, so this is the rule used.
 - **Unfinished exercise**: the same as the lesson page shows. Dictation is unfinished until every
   sentence of the current pass is done or skipped. A quiz is unfinished until it is submitted, or
   while a retake is not submitted.
 - **Worked on most recently**: the last answer or progress in the quiz or dictation. Only opening a
   lesson, or using Shadowing, does not move it up. When both exercises of a lesson are started, the
   one used last is offered.
-- **New lesson**: taken from the learner's own lessons and, with library access, the library. When
-  several match, the most recently added wins. A learner with no practice and no lesson of their own
-  is not given a library lesson automatically; they choose (FR-029). A new learner who already has a
-  ready lesson gets it as the main task, under the welcome content of FR-029.
+- **Visit that led to an exercise**: the learner opened an exercise or the card review from the home
+  page itself.
+- **Reading the totals**: this version adds no screen for them.
 - **Phone**: the same meaning the app uses today to block dictation.
 - **Week**: Monday to Sunday in the learner's time zone.
-- **Share correct at the first check**: the same figure as on the Statistics page.
 - **Daily goal**: changed on the home page itself. Progress shows whole active minutes of today.
 - **Welcome text** (FR-030) stays until today counts.
 - **Sign-in target**: accounts that go to the administration area after sign-in keep doing so.
@@ -348,8 +364,6 @@ TECHVIFY assumptions (defaults chosen where the requirement is silent; please co
 - A shorter study day may lead some learners to study less than before. The daily goal and SC-005
   help to watch this.
 - The phone menu gets one more item and is already full.
-- Measuring page visits (FR-031) is new learner data. The owner should confirm what is kept and for
-  how long.
 
 ## Out of Scope
 
