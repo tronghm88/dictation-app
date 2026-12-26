@@ -57,6 +57,15 @@ describe('DashboardPage (spec 006 US3, T069)', () => {
     expect(banner).toHaveClass('alert-warning');
   });
 
+  it('shows ai_app_limit as a warning banner (spec 013 FR-036)', async () => {
+    renderDashboard([{ kind: 'ai_app_limit', limit: 300, until: local(2026, 12, 28, 0, 0) }]);
+    const banner = await screen.findByText(
+      'Hôm nay đã dùng hết giới hạn gọi AI của cả app (300 lời gọi). AI tạm dừng đến 28/12 00:00.',
+    );
+    expect(banner).toHaveAttribute('role', 'status');
+    expect(banner).toHaveClass('alert-warning');
+  });
+
   it('shows import_failures as an error banner that links to the import', async () => {
     renderDashboard([
       { kind: 'worker_offline', lastSeenAt: null },

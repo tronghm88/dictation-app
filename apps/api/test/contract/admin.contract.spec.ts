@@ -10,6 +10,8 @@ const user = {
   lastSignInAt: null,
   // spec 004 FR-011, FR-021 (contracts/admin-api-delta.md)
   libraryAccess: false,
+  // spec 013 FR-035
+  aiEnabled: false,
   // spec 005 FR-001, FR-004
   isModerator: false,
   isAdmin: false,
@@ -17,7 +19,7 @@ const user = {
 };
 
 describe('admin api contract (spec 003 FR-032, spec 004 FR-011/FR-021)', () => {
-  it('AdminUser has exactly id, name, email, status, createdAt, lastSignInAt, libraryAccess, isModerator, isAdmin, dailyLessonQuota', () => {
+  it('AdminUser has exactly id, name, email, status, createdAt, lastSignInAt, libraryAccess, aiEnabled, isModerator, isAdmin, dailyLessonQuota', () => {
     const page = { items: [user], page: 1, pageSize: 50, total: 1, pendingCount: 1 };
     expect(validateResponse('GET', '/admin/users', 200, page).valid).toBe(true);
     expect(
@@ -51,6 +53,15 @@ describe('admin api contract (spec 003 FR-032, spec 004 FR-011/FR-021)', () => {
     expect(validateResponse('PUT', '/admin/users/{id}/moderator', 200, { ...user, isModerator: true }).valid).toBe(true);
     expect(validateResponse('PUT', '/admin/users/{id}/moderator', 200, noRole).valid).toBe(false);
     expect(validateResponse('POST', '/admin/users/{id}/disable', 200, noRole).valid).toBe(false);
+  });
+
+  it('aiEnabled is a required boolean on every user item and on the AI access action (spec 013 FR-035)', () => {
+    const page = (item: object) => ({ items: [item], page: 1, pageSize: 50, total: 1, pendingCount: 0 });
+    const { aiEnabled: _ai, ...noFlag } = user;
+    expect(validateResponse('GET', '/admin/users', 200, page(noFlag)).valid).toBe(false);
+    expect(validateResponse('GET', '/admin/users', 200, page({ ...user, aiEnabled: 'yes' })).valid).toBe(false);
+    expect(validateResponse('PUT', '/admin/users/{id}/ai-access', 200, { ...user, aiEnabled: true }).valid).toBe(true);
+    expect(validateResponse('PUT', '/admin/users/{id}/ai-access', 200, noFlag).valid).toBe(false);
   });
 
   it('dailyLessonQuota is { mode: default | custom | unlimited, value: 0–1000 | null } and nothing else', () => {

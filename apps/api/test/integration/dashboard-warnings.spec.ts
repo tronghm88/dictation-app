@@ -1,6 +1,7 @@
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { uuidv7 } from 'uuidv7';
+import { dayToDate, localDay } from '../../src/common/time/local-day';
 import { expectMatchesContract } from '../contract/openapi-validator';
 import { createCategory, libraryDevice, seedImport, ytId } from './playlist-fixture';
 import {
@@ -48,6 +49,42 @@ describe('GET /admin/dashboard/warnings (spec 006 US3)', () => {
     });
     return d;
   }
+
+  it('ai_app_limit when the calls of all users today reached the limit of the app (spec 013 FR-036)', async () => {
+    const limited = await createTestApp({ AI_APP_CALLS_PER_DAY: '2' });
+    try {
+      const d = await libraryDevice(prisma);
+      await prisma.device.update({ where: { id: d.deviceId }, data: { lastSeenAt: new Date() } });
+      const session = await adminLogin(limited);
+      const read = () => request(limited.getHttpServer()).get('/api/admin/dashboard/warnings').set('Cookie', session);
+      const { userId } = await loginAs(limited);
+      const today = dayToDate(localDay(new Date(), 'Asia/Ho_Chi_Minh'));
+      const call = (origin: 'user' | 'operator') =>
+        prisma.aiCall.create({
+          data: {
+            id: uuidv7(),
+            userId: origin === 'user' ? userId : null,
+            origin,
+            feature: 'report_comments',
+            useId: uuidv7(),
+            provider: 'openai',
+            requestedModel: 'm',
+            result: 'ok',
+            day: today,
+          },
+        });
+      await call('user');
+      await call('operator');
+      expect((await read()).body.items).toEqual([]);
+
+      await call('user');
+      const res = await read();
+      expectMatchesContract(res, 'GET', '/admin/dashboard/warnings');
+      expect(res.body.items).toEqual([{ kind: 'ai_app_limit', limit: 2, until: expect.stringMatching(/T00:00:00\+07:00$/) }]);
+    } finally {
+      await limited.close();
+    }
+  });
 
   it('is empty when all is well', async () => {
     await seen(5);

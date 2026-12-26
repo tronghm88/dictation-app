@@ -83,6 +83,9 @@ enum AuditKind {
   quiz_question_remove
   quiz_recreate_request
   quiz_report_status_set
+  // spec 013 (data-model)
+  ai_limit_set
+  ai_access_set
 
   @@map("audit_kind")
 }
@@ -350,6 +353,8 @@ model User {
   /// effective only for an active account (spec 005 research R1). CHECK (kind = 'learner' OR
   /// role = 'learner') and a partial index live in the migration.
   role                      UserRole   @default(learner)
+  /// spec 013 FR-035: an administrator must turn on online AI; accounts older than it have it
+  aiEnabled                 Boolean    @default(false) @map("ai_enabled")
 
   refreshTokens      RefreshToken[]
   devices            Device[]
@@ -374,6 +379,9 @@ model User {
   quizReports        QuizQuestionReport[]
   lessonTabUses      LessonTabUse[]
   learnerCategories  LearnerCategory[]
+  aiCalls            AiCall[]
+  aiLimits           AiUserLimit[]
+  aiLimitDays        AiLimitDay[]
 
   @@index([status, createdAt(sort: Desc)])
   @@map("users")
@@ -1078,6 +1086,8 @@ enum ReportAiStatus {
   ready
   unavailable
   disabled
+  /// spec 013: no AI comments because of a limit; never tried again
+  limit
 
   @@map("report_ai_status")
 }
@@ -1283,4 +1293,96 @@ model HomeDailyTotal {
   ledToExercise Int      @default(0) @map("led_to_exercise")
 
   @@map("home_daily_totals")
+}
+
+/// spec 013 data-model: the features that call an online AI.
+enum AiFeature {
+  writing_review
+  report_comments
+
+  @@map("ai_feature")
+}
+
+/// `operator`: no user caused the call (FR-015).
+enum AiCallOrigin {
+  user
+  operator
+
+  @@map("ai_call_origin")
+}
+
+enum AiCallResult {
+  pending
+  ok
+  failed
+
+  @@map("ai_call_result")
+}
+
+enum AiLimitKey {
+  writing_review
+  report_comments
+  all_calls
+
+  @@map("ai_limit_key")
+}
+
+/// spec 013: one row per request to an online AI. No text, comment or lesson (FR-013).
+model AiCall {
+  id             String       @id @db.Uuid
+  /// NULL for operator calls, and after the account is removed
+  userId         String?      @map("user_id") @db.Uuid
+  origin         AiCallOrigin
+  feature        AiFeature
+  /// The report or writing review; no foreign key
+  useId          String       @map("use_id") @db.Uuid
+  provider       String
+  requestedModel String       @map("requested_model")
+  /// The model name the provider reports
+  model          String?
+  tokensIn       Int?         @map("tokens_in")
+  tokensOut      Int?         @map("tokens_out")
+  /// US dollars per million tokens at the time of the call
+  priceIn        Decimal?     @map("price_in") @db.Decimal(12, 6)
+  priceOut       Decimal?     @map("price_out") @db.Decimal(12, 6)
+  costUsd        Decimal?     @map("cost_usd") @db.Decimal(12, 6)
+  result         AiCallResult
+  /// In QUOTA_TIME_ZONE
+  day            DateTime     @db.Date
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  finishedAt     DateTime?    @map("finished_at") @db.Timestamptz(6)
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId, day])
+  @@index([day, feature])
+  @@index([useId])
+  @@map("ai_calls")
+}
+
+/// spec 013 FR-009: an account's own limit; no row = the default. CHECK 0–1000 in the migration.
+model AiUserLimit {
+  userId           String     @map("user_id") @db.Uuid
+  key              AiLimitKey
+  value            Int
+  updatedAt        DateTime   @updatedAt @map("updated_at") @db.Timestamptz(6)
+  /// No foreign key
+  updatedByAdminId String?    @map("updated_by_admin_id") @db.Uuid
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, key])
+  @@map("ai_user_limits")
+}
+
+/// spec 013 FR-026: days on which a user reached a limit.
+model AiLimitDay {
+  userId String     @map("user_id") @db.Uuid
+  day    DateTime   @db.Date
+  key    AiLimitKey
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, day, key])
+  @@map("ai_limit_days")
 }

@@ -354,6 +354,39 @@ describe('UsersPage library access (spec 004 US3, T049)', () => {
   });
 });
 
+describe('UsersPage AI access (spec 013 FR-035)', () => {
+  const AI_USERS = [
+    { ...user('anna@example.com', 'active'), aiEnabled: false },
+    { ...user('bob@example.com', 'pending'), aiEnabled: true },
+  ];
+
+  it('shows who may use AI, and turns it on and off with one click', async () => {
+    const { fetch } = renderUsers({
+      'GET /admin/users': [page(AI_USERS)],
+      'PUT /admin/users/id-anna/ai-access': [json(200, { ...AI_USERS[0], aiEnabled: true })],
+      'PUT /admin/users/id-bob/ai-access': [json(200, { ...AI_USERS[1], aiEnabled: false })],
+    });
+    const u = userEvent.setup();
+    const anna = await row('anna@example.com');
+    expect(screen.getByRole('columnheader', { name: 'AI' })).toBeInTheDocument();
+    expect(within(anna).getByText('Chưa bật')).toBeInTheDocument();
+    expect(within(await row('bob@example.com')).getByText('Được dùng')).toBeInTheDocument();
+
+    await u.click(await rowAction('Bật AI anna@example.com'));
+    expect(await screen.findByRole('status')).toHaveTextContent('Đã bật AI cho anna@example.com.');
+    await u.click(await rowAction('Tắt AI bob@example.com'));
+    expect(await screen.findByText('Đã tắt AI của bob@example.com.')).toBeInTheDocument();
+
+    const bodies = fetch.mock.calls
+      .filter(([url]) => String(url).endsWith('/ai-access'))
+      .map(([url, init]) => [String(url), JSON.parse(String((init as RequestInit).body))]);
+    expect(bodies).toEqual([
+      ['/api/admin/users/id-anna/ai-access', { enabled: true }],
+      ['/api/admin/users/id-bob/ai-access', { enabled: false }],
+    ]);
+  });
+});
+
 describe('UsersPage move lessons to library (spec 004 US5, T066)', () => {
   const LESSONS = {
     items: [

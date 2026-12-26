@@ -83,6 +83,8 @@ export type ReportStatusValue = 'open' | 'resolved' | 'dismissed';
 export const auditDetail = {
   /** `library_access_on` / `library_access_off` */
   libraryAccess: (enabled: boolean): AuditDetail => ({ enabled }),
+  /** `ai_access_set` (spec 013): the new state */
+  aiAccessSet: (enabled: boolean): AuditDetail => ({ enabled }),
   /** `quota_set`: old and new value */
   quotaSet: (before: QuotaSetting, after: QuotaSetting): AuditDetail => ({
     before: { ...before },

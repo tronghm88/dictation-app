@@ -1,3 +1,4 @@
+import { AiProviderError } from '../../src/ai/adapter-support';
 import { createAiProvider } from '../../src/ai/provider-factory';
 import type { AiJsonRequest, AiStructuredProvider } from '../../src/ai/provider';
 import type { AiProvider } from '../../src/common/config/config';
@@ -235,6 +236,27 @@ describe.each(CASES)('$name adapter (T113)', (c) => {
       const err = await failure(await provider(c.name, http.fetch));
       expect(err.message).toBe(`${c.name}: HTTP ${status} (${c.errorCode})`);
       expect(http.sent).toHaveLength(1);
+    }
+  });
+
+  it('says which model it was configured for', async () => {
+    const http = fakeFetch(() => json(c.answer('{"ok":true}')));
+    expect((await provider(c.name, http.fetch)).model).toBe(MODEL);
+  });
+
+  it('keeps the token counts of an answer it cannot use, so the call is not counted as free', async () => {
+    const usage = { model: 'model-reported', inputTokens: 11, outputTokens: 7 };
+    for (const body of [c.refusals[0], c.cutOff, c.answer('not-json-at-all')]) {
+      const http = fakeFetch(() => json(body));
+      const err = await failure(await provider(c.name, http.fetch));
+      expect((err as AiProviderError).usage).toEqual(usage);
+    }
+  });
+
+  it('has no token counts when the provider did not answer', async () => {
+    for (const respond of [() => json(c.errorBody, 500), () => Promise.reject(new TypeError('fetch failed'))]) {
+      const err = await failure(await provider(c.name, fakeFetch(respond).fetch));
+      expect((err as AiProviderError).usage).toBeUndefined();
     }
   });
 

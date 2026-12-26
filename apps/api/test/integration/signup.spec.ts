@@ -36,7 +36,7 @@ describe('POST /api/auth/signup (spec 003 US1, US2)', () => {
 
       const user = await testPrisma().user.findUniqueOrThrow({ where: { email: 'new@example.com' } });
       expect(user.status).toBe('pending');
-      expect(user.dataNoteVersion).toBe('2026-12-2');
+      expect(user.dataNoteVersion).toBe('2026-12-3');
       expect(user.dataNoteAcceptedAt).toBeInstanceOf(Date);
       expect(user.lastSignInAt).toBeNull();
       // FR-008: default settings

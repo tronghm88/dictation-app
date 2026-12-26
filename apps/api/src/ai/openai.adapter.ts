@@ -6,8 +6,10 @@ import type { AiJsonRequest, AiJsonResult, AiStructuredProvider } from './provid
 export class OpenAiAdapter implements AiStructuredProvider {
   readonly name = 'openai' as const;
   private readonly client: OpenAI;
+  readonly model: string;
 
   constructor(private readonly options: AdapterOptions) {
+    this.model = options.model;
     this.client = new OpenAI({
       apiKey: options.apiKey,
       // fixed, so OPENAI_BASE_URL or OPENAI_LOG cannot redirect the key or log requests
@@ -39,23 +41,23 @@ export class OpenAiAdapter implements AiStructuredProvider {
         ),
       (err) => (err instanceof OpenAI.APIError ? err.code : undefined),
     );
-    const parts = response.output.flatMap((item) => (item.type === 'message' ? item.content : []));
-    const reason = response.incomplete_details?.reason;
-    if (reason === 'content_filter' || parts.some((part) => part.type === 'refusal')) {
-      throw new AiProviderError(this.name, 'the model refused to answer');
-    }
-    if (reason === 'max_output_tokens') {
-      throw new AiProviderError(this.name, 'the answer was cut off at the token limit');
-    }
-    if (response.status !== 'completed') {
-      throw new AiProviderError(this.name, 'the model stopped before the end of the answer');
-    }
-    const text = parts.map((part) => (part.type === 'output_text' ? part.text : '')).join('');
-    return {
-      data: parseAnswer(this.name, text),
+    const usage = {
       model: response.model,
       inputTokens: response.usage?.input_tokens,
       outputTokens: response.usage?.output_tokens,
     };
+    const parts = response.output.flatMap((item) => (item.type === 'message' ? item.content : []));
+    const reason = response.incomplete_details?.reason;
+    if (reason === 'content_filter' || parts.some((part) => part.type === 'refusal')) {
+      throw new AiProviderError(this.name, 'the model refused to answer', usage);
+    }
+    if (reason === 'max_output_tokens') {
+      throw new AiProviderError(this.name, 'the answer was cut off at the token limit', usage);
+    }
+    if (response.status !== 'completed') {
+      throw new AiProviderError(this.name, 'the model stopped before the end of the answer', usage);
+    }
+    const text = parts.map((part) => (part.type === 'output_text' ? part.text : '')).join('');
+    return { data: parseAnswer(this.name, text, usage), ...usage };
   }
 }

@@ -187,6 +187,8 @@ export interface AppConfig {
   levelEstimate: { enabled: boolean; runs: number; maxWords: number };
   /** Listening quiz (spec 007 research R12). Off by default until the quality review passes. */
   quiz: QuizConfig;
+  /** Limits, prices and budget of online AI use (spec 013). */
+  aiUsage: AiUsageConfig;
   /** Shadowing (spec 008 FR-005): the longest recording; sent to the web with the learner's settings. */
   shadowing: { maxMinutes: number };
   /**
@@ -210,6 +212,25 @@ export interface AppConfig {
     maxOutputTokens: number;
   };
   defaults: ServerDefaults;
+}
+
+export interface AiUsageConfig {
+  /**
+   * Per user and day. `null` = no limit configured (the variable is set and empty): the feature is
+   * off; for `all_calls`, every online AI is off (spec 013 FR-002).
+   */
+  limits: { all_calls: number | null; writing_review: number | null; report_comments: number | null };
+  /** All accounts together, calls a day (FR-036); `null` = every online AI is off. */
+  appCallsPerDay: number | null;
+  /** US dollars per million tokens, by model name (FR-018). */
+  prices: Record<string, { in: number; out: number }>;
+  /** Monthly budget in US dollars; `null` = no warnings (FR-030). */
+  budgetUsd: number | null;
+  warnPercent: number;
+  /** The expected cost of the month is shown from this day on (FR-024). */
+  forecastFromDay: number;
+  /** Days of use behind the average cost of the highest possible month (FR-025). */
+  maxCostWindowDays: number;
 }
 
 export interface QuizConfig {
@@ -329,6 +350,10 @@ export function loadConfig(env: Env = process.env): AppConfig {
     return result;
   };
 
+  /** A daily limit: unset = the default, set and empty = no limit configured (spec 013 FR-002). */
+  const limit = (name: string, def: number): number | null =>
+    env[name] !== undefined && env[name]?.trim() === '' ? null : int(name, def, 0);
+
   const databaseUrl = required('DATABASE_URL');
   const jwtAccessSecret = required('JWT_ACCESS_SECRET');
   if (jwtAccessSecret && jwtAccessSecret.length < 32) invalid.push('JWT_ACCESS_SECRET (at least 32 characters)');
@@ -374,7 +399,7 @@ export function loadConfig(env: Env = process.env): AppConfig {
     signup: {
       enabled: bool('SIGNUP_ENABLED', false),
       rateLimit: { max: int('SIGNUP_RATE_LIMIT_MAX', 5), windowS: int('SIGNUP_RATE_LIMIT_WINDOW_S', 900) },
-      dataNoteVersion: str('SIGNUP_DATA_NOTE_VERSION') ?? '2026-12-2',
+      dataNoteVersion: str('SIGNUP_DATA_NOTE_VERSION') ?? '2026-12-3',
     },
     sharedWorker: { enabled: bool('SHARED_WORKER_ENABLED', false) },
     admin: { idleTimeoutMin: int('ADMIN_IDLE_TIMEOUT_MIN', 30), maxSessionH: int('ADMIN_MAX_SESSION_H', 8) },
@@ -405,6 +430,19 @@ export function loadConfig(env: Env = process.env): AppConfig {
       enabled: bool('LEVEL_ESTIMATE_ENABLED', true),
       runs: int('LEVEL_ESTIMATE_RUNS', 1, 1, 5),
       maxWords: int('LEVEL_ESTIMATE_MAX_WORDS', 6000, 500),
+    },
+    aiUsage: {
+      limits: {
+        all_calls: limit('AI_CALLS_PER_DAY', 20),
+        writing_review: limit('WRITING_REVIEWS_PER_DAY', 4),
+        report_comments: limit('AI_REPORT_COMMENTS_PER_DAY', 3),
+      },
+      appCallsPerDay: limit('AI_APP_CALLS_PER_DAY', 300),
+      prices: parsed('AI_MODEL_PRICES', '', parsePrices, 'model=in/out pairs in US$ per million tokens, comma separated'),
+      budgetUsd: str('AI_MONTHLY_BUDGET_USD') === undefined ? null : num('AI_MONTHLY_BUDGET_USD', 0, 0, true),
+      warnPercent: int('AI_BUDGET_WARN_PERCENT', 80, 1, 100),
+      forecastFromDay: int('AI_FORECAST_FROM_DAY', 7, 2, 28),
+      maxCostWindowDays: int('AI_MAX_COST_WINDOW_DAYS', 30, 1, 365),
     },
     shadowing: { maxMinutes: int('SHADOWING_MAX_MINUTES', 30) },
     quiz: {
@@ -484,6 +522,17 @@ export function loadConfig(env: Env = process.env): AppConfig {
 
   if (missing.length || invalid.length) throw new ConfigError(missing, invalid);
   return config;
+}
+
+/** `a=1.25/10,b=0.5/2` → prices per model; `null` when an entry is not `model=in/out` with numbers ≥ 0. */
+function parsePrices(raw: string): AiUsageConfig['prices'] | null {
+  const prices: AiUsageConfig['prices'] = {};
+  for (const entry of raw.split(',').map((e) => e.trim()).filter(Boolean)) {
+    const match = /^([^=]+)=([0-9]+(?:\.[0-9]+)?)\/([0-9]+(?:\.[0-9]+)?)$/.exec(entry);
+    if (!match) return null;
+    prices[match[1]!.trim()] = { in: Number(match[2]), out: Number(match[3]) };
+  }
+  return prices;
 }
 
 /** `30,15` → `[15, 30]`; `null` when a value is not a whole number from 1 to 1440 or appears twice. */

@@ -23,5 +23,7 @@ export interface AiJsonResult {
 /** One JSON-in, JSON-out call to a cloud AI provider (research R16, FR-068). */
 export interface AiStructuredProvider {
   readonly name: AiProvider;
+  /** The configured model name; its price is looked up first (spec 013 research R5). */
+  readonly model: string;
   generateJson(req: AiJsonRequest): Promise<AiJsonResult>;
 }

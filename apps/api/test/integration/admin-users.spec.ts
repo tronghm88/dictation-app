@@ -76,8 +76,10 @@ describe('admin user management (spec 003 US4, US6, US7)', () => {
       // the admin's account is on the list too: one account table (fast 20261225-074000)
       expect(first.body.items[1].email).toBe('admin@example.com');
       expect(first.body.items[2].email).toBe('user099@example.com');
-      // spec 004 FR-011, FR-021 add libraryAccess and dailyLessonQuota (contracts/admin-api-delta.md)
+      // spec 004 FR-011, FR-021 add libraryAccess and dailyLessonQuota (contracts/admin-api-delta.md);
+      // spec 013 FR-035 adds aiEnabled
       expect(Object.keys(first.body.items[0]).sort()).toEqual([
+        'aiEnabled',
         'createdAt',
         'dailyLessonQuota',
         'email',

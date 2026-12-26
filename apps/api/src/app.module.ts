@@ -20,6 +20,7 @@ import { PlaylistImportsModule } from './playlist-imports/playlist-imports.modul
 import { PracticeModule } from './practice/practice.module';
 import { HomeModule } from './home/home.module';
 import { QuizModule } from './quiz/quiz.module';
+import { AiUsageModule } from './ai-usage/ai-usage.module';
 import { AiStepModule } from './reports/ai-step.module';
 import { ReportsModule } from './reports/reports.module';
 import { SettingsModule } from './settings/settings.module';
@@ -58,6 +59,8 @@ import { VideosModule } from './videos/videos.module';
     QuizModule,
     // spec 010: learner home page
     HomeModule,
+    // spec 013: the gate of online AI calls
+    AiUsageModule,
   ],
   controllers: [HealthController],
 })

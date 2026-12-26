@@ -92,6 +92,16 @@ export function setTestEnv(overrides: Record<string, string> = {}): void {
     'FIRE_FADE_POWER',
     'DAILY_GOAL_MINUTES',
     'DAILY_GOAL_DEFAULT_MINUTES',
+    // spec 013
+    'AI_CALLS_PER_DAY',
+    'WRITING_REVIEWS_PER_DAY',
+    'AI_REPORT_COMMENTS_PER_DAY',
+    'AI_APP_CALLS_PER_DAY',
+    'AI_MODEL_PRICES',
+    'AI_MONTHLY_BUDGET_USD',
+    'AI_BUDGET_WARN_PERCENT',
+    'AI_FORECAST_FROM_DAY',
+    'AI_MAX_COST_WINDOW_DAYS',
   ]) {
     delete process.env[name];
   }
@@ -186,7 +196,8 @@ export async function createUser(
   password: string;
 }> {
   const user = await testPrisma().user.create({
-    data: { id: uuidv7(), email, passwordHash: await hashPassword(password), status },
+    // spec 013: a test learner may use AI unless the test says otherwise
+    data: { id: uuidv7(), email, passwordHash: await hashPassword(password), status, aiEnabled: true },
   });
   return { id: user.id, email: user.email, password };
 }

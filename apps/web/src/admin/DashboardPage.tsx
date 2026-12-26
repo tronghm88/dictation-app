@@ -27,6 +27,12 @@ function WarningBanner({ warning }: { warning: DashboardWarning }) {
           {`YouTube đang tạm dừng trên máy worker đến ${formatDayTime(warning.until)} vì bị giới hạn truy cập. Các bài khác vẫn được xử lý.`}
         </p>
       );
+    case 'ai_app_limit':
+      return (
+        <p role="status" className="alert-warning">
+          {`Hôm nay đã dùng hết giới hạn gọi AI của cả app (${warning.limit} lời gọi). AI tạm dừng đến ${formatDayTime(warning.until)}.`}
+        </p>
+      );
     case 'import_failures':
       return (
         <p role="status" className="alert-error">

@@ -149,6 +149,18 @@ export class AdminUsersController {
     return this.users.setLibraryAccess(id, enabled, { adminId: admin.adminId, ip: req.ip });
   }
 
+  /** spec 013 FR-035: 200 user item; 404 unknown id or the library account; 422 bad body. */
+  @Put(':id/ai-access')
+  setAiAccess(
+    @Param('id') id: string,
+    @Body() body: unknown,
+    @CurrentAdmin() admin: AdminIdentity,
+    @Req() req: Request,
+  ): Promise<AdminUserDto> {
+    const { enabled } = validateBody<{ enabled: boolean }>(ENABLED_SCHEMA, body, 422);
+    return this.users.setAiAccess(id, enabled, { adminId: admin.adminId, ip: req.ip });
+  }
+
   /**
    * spec 005 FR-001 to FR-004: 200 user item; 409 not_active when turning the role on for a
    * pending or disabled account; 404 unknown id or the library account; 422 bad body.
