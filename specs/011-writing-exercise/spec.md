@@ -50,6 +50,9 @@ when 8 or more words in a row are the same as in the lesson or the question.
 - The use and cost of reviews is kept in the shared record of spec 013 (FR-050).
 - Administrators may see the number of reviews and the cost for each account (FR-043).
 - The sign-up data note says that AI use is counted for each user (FR-045).
+- An account made after spec 013 is released gets no AI review until an administrator turns it on, and
+  the whole app has a limit of calls a day. This narrows the answer "every learner who can open the
+  lesson" above: every learner can write, only an account turned on for AI gets a review.
 
 ## User Scenarios & Testing *(mandatory)*
 

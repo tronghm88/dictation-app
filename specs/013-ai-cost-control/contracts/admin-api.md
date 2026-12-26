@@ -54,6 +54,11 @@ order for each file. No name, email or id.
 
 Unknown account or the library account → `404`. Each change writes an `ai_limit_set` audit row.
 
+## AI access of an account (FR-035)
+
+`PUT /admin/users/{id}/ai-access` `{ enabled }` → the user item, which gains `aiEnabled`. Unknown or
+library account → `404`. Writes an `ai_access_set` audit row. The users list carries `aiEnabled`.
+
 ## `GET /admin/dashboard/warnings` (changed)
 
 New items:
@@ -61,4 +66,6 @@ New items:
 ```jsonc
 { "kind": "ai_budget", "level": "warn" | "over", "spentUsd": 16.2, "budgetUsd": 20 }
 { "kind": "ai_budget_forecast", "expectedUsd": 24.5, "budgetUsd": 20 }
+{ "kind": "ai_price_missing", "models": ["…"] }
+{ "kind": "ai_app_limit", "limit": 300, "until": "…" }   // today's calls reached the app limit
 ```

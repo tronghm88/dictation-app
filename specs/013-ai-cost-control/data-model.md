@@ -12,7 +12,12 @@ comment, question or lesson (FR-013).
 | `ai_call_result` | `pending`, `ok`, `failed` |
 | `ai_limit_key` | `writing_review`, `report_comments`, `all_calls` |
 
-Added values: `report_ai_status.limit`; `audit_kind.ai_limit_set`.
+Added values: `report_ai_status.limit`; `audit_kind.ai_limit_set`, `ai_access_set`.
+
+## `users` (changed)
+
+`ai_enabled` boolean, not null. The migration creates it `true` for existing rows, then sets the
+default `false` (FR-035).
 
 ## `ai_calls` (one row per request to an online AI)
 

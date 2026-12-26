@@ -8,10 +8,11 @@ type AiFeature = 'writing_review' | 'report_comments';
 type AiLimitKey = AiFeature | 'all_calls';
 
 interface AiUsageService {
-  /** The account's own limit, else the default. `null` = no limit configured: the feature is off. */
+  /** The account's own limit, else the default; 0 for an account without AI access.
+   *  `null` = no limit configured: the feature is off. */
   limitFor(userId: string, key: AiLimitKey): Promise<number | null>;
 
-  /** Calls the account may still make today. */
+  /** Calls the account may still make today: the lower of its own and the app's limit. */
   callsLeft(userId: string): Promise<{ left: number; resetsAt: string }>;
 
   /** For a feature with its own use ledger (writing): the day's last use was taken or refused. */
@@ -29,10 +30,12 @@ interface AiUsageService {
 
 `call` in order:
 
-1. Feature or call limit not configured → `AiOffError`. Nothing is sent.
-2. `userId` not null: under the account lock, count today's calls (and, for `report_comments`, the
-   day's distinct uses other than `useId`). Over a limit → note it and throw
-   `AiLimitError { key, resetsAt }`. `userId = null` (operator) has no limit.
+1. Feature, call limit or app limit not configured → `AiOffError`. Nothing is sent.
+2. `userId` not null: without AI access → `AiLimitError { key: "access" }`, nothing noted. Else,
+   under the app lock and then the account lock, count the app's calls of the day (`app_calls`), the
+   account's calls (`all_calls`) and, for `report_comments`, its distinct uses other than `useId`.
+   Over a limit → throw `AiLimitError { key, resetsAt }` (account limits are noted as limit days).
+   `userId = null` (operator) has no limit and is not counted in the app's calls.
 3. Save the `pending` record. If saving fails, nothing is sent.
 4. `provider.generateJson(request)`, outside any transaction.
 5. `accept(data)`.
