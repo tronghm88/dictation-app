@@ -30,6 +30,20 @@ user, and a learner can finish many library lessons quickly by skipping sentence
 is one thing the user gets: one writing review, or the AI comments of one report. A *call* is one request
 to the online AI; one use can need several calls.
 
+## Clarifications
+
+### Session 2026-12-26
+
+- Q: The owner changes the model and forgets its price. What should happen? → A: The AI keeps running.
+  The admin overview warns that the model has no price, so the budget warnings are not complete
+  (option A).
+- Q: A stranger can make many accounts, each with its own limit. What stops it? → A: Both: an account
+  that registered by itself has no AI until an administrator turns it on, and a limit of calls a day
+  for the whole app (options A and C).
+- Q: Which accounts wait for an administrator? → A: Every account made after this feature is released,
+  by any way: Google sign-in, a password sign-up (also after approval) or an operator tool. Accounts
+  that exist at release keep online AI.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - No user can raise the cost without end (Priority: P1)
@@ -55,6 +69,12 @@ AI service that always fails, and count the calls that leave the app.
 4. **Given** an AI feature that has no limit in the configuration, **When** the app starts, **Then** this
    feature is off, the reason is visible to the operator, and the rest of the app works. [CC1, AC-4]
 5. **Given** 1 use left, **When** the same user starts two uses at the same moment, **Then** only one runs.
+6. **Given** a new account that was not turned on for AI, also one the administrator approved, **When**
+   they use the app, **Then** everything without online AI works, no call is made for them, and writing says that
+   their account has no review yet. [Clarifications]
+7. **Given** the app's limit of calls for the day is used up, **When** any user needs the AI, **Then**
+   no call is made until the next day, nobody loses a use, and the admin overview says that the limit
+   was reached. [Clarifications]
 
 ---
 
@@ -79,7 +99,8 @@ calculation by hand.
 3. **Given** a price that was changed today, **When** last month is opened, **Then** its cost is the same as
    before. [CC18, AC-6]
 4. **Given** a model without a price, **When** the page is open, **Then** its tokens are shown, no money
-   value is shown for it, and the page says that the price is missing. [CC17, AC-8]
+   value is shown for it, and the page says that the price is missing. The admin overview warns about
+   it too. [CC17, AC-8, Clarifications]
 5. **Given** a moderator or learner, **When** they try to open the page, **Then** they cannot. [AC-9]
 
 ---
@@ -194,6 +215,14 @@ them.
   log. [CC4]
 - **FR-010**: The limits MUST apply to every account that can use the learner app, moderators included.
 - **FR-011**: Each AI feature MUST be possible to switch off by configuration, without a new release. [CC15]
+- **FR-035**: Every account made after this feature is released MUST have no online AI until an
+  administrator turns it on, however it was made (Google sign-in, password sign-up also after
+  approval, operator tool). Accounts that exist at release MUST keep online AI. Turning it on and off
+  MUST apply at once and be in the audit log. [Clarifications]
+- **FR-036**: All accounts together MUST have a limit of calls a day (300 by default, changeable by
+  configuration). When it is reached, no call MUST be made until the next day, no use MUST be lost,
+  learners MUST be told when to try again, and the admin overview MUST say so. Without this limit in
+  the configuration, online AI MUST stay off. Calls that no user caused do not count. [Clarifications]
 
 **Record of use**
 
@@ -212,7 +241,10 @@ them.
   [CC17]
 - **FR-019**: The cost MUST be worked out by code when the call ends and MUST NOT change later. [CC18]
 - **FR-020**: Without a price, no money value MUST be shown for these calls, only tokens and a note. The page
-  MUST NOT guess. A total that misses such calls MUST say so. [CC17, AC-8]
+  MUST NOT guess. A total that misses such calls MUST say so. While the model of a switched-on AI
+  feature has no price, or calls of this month have no money value for that reason, the admin
+  overview MUST warn and name the model, and say that the budget warnings are not complete. The AI
+  MUST keep running. [CC17, AC-8, Clarifications]
 - **FR-021**: The page MUST say that costs are estimates, and how many failed calls have no tokens. [CC19]
 
 **The page "Chi phí AI"**
@@ -222,8 +254,9 @@ them.
   uses, tokens in and out, cost, average cost of one use and failed calls. [CC7]
 - **FR-024**: From day 7 of the current month it MUST show the expected cost of the month: the average of the
   full days so far, for all days of the month. [CC8]
-- **FR-025**: It MUST show the highest possible cost of a month: for all active accounts, their limits of each
-  feature, times the average cost of one use in the last 30 days, times 30 days. Without enough use to know
+- **FR-025**: It MUST show the highest possible cost of a month: for all active accounts that may use AI,
+  their limits of each feature, times the average cost of one use in the last 30 days, times 30 days,
+  and never more than the app's limit of calls allows (FR-036). Without enough use to know
   the average, it MUST say so. [CC9]
 - **FR-026**: For each account with use in the month it MUST show the uses of each feature, the cost and the
   number of days on which a limit was reached. It MUST be possible to sort by cost. [CC10]
@@ -291,14 +324,18 @@ TECHVIFY assumptions (defaults chosen where the requirement is silent; please co
   must be built before its review part.** Its other totals (rewrites, marked comments) stay in spec
   011.
 - **AI comments in reports** (spec 001 US6), which exist today and get a limit and a record.
+- **Lesson review** (spec 012): its task to send a writing text must be given only to an account that
+  may use AI, else it cannot be done.
 - **User management and lesson quota** (specs 003, 004), used as the example for limits of one person.
 - **Project rules** v10.1.0 (approved by the owner on 2026-12-26).
 - **Prices** of the chosen models, entered by the owner from the provider's price list.
 
 ## Risks
 
-- **Several accounts of one person** get several limits. While sign-up is open, any Google user gets an active
-  account. The budget warning and closing the sign-up help; this feature does not prevent it.
+- **Several accounts of one person** get several limits. A new account has no AI until an administrator turns it on (FR-035), and the app's daily limit caps the total (FR-036).
+  An administrator can still turn on several accounts of one person.
+- **One heavy user or many accounts can use up the app's limit**, and others then wait until the next
+  day.
 - **Warnings are seen only in the admin area.** If nobody opens it, the budget can be passed. A spending limit
   in the provider's account, if offered, is the only hard stop. [CC16]
 - **The average cost can change** with longer texts, another model or a new price.
