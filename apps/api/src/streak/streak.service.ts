@@ -4,16 +4,26 @@ import { APP_CONFIG } from '../common/config/config.module';
 import { PrismaService } from '../common/db/prisma.service';
 import { requireUserId } from '../common/db/user-scoped';
 import { CLOCK, type Clock } from '../common/time/clock';
-import { dateToDay, dayToDate, localDay, userTimeZone } from '../common/time/local-day';
-import { currentStreak, heatmap, type HeatmapDay, heatmapStart, longestStreak } from './streak';
+import { addDays, dateToDay, dayToDate, localDay, userTimeZone, weekStart } from '../common/time/local-day';
+import { dailyGoalOf } from './daily-goal';
+import { fireValue, missedDays } from './fire';
+import { heatmap, type HeatmapDay, heatmapStart } from './streak';
+import { isStudyDay, studyDayWhere } from './study-day';
 
 export interface StreakDto {
   today: string;
-  current: number;
-  longest: number;
+  dayCount: number;
+  fire: number;
   todayQualified: boolean;
+  missedDays: number;
+  todayActiveMinutes: number;
   minActiveMinutes: number;
   minLessons: number;
+  welcomeAfterMissedDays: number;
+  goalMinutes: number;
+  goalChoices: number[];
+  /** Monday to Sunday of the learner's current week. */
+  week: Array<{ date: string; qualified: boolean }>;
   heatmap: HeatmapDay[];
 }
 
@@ -27,14 +37,18 @@ export class StreakService {
 
   async get(userId: string): Promise<StreakDto> {
     requireUserId(userId);
-    const { minActiveMinutes, minLessons, heatmapDays } = this.config.defaults.streak;
-    const { timezone } = await this.prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { timezone: true } });
+    const rule = this.config.defaults.streak;
+    const { minActiveMinutes, minLessons, heatmapDays } = rule;
+    const { timezone, settings } = await this.prisma.user.findUniqueOrThrow({
+      where: { id: userId },
+      select: { timezone: true, settings: true },
+    });
     const today = localDay(this.clock.now(), userTimeZone(timezone, this.config.quota.timeZone));
 
-    // One read, so "today counts" and today's minutes never disagree. The longest streak needs
-    // every study day, the heatmap only the last year.
+    // One read, so "today counts" and today's minutes never disagree. The day count and the fire
+    // need every study day, the heatmap only the last year.
     const rows = await this.prisma.dailyActivity.findMany({
-      where: { userId, OR: [{ qualified: true }, { date: { gte: dayToDate(heatmapStart(today, heatmapDays)) } }] },
+      where: { userId, OR: [...studyDayWhere(rule).OR, { date: { gte: dayToDate(heatmapStart(today, heatmapDays)) } }] },
       select: {
         date: true,
         activeSeconds: true,
@@ -44,19 +58,28 @@ export class StreakService {
         qualified: true,
       },
     });
-    const studyDays = rows.filter((r) => r.qualified).map((r) => dateToDay(r.date));
+    const days = rows.map((r) => ({ ...r, date: dateToDay(r.date), qualified: isStudyDay(r, rule) }));
+    const studyDays = days.filter((d) => d.qualified).map((d) => d.date);
+    const studied = new Set(studyDays);
+    const monday = weekStart(today);
     return {
       today,
-      current: currentStreak(studyDays, today),
-      longest: longestStreak(studyDays),
-      todayQualified: studyDays.includes(today),
+      dayCount: studyDays.length,
+      fire: fireValue(studyDays, today, {
+        risePercent: rule.fireRisePercent,
+        fadeDays: rule.fireFadeDays,
+        fadePower: rule.fireFadePower,
+      }),
+      todayQualified: studied.has(today),
+      missedDays: missedDays(studyDays, today),
+      todayActiveMinutes: Math.floor((days.find((d) => d.date === today)?.activeSeconds ?? 0) / 60),
       minActiveMinutes,
       minLessons,
-      heatmap: heatmap(
-        rows.map((r) => ({ ...r, date: dateToDay(r.date) })),
-        today,
-        heatmapDays,
-      ),
+      welcomeAfterMissedDays: rule.welcomeAfterMissedDays,
+      goalMinutes: dailyGoalOf(settings, rule),
+      goalChoices: [...rule.goalMinutes],
+      week: Array.from({ length: 7 }, (_, i) => addDays(monday, i)).map((date) => ({ date, qualified: studied.has(date) })),
+      heatmap: heatmap(days, today, heatmapDays),
     };
   }
 }

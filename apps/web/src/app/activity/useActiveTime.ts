@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { QueryClient } from '@tanstack/react-query';
 import type { ApiClient } from '../../api';
 import { mySettingsQueryKey } from '../../features/settings/settingsQuery';
-import { streakQueryKey } from '../../features/streak/streakQuery';
+import { invalidateStudyData } from '../../features/home/homeQuery';
 import { useApi } from '../auth/AuthContext';
 import { ActivityCounter } from './activity-counter';
 import { recordingElsewhere } from './recordingHeartbeat';
@@ -42,8 +42,8 @@ const createCounter = (api: ApiClient, client: QueryClient, kind: ActivityKind) 
     // keepalive: the call must survive leaving the page
     send: async (activeSeconds) => {
       await api.post('/activity', { body: { activeSeconds, kind }, keepalive: true });
-      // the streak page may be open already and have read today's minutes before this call
-      void client.invalidateQueries({ queryKey: streakQueryKey });
+      // the home and study-day pages may have read today's minutes before this call
+      invalidateStudyData(client);
     },
   });
 

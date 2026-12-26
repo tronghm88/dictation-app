@@ -1,8 +1,10 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { AppConfig } from '../common/config/config';
 import { APP_CONFIG } from '../common/config/config.module';
+import { ProblemException } from '../common/http/problem';
 import { PrismaService } from '../common/db/prisma.service';
 import { requireUserId } from '../common/db/user-scoped';
+import { dailyGoalOf } from '../streak/daily-goal';
 import { type Locale, localeOf } from './locale';
 
 export interface MySettingsDto {
@@ -13,6 +15,8 @@ export interface MySettingsDto {
   activity: { idleGapS: number; flushS: number };
   /** The longest shadowing recording (spec 008 FR-005). */
   shadowing: { maxMinutes: number };
+  /** The learner's daily goal (spec 010 FR-025). */
+  dailyGoalMinutes: number;
 }
 
 @Injectable()
@@ -27,18 +31,22 @@ export class SettingsService {
       where: { id: requireUserId(userId) },
       select: { settings: true, displayName: true },
     });
-    return this.toDto(localeOf(user.settings), user.displayName);
+    return this.toDto(user.settings, user.displayName);
   }
 
-  /** Changes the language and/or the name; the body was validated (at least one member). */
-  async update(userId: string, change: { locale?: Locale; name?: string }): Promise<MySettingsDto> {
+  /** Changes the language, the name and/or the daily goal; the body was validated (at least one member). */
+  async update(userId: string, change: { locale?: Locale; name?: string; dailyGoalMinutes?: number }): Promise<MySettingsDto> {
     const id = requireUserId(userId);
-    if (change.locale !== undefined) {
+    const stored = {
+      ...(change.locale !== undefined && { locale: change.locale }),
+      ...(change.dailyGoalMinutes !== undefined && { dailyGoalMinutes: this.goal(change.dailyGoalMinutes) }),
+    };
+    if (Object.keys(stored).length > 0) {
       // one statement: merged in the database, so a setting written at the same time is not lost
       await this.prisma.$executeRaw`
         UPDATE users
         SET settings = CASE WHEN jsonb_typeof(settings) = 'object' THEN settings ELSE '{}'::jsonb END
-                       || jsonb_build_object('locale', ${change.locale}::text)
+                       || ${JSON.stringify(stored)}::jsonb
         WHERE id = ${id}::uuid`;
     }
     if (change.name !== undefined) {
@@ -47,9 +55,18 @@ export class SettingsService {
     return this.get(id);
   }
 
-  private toDto(locale: Locale, name: string | null): MySettingsDto {
+  /** A goal must be one of the configured choices. */
+  private goal(minutes: number): number {
+    if (!this.config.defaults.streak.goalMinutes.includes(minutes)) {
+      throw new ProblemException(400, { code: 'validation_error', detail: 'This daily goal is not one of the choices' });
+    }
+    return minutes;
+  }
+
+  private toDto(settings: unknown, name: string | null): MySettingsDto {
     const { idleGapS, flushS } = this.config.defaults.streak;
     const { maxMinutes } = this.config.shadowing;
-    return { locale, name, activity: { idleGapS, flushS }, shadowing: { maxMinutes } };
+    const dailyGoalMinutes = dailyGoalOf(settings, this.config.defaults.streak);
+    return { locale: localeOf(settings), name, activity: { idleGapS, flushS }, shadowing: { maxMinutes }, dailyGoalMinutes };
   }
 }

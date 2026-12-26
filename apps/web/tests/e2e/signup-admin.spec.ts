@@ -177,10 +177,10 @@ test('sign up, approval, sign-in and disable', async ({ browser }) => {
   await admin.getByRole('button', { name: 'Duyệt anna@example.com' }).click();
   await expect(admin.getByRole('row', { name: /anna@example\.com/ })).toContainText('Đang hoạt động');
 
-  // 4. The learner signs in and sees an empty lesson list
+  // 4. The learner signs in and sees the home page (spec 010)
   await learner.getByRole('button', { name: 'Đăng nhập' }).click();
-  await expect(learner).toHaveURL(/\/videos$/);
-  await expect(learner.getByRole('heading', { name: 'Luyện tập', exact: true })).toBeVisible();
+  await expect(learner).toHaveURL('/');
+  await expect(learner.getByRole('heading', { name: 'Trang chủ', exact: true })).toBeVisible();
 
   // 5. The admin disables the account (with confirmation); row actions are in the row's menu
   //    (fast 20261225-114838)

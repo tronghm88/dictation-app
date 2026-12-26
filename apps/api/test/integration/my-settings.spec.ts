@@ -42,7 +42,7 @@ describe('/me/settings', () => {
     const res = await me.get();
     expect(res.status).toBe(200);
     expectMatchesContract(res, 'get', '/me/settings');
-    expect(res.body).toEqual({ locale: 'vi', name: null, activity: { idleGapS: 120, flushS: 60 }, shadowing: { maxMinutes: 30 } });
+    expect(res.body).toEqual({ locale: 'vi', name: null, activity: { idleGapS: 120, flushS: 60 }, shadowing: { maxMinutes: 30 }, dailyGoalMinutes: 30 });
   });
 
   it('changes the language of this learner only', async () => {
@@ -51,10 +51,32 @@ describe('/me/settings', () => {
     const res = await me.patch({ locale: 'en' });
     expect(res.status).toBe(200);
     expectMatchesContract(res, 'patch', '/me/settings');
-    expect(res.body).toEqual({ locale: 'en', name: null, activity: { idleGapS: 120, flushS: 60 }, shadowing: { maxMinutes: 30 } });
+    expect(res.body).toEqual({ locale: 'en', name: null, activity: { idleGapS: 120, flushS: 60 }, shadowing: { maxMinutes: 30 }, dailyGoalMinutes: 30 });
     expect((await me.get()).body.locale).toBe('en');
     expect((await other.get()).body.locale).toBe('vi');
     expect((await me.patch({ locale: 'vi' })).body.locale).toBe('vi');
+  });
+
+  it('stores a daily goal beside the other settings (spec 010 FR-025)', async () => {
+    const me = await learner();
+    await me.store({ locale: 'en' });
+    const res = await me.patch({ dailyGoalMinutes: 15 });
+    expect(res.status).toBe(200);
+    expectMatchesContract(res, 'patch', '/me/settings');
+    expect(res.body).toMatchObject({ locale: 'en', dailyGoalMinutes: 15 });
+    expect(await me.stored()).toEqual({ locale: 'en', dailyGoalMinutes: 15 });
+  });
+
+  it.each([20, 0, -15, 15.5, '30', null])('answers 400 to a daily goal of %s', async (dailyGoalMinutes) => {
+    const me = await learner();
+    expect((await me.patch({ dailyGoalMinutes })).status).toBe(400);
+    expect((await me.get()).body.dailyGoalMinutes).toBe(30);
+  });
+
+  it('reads a stored goal that is no longer a choice as the default', async () => {
+    const me = await learner();
+    await me.store({ dailyGoalMinutes: 20 });
+    expect((await me.get()).body.dailyGoalMinutes).toBe(30);
   });
 
   it('keeps the other stored settings, also those written at the same time', async () => {
@@ -110,7 +132,7 @@ describe('/me/settings', () => {
       const res = await me.patch({ name: '  Windy H ' });
       expect(res.status).toBe(200);
       expectMatchesContract(res, 'patch', '/me/settings');
-      expect(res.body).toEqual({ locale: 'en', name: 'Windy H', activity: { idleGapS: 120, flushS: 60 }, shadowing: { maxMinutes: 30 } });
+      expect(res.body).toEqual({ locale: 'en', name: 'Windy H', activity: { idleGapS: 120, flushS: 60 }, shadowing: { maxMinutes: 30 }, dailyGoalMinutes: 30 });
       expect(await me.storedName()).toBe('Windy H');
       expect((await other.get()).body.name).toBeNull();
     });

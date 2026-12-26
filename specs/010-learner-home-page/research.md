@@ -47,8 +47,9 @@ Phase 0 of [plan.md](plan.md). Code facts were read on 2026-12-26 from `main` (f
 
 - **Decision**: a pure function picks main task, one more and waiting dictation from "lesson facts"
   loaded with a fixed number of queries.
-  - *Worked on* = dictation attempts (`started_at`, `ended_at`), `lesson_progress.pass_started_at`
-    (restart) or quiz tries. `lesson_progress.updated_at` is not used: a lazy position remap changes
+  - *Worked on* = dictation attempts (`started_at`, `progress_at`, `ended_at`),
+    `lesson_progress.pass_started_at` (restart) or quiz tries. `progress_at` was added after the
+    review of 2026-12-26: saving progress changed no time before. `lesson_progress.updated_at` is not used: a lazy position remap changes
     it without any work by the learner.
   - *Dictation done* = every active sentence has a finished latest attempt in the current pass.
   - *Quiz unfinished* = quiz switched on and (an open try on a current quiz, or no submitted try

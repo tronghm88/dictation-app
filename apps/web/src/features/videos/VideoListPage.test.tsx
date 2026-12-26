@@ -70,7 +70,7 @@ describe('videoListPollInterval', () => {
 describe('VideoListPage (US1, FR-010..FR-012)', () => {
   it('opens at /videos with the add button and says when there is no lesson', async () => {
     const fetch = mockBackend({ ...signedIn, 'GET /videos': [json(200, [])] });
-    renderApp('/', fetch);
+    renderApp('/videos', fetch);
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Luyện tập' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Thêm bài học' })).toBeInTheDocument();

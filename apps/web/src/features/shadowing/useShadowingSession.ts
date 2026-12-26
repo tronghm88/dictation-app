@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { accountIdOf } from '../../app/auth/accountId';
 import { useApi } from '../../app/auth/AuthContext';
 import { mySettingsQueryKey } from '../settings/settingsQuery';
-import { streakQueryKey } from '../streak/streakQuery';
+import { invalidateStudyData } from '../home/homeQuery';
 import { recordingStore } from './deviceStore';
 import { createRecordingActivity } from './recordingActivity';
 import { createShadowingSession } from './session';
@@ -54,8 +54,8 @@ export function useShadowingSession(videoId: string) {
       activity: createRecordingActivity({
         api,
         flushS: () => limits.get().flushS,
-        // the streak page may be open already and have read today's minutes before this call
-        onSent: () => void client.invalidateQueries({ queryKey: streakQueryKey }),
+        // the home and study-day pages may have read today's minutes before this call
+        onSent: () => invalidateStudyData(client),
       }),
       maxMinutes: () => limits.get().maxMinutes,
     }),

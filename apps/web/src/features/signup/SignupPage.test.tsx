@@ -172,10 +172,10 @@ describe('SignupPage links (spec 003 US8)', () => {
     expect(router.state.location.pathname).toBe('/login');
   });
 
-  it('sends a signed-in learner to the lesson list', async () => {
+  it('sends a signed-in learner to the home page', async () => {
     const fetch = mockBackend({ ...OPEN, 'POST /auth/refresh': [json(200, { accessToken: 'tok' })] });
     const { router } = renderApp('/signup', fetch);
-    expect(await screen.findByRole('heading', { name: 'Luyện tập' })).toBeInTheDocument();
-    expect(router.state.location.pathname).toBe('/videos');
+    expect(await screen.findByRole('heading', { name: 'Trang chủ' })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/');
   });
 });

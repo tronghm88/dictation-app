@@ -4,13 +4,21 @@ import { describe, expect, it } from 'vitest';
 import type { Streak } from '../../api/types';
 import { json, mockBackend, problem, renderApp } from '../../test/renderApp';
 
+const week = ['14', '15', '16', '17', '18', '19', '20'].map((d) => ({ date: `2026-12-${d}`, qualified: d < '16' }));
+
 const streak = (over: Partial<Streak> = {}): Streak => ({
   today: '2026-12-16',
-  current: 2,
-  longest: 9,
+  dayCount: 42,
+  fire: 77,
   todayQualified: false,
-  minActiveMinutes: 30,
+  missedDays: 0,
+  todayActiveMinutes: 6,
+  minActiveMinutes: 10,
   minLessons: 1,
+  welcomeAfterMissedDays: 3,
+  goalMinutes: 30,
+  goalChoices: [15, 30, 45],
+  week,
   heatmap: [
     { date: '2026-12-14', activeMinutes: 31, lessonsCompleted: 0, sentencesDone: 40, cardsReviewed: 3, qualified: true },
     { date: '2026-12-15', activeMinutes: 10, lessonsCompleted: 1, sentencesDone: 12, cardsReviewed: 0, qualified: true },
@@ -26,25 +34,26 @@ const open = (...answers: Response[]) =>
   );
 
 describe('StreakPage (T133, US7)', () => {
-  it('shows the current and the longest streak', async () => {
+  it('shows "Ngày học" with the day count and the fire, and no current or longest streak', async () => {
     open(json(200, streak()));
-    expect(await screen.findByTestId('streak-current')).toHaveTextContent('2 ngày');
-    expect(screen.getByTestId('streak-longest')).toHaveTextContent('9 ngày');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Ngày học' })).toBeInTheDocument();
+    expect(await screen.findByTestId('day-count')).toHaveTextContent('42 ngày');
+    expect(screen.getByTestId('fire')).toHaveTextContent('77/100');
+    expect(screen.queryByText(/Chuỗi/)).not.toBeInTheDocument();
   });
 
   it('says what today still needs, with the numbers of the api', async () => {
-    open(json(200, streak({ minActiveMinutes: 40, minLessons: 2 })));
+    open(json(200, streak({ minActiveMinutes: 40 })));
     const today = await screen.findByTestId('streak-today');
-    expect(today).toHaveTextContent('Hôm nay chưa được tính.');
-    expect(today).toHaveTextContent('Học thêm 28 phút hoặc hoàn thành thêm 2 bài mới');
-    expect(within(today).getByRole('progressbar')).toHaveAttribute('value', '12');
-    expect(today).toHaveTextContent('12/40 phút');
+    expect(today).toHaveTextContent('Còn 34 phút nữa, hoặc xong một bài.');
+    expect(within(today).getByRole('progressbar')).toHaveAttribute('value', '6');
+    expect(today).toHaveTextContent('6/40 phút');
   });
 
   it('says that today counts', async () => {
-    open(json(200, streak({ todayQualified: true, current: 3 })));
+    open(json(200, streak({ todayQualified: true, todayActiveMinutes: 12 })));
     const today = await screen.findByTestId('streak-today');
-    expect(today).toHaveTextContent('Hôm nay đã được tính là ngày học.');
+    expect(today).toHaveTextContent('Hôm nay đã được tính');
     expect(within(today).queryByRole('progressbar')).not.toBeInTheDocument();
   });
 
@@ -81,10 +90,10 @@ describe('StreakPage (T133, US7)', () => {
   });
 
   it('invites a new learner to start', async () => {
-    open(json(200, streak({ current: 0, longest: 0, heatmap: [] })));
+    open(json(200, streak({ dayCount: 0, fire: 0, todayActiveMinutes: 0, heatmap: [] })));
     expect(await screen.findByText(/Chưa có ngày học nào/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Chọn bài để học' })).toHaveAttribute('href', '/videos');
-    expect(screen.getByTestId('streak-today')).toHaveTextContent('Học thêm 30 phút hoặc hoàn thành thêm 1 bài mới');
+    expect(screen.getByTestId('streak-today')).toHaveTextContent('Còn 10 phút nữa, hoặc xong một bài.');
     expect(screen.queryByRole('img')).not.toBeInTheDocument();
   });
 
@@ -98,9 +107,9 @@ describe('StreakPage (T133, US7)', () => {
         'GET /streak': () => (calls++ === 0 ? problem(503, 'Down') : json(200, streak())),
       }),
     );
-    expect(await screen.findByRole('alert')).toHaveTextContent('Không tải được chuỗi ngày học.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Không tải được ngày học.');
     await user.click(screen.getByRole('button', { name: 'Thử lại' }));
-    expect(await screen.findByTestId('streak-current')).toHaveTextContent('2 ngày');
+    expect(await screen.findByTestId('day-count')).toHaveTextContent('42 ngày');
   });
 
   it('says that it is loading', async () => {
@@ -111,6 +120,6 @@ describe('StreakPage (T133, US7)', () => {
         'GET /streak': () => new Promise<Response>(() => {}),
       }),
     );
-    expect(await screen.findByText('Đang tải chuỗi ngày học…')).toBeInTheDocument();
+    expect(await screen.findByText('Đang tải ngày học…')).toBeInTheDocument();
   });
 });

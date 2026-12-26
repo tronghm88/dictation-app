@@ -2,6 +2,7 @@ import type { PrismaClient } from '@prisma/client';
 import type { ServerDefaults } from '../common/config/config';
 import { requireUserId } from '../common/db/user-scoped';
 import { addDays, dayToDate, localDayStart, monthStart } from '../common/time/local-day';
+import { studyDayWhere } from '../streak/study-day';
 import { type PracticeAggregates, practiceAggregates, type PracticeWindow } from '../stats/aggregates';
 import type { ReportInput } from './report-types';
 
@@ -38,7 +39,7 @@ export async function buildReportInput(
   db: ReportSource,
   learner: ReportLearner,
   period: ReportPeriod,
-  defaults: Pick<ServerDefaults, 'reports'>,
+  defaults: Pick<ServerDefaults, 'reports' | 'streak'>,
 ): Promise<ReportInput | null> {
   const userId = requireUserId(learner.userId);
   const days = periodDays(period);
@@ -63,7 +64,7 @@ export async function buildReportInput(
   } else {
     before = dayWindow(previousStart(period.scope, days.first), addDays(days.first, -1));
     qualifiedDays = await db.dailyActivity.count({
-      where: { userId, qualified: true, date: { gte: dayToDate(days.first), lte: dayToDate(days.last) } },
+      where: { userId, date: { gte: dayToDate(days.first), lte: dayToDate(days.last) }, ...studyDayWhere(defaults.streak) },
     });
   }
 

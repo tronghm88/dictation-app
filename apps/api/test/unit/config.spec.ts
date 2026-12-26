@@ -33,6 +33,38 @@ describe('loadConfig', () => {
     expect(() => loadConfig({ ...base, SHADOWING_MAX_MINUTES: '0' })).toThrow('SHADOWING_MAX_MINUTES');
   });
 
+  it('has the study-day and fire values of spec 010, each changeable without a code change (FR-024)', () => {
+    expect(loadConfig(base).defaults.streak).toMatchObject({
+      minActiveMinutes: 10,
+      fireRisePercent: 10,
+      fireFadeDays: 7,
+      fireFadePower: 2,
+    });
+    const env = { STREAK_MIN_ACTIVE_MINUTES: '15', FIRE_RISE_PERCENT: '20', FIRE_FADE_DAYS: '14', FIRE_FADE_POWER: '1.5' };
+    expect(loadConfig({ ...base, ...env }).defaults.streak).toMatchObject({
+      minActiveMinutes: 15,
+      fireRisePercent: 20,
+      fireFadeDays: 14,
+      fireFadePower: 1.5,
+    });
+    for (const [name, value] of [
+      ['STREAK_MIN_ACTIVE_MINUTES', '0'],
+      ['FIRE_RISE_PERCENT', '101'],
+      ['FIRE_FADE_DAYS', '0'],
+      ['FIRE_FADE_POWER', '0.5'],
+    ] as const) {
+      expect(() => loadConfig({ ...base, [name]: value })).toThrow(name);
+    }
+  });
+
+  it('offers daily goals of 15, 30 and 45 minutes, 30 by default (spec 010 FR-025)', () => {
+    expect(loadConfig(base).defaults.streak).toMatchObject({ goalMinutes: [15, 30, 45], defaultGoalMinutes: 30 });
+    const c = loadConfig({ ...base, DAILY_GOAL_MINUTES: '60,20', DAILY_GOAL_DEFAULT_MINUTES: '20' });
+    expect(c.defaults.streak).toMatchObject({ goalMinutes: [20, 60], defaultGoalMinutes: 20 });
+    expect(() => loadConfig({ ...base, DAILY_GOAL_MINUTES: '15,x' })).toThrow('DAILY_GOAL_MINUTES');
+    expect(() => loadConfig({ ...base, DAILY_GOAL_DEFAULT_MINUTES: '20' })).toThrow('DAILY_GOAL_DEFAULT_MINUTES');
+  });
+
   describe('audio orphan sweep (security review follow-up)', () => {
     it('runs every 60 min with a 24 h grace, 100 deletes per run, not a dry run', () => {
       expect(loadConfig(base).audioSweep).toEqual({ intervalMin: 60, graceH: 24, maxDeletes: 100, dryRun: false });

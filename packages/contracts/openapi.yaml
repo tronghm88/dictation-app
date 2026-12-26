@@ -304,7 +304,7 @@ paths:
     patch:
       summary: >-
         Change the learner's language (reports are shown in it at once, without a new AI call,
-        FR-066c) and/or name (fast 20261219-113633). At least one member.
+        FR-066c), name (fast 20261219-113633) and/or daily goal (spec 010 FR-025). At least one member.
       requestBody:
         required: true
         content:
@@ -316,6 +316,7 @@ paths:
               properties:
                 locale: { type: string, enum: [vi, en] }
                 name: { $ref: '#/components/schemas/LearnerName' }
+                dailyGoalMinutes: { type: integer, minimum: 1, description: 'One of the goal choices of GET /streak' }
       responses:
         '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/MySettings' } } } }
         '400': { description: Invalid body, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
@@ -520,8 +521,40 @@ paths:
         '400': { description: Invalid query, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
   /streak:
     get:
-      summary: Current streak, longest streak, heatmap (F-40)
+      summary: Study days, fire and heatmap (spec 010; F-40)
       responses: { '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Streak' } } } } }
+  # Spec 010 learner home page (contracts/home-api.md)
+  /home:
+    get:
+      summary: What to do next (spec 010 FR-007 to FR-015)
+      parameters:
+        - { name: dictation, in: query, required: true, schema: { type: boolean }, description: 'false on a phone: only the quiz is suggested' }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/HomeNext' } } } }
+        '400': { description: Missing or invalid query, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+  /home/week:
+    get:
+      summary: This week against the same days of last week (spec 010 FR-027)
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/HomeWeek' } } } }
+  /home/events:
+    post:
+      summary: Count a home page visit, or that one led to an exercise (spec 010 FR-031)
+      description: Adds 1 to the daily total of all learners together. No account is stored.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [event]
+              properties:
+                event: { type: string, enum: [visit, exercise] }
+      responses:
+        '204': { description: Counted }
+        '400': { description: Invalid body, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+        '429': { description: Too many events of this account, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
   /reports:
     get:
       summary: List reports (F-34)
@@ -2252,9 +2285,10 @@ components:
     MySettings:
       type: object
       additionalProperties: false
-      required: [locale, name, activity, shadowing]
+      required: [locale, name, activity, shadowing, dailyGoalMinutes]
       properties:
         locale: { type: string, enum: [vi, en], description: Default vi }
+        dailyGoalMinutes: { type: integer, minimum: 1, description: 'The daily goal (spec 010 FR-025)' }
         name: { type: [string, 'null'], description: The learner's name (fast 20261219-113633); null when none is set }
         activity:
           type: object
@@ -2479,14 +2513,32 @@ components:
     Streak:
       type: object
       additionalProperties: false
-      required: [today, current, longest, todayQualified, minActiveMinutes, minLessons, heatmap]
+      description: Study days, the fire and the calendar (spec 010; the path keeps its old name)
+      required: [today, dayCount, fire, todayQualified, missedDays, todayActiveMinutes, minActiveMinutes, minLessons, welcomeAfterMissedDays, goalMinutes, goalChoices, week, heatmap]
       properties:
         today: { type: string, format: date, description: "The learner's local day" }
-        current: { type: integer, minimum: 0, description: 'Study days in a row up to today, or up to yesterday while today does not count yet' }
-        longest: { type: integer, minimum: 0 }
+        dayCount: { type: integer, minimum: 0, description: 'Total study days; never goes down' }
+        fire: { type: integer, minimum: 0, maximum: 100, description: "The learner's current rhythm (FR-018)" }
         todayQualified: { type: boolean }
+        missedDays: { type: integer, minimum: 0, description: 'Full days without study since the last study day' }
+        welcomeAfterMissedDays: { type: integer, minimum: 1, description: 'From this many missed days the home page welcomes the learner back' }
+        goalMinutes: { type: integer, minimum: 1, description: "The learner's daily goal; only a progress bar (FR-026)" }
+        goalChoices: { type: array, items: { type: integer, minimum: 1 }, minItems: 1 }
+        todayActiveMinutes: { type: integer, minimum: 0 }
         minActiveMinutes: { type: integer, minimum: 1 }
         minLessons: { type: integer, minimum: 1 }
+        week:
+          type: array
+          description: Monday to Sunday of the current week
+          minItems: 7
+          maxItems: 7
+          items:
+            type: object
+            additionalProperties: false
+            required: [date, qualified]
+            properties:
+              date: { type: string, format: date }
+              qualified: { type: boolean }
         heatmap:
           type: array
           description: Days with activity of the last year, oldest first; a day that is not listed had none
@@ -2501,6 +2553,54 @@ components:
               sentencesDone: { type: integer, minimum: 0 }
               cardsReviewed: { type: integer, minimum: 0 }
               qualified: { type: boolean }
+    HomeLesson:
+      type: object
+      additionalProperties: false
+      required: [videoId, title, youtubeId, source]
+      properties:
+        videoId: { type: string, format: uuid }
+        title: { type: [string, 'null'] }
+        youtubeId: { type: [string, 'null'], description: null if and only if source is audio }
+        source: { $ref: '#/components/schemas/LessonSource' }
+    HomeSuggestion:
+      type: object
+      additionalProperties: false
+      required: [videoId, title, youtubeId, source, exercise, done, total]
+      properties:
+        videoId: { type: string, format: uuid }
+        title: { type: [string, 'null'] }
+        youtubeId: { type: [string, 'null'] }
+        source: { $ref: '#/components/schemas/LessonSource' }
+        exercise: { type: string, enum: [quiz, dictation] }
+        done: { type: integer, minimum: 0, description: 'Sentences finished in this pass, or questions answered in the open try' }
+        total: { type: integer, minimum: 0, description: '0 for a quiz without an open try' }
+    HomeNext:
+      type: object
+      additionalProperties: false
+      required: [main, more, waitingDictation, cardsDue, newLearner, preparing]
+      properties:
+        main: { oneOf: [ { $ref: '#/components/schemas/HomeSuggestion' }, { type: 'null' } ] }
+        more: { description: 'One more exercise of another recent lesson; always null on a phone', oneOf: [ { $ref: '#/components/schemas/HomeSuggestion' }, { type: 'null' } ] }
+        cardsDue: { type: integer, minimum: 0, description: 'Cards due now' }
+        newLearner: { type: boolean, description: 'No study activity yet' }
+        preparing: { type: boolean, description: 'No main task and every own lesson that is not failed is still being prepared' }
+        waitingDictation: { description: 'Phone only: a dictation that waits on the computer', oneOf: [ { $ref: '#/components/schemas/HomeLesson' }, { type: 'null' } ] }
+    WeekNumbers:
+      type: object
+      additionalProperties: false
+      required: [sentencesDone, accuracy, cardsReviewed]
+      properties:
+        sentencesDone: { type: integer, minimum: 0 }
+        accuracy: { type: [number, 'null'], minimum: 0, maximum: 1, description: 'Average accuracy at the first check, as on the Statistics page; null without a checked sentence' }
+        cardsReviewed: { type: integer, minimum: 0 }
+    HomeWeek:
+      type: object
+      additionalProperties: false
+      description: Both cover Monday up to the same weekday as today
+      required: [thisWeek, lastWeek]
+      properties:
+        thisWeek: { $ref: '#/components/schemas/WeekNumbers' }
+        lastWeek: { $ref: '#/components/schemas/WeekNumbers' }
     Report:
       type: object
       additionalProperties: false

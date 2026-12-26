@@ -20,6 +20,7 @@ import { CLOCK, type Clock } from '../common/time/clock';
 import { quotaDayDate } from '../common/time/quota-day';
 import { type LevelEstimateSummary, levelEstimateSummary } from '../ingest/level-estimate-check';
 import { dictationStarted } from '../practice/dictation-started';
+import { quizLessonStates } from '../quiz/quiz-lesson-state';
 import { type QuizAnswers, scoreTry } from '../quiz/scoring';
 import { QuotaService, releaseQuotaUse } from './quota.service';
 
@@ -358,30 +359,17 @@ export class VideosService {
     const { enabled, minQuestions } = this.config.quiz;
     if (!enabled) return null;
     const videoIds = videos.map((v) => v.id);
-    const where = { videoId: { in: videoIds } };
-    const [started, completions, tries, quizzes] = await Promise.all([
+    const [started, completions, quizStates] = await Promise.all([
       dictationStarted(this.prisma, userId, videoIds),
-      userScoped(this.prisma.lessonCompletion, userId).findMany({ where, select: { videoId: true } }) as Promise<
-        Array<{ videoId: string }>
-      >,
-      userScoped(this.prisma.quizTry, userId).findMany({
-        where,
-        orderBy: { number: 'desc' },
-        include: { quiz: { select: { retiredAt: true } } },
-      }) as Promise<Array<QuizTry & { quiz: { retiredAt: Date | null } }>>,
-      this.prisma.quiz.findMany({
-        where: { ...where, retiredAt: null },
-        select: {
-          videoId: true,
-          _count: { select: { questions: { where: { supersededAt: null, removedAt: null } } } },
-        },
-      }),
+      userScoped(this.prisma.lessonCompletion, userId).findMany({
+        where: { videoId: { in: videoIds } },
+        select: { videoId: true },
+      }) as Promise<Array<{ videoId: string }>>,
+      quizLessonStates(this.prisma, userId, videos, minQuestions),
     ]);
     const completed = new Set(completions.map((c) => c.videoId));
-    const startable = new Set(quizzes.filter((q) => q._count.questions >= minQuestions).map((q) => q.videoId));
-    const open = new Set(tries.filter((t) => !t.submittedAt && !t.quiz.retiredAt).map((t) => t.videoId));
     const latest = new Map<string, QuizTry>();
-    for (const t of tries) if (t.submittedAt && !latest.has(t.videoId)) latest.set(t.videoId, t);
+    for (const [videoId, state] of quizStates) if (state.submitted) latest.set(videoId, state.submitted);
     const questions = await this.prisma.quizQuestion.findMany({
       where: { id: { in: [...latest.values()].flatMap((t) => t.questionIds) } },
       select: { id: true, answerIdx: true, removedAt: true },
@@ -400,10 +388,11 @@ export class VideosService {
     return new Map(
       videos.map((v) => {
         const submitted = latest.get(v.id);
+        const state = quizStates.get(v.id);
         let quiz: LessonPracticeDto['quiz'] = 'unavailable';
         if (submitted) quiz = 'done';
-        else if (open.has(v.id)) quiz = 'in_progress';
-        else if (v.status === 'ready' && v.quizState === 'ready' && startable.has(v.id)) quiz = 'not_started';
+        else if (state?.open) quiz = 'in_progress';
+        else if (state?.startable) quiz = 'not_started';
         const dictation = completed.has(v.id) ? 'done' : started.has(v.id) ? 'in_progress' : 'not_started';
         return [v.id, { dictation, quiz, quizScore: submitted ? finalScore(submitted) : null }];
       }),

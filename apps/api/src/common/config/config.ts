@@ -42,8 +42,26 @@ export interface ServerDefaults {
   };
   /** Statistics page (FR-063): default window and length of the hardest-sentences list. */
   stats: { defaultDays: number; hardestSentences: number };
-  /** Study days (FR-070, FR-071) and the length of the heatmap. */
-  streak: { minActiveMinutes: number; minLessons: number; idleGapS: number; flushS: number; heatmapDays: number };
+  /**
+   * Study days (FR-070, FR-071), the length of the heatmap, and the fire (spec 010 FR-018): each
+   * study day fills `fireRisePercent` of the empty part; missed days cost
+   * `(missed / fireFadeDays) ^ fireFadePower` of it. Design choices, not proven values (FR-024).
+   */
+  streak: {
+    minActiveMinutes: number;
+    minLessons: number;
+    idleGapS: number;
+    flushS: number;
+    heatmapDays: number;
+    fireRisePercent: number;
+    fireFadeDays: number;
+    fireFadePower: number;
+    /** From this many missed days the home page welcomes the learner back (spec 010 FR-030). */
+    welcomeAfterMissedDays: number;
+    /** Daily goal choices in minutes, ascending, and the one of a learner who never chose (FR-025). */
+    goalMinutes: readonly number[];
+    defaultGoalMinutes: number;
+  };
   /** Days until the next review, by Leitner box 1–5 (F-26); `users.settings.leitner` may override. */
   leitner: { intervalsDays: readonly number[] };
   deviceAuth: { userCodeTtlS: number; pollIntervalS: number };
@@ -83,7 +101,19 @@ export const SERVER_DEFAULTS: Readonly<ServerDefaults> = Object.freeze({
     ai: Object.freeze({ maxAttempts: 3, backoffMin: Object.freeze([1, 5]), intervalS: 60 }),
   },
   stats: { defaultDays: 84, hardestSentences: 10 },
-  streak: { minActiveMinutes: 30, minLessons: 1, idleGapS: 120, flushS: 60, heatmapDays: 365 },
+  streak: {
+    minActiveMinutes: 10,
+    minLessons: 1,
+    idleGapS: 120,
+    flushS: 60,
+    heatmapDays: 365,
+    fireRisePercent: 10,
+    fireFadeDays: 7,
+    fireFadePower: 2,
+    welcomeAfterMissedDays: 3,
+    goalMinutes: Object.freeze([15, 30, 45]),
+    defaultGoalMinutes: 30,
+  },
   leitner: { intervalsDays: Object.freeze([1, 2, 4, 8, 16]) },
   // device flow (research R5): 10-minute user code, worker polls every 5 s
   deviceAuth: { userCodeTtlS: 600, pollIntervalS: 5 },
@@ -431,6 +461,17 @@ export function loadConfig(env: Env = process.env): AppConfig {
     defaults: structuredClone(SERVER_DEFAULTS) as ServerDefaults,
   };
 
+  const { streak } = config.defaults;
+  streak.minActiveMinutes = int('STREAK_MIN_ACTIVE_MINUTES', streak.minActiveMinutes);
+  streak.fireRisePercent = int('FIRE_RISE_PERCENT', streak.fireRisePercent, 1, 100);
+  streak.fireFadeDays = int('FIRE_FADE_DAYS', streak.fireFadeDays);
+  streak.fireFadePower = num('FIRE_FADE_POWER', streak.fireFadePower, 1, false);
+  streak.goalMinutes = parsed('DAILY_GOAL_MINUTES', streak.goalMinutes.join(','), parseMinutes, 'minutes, like 15,30,45');
+  streak.defaultGoalMinutes = int('DAILY_GOAL_DEFAULT_MINUTES', streak.defaultGoalMinutes);
+  if (!streak.goalMinutes.includes(streak.defaultGoalMinutes)) {
+    invalid.push('DAILY_GOAL_DEFAULT_MINUTES (one of DAILY_GOAL_MINUTES)');
+  }
+
   if (config.worker.dailyJobCap !== null && config.playlist.dailyBudget > config.worker.dailyJobCap) {
     invalid.push('PLAYLIST_DAILY_BUDGET (at most WORKER_DAILY_JOB_CAP)');
   }
@@ -443,6 +484,13 @@ export function loadConfig(env: Env = process.env): AppConfig {
 
   if (missing.length || invalid.length) throw new ConfigError(missing, invalid);
   return config;
+}
+
+/** `30,15` → `[15, 30]`; `null` when a value is not a whole number from 1 to 1440 or appears twice. */
+function parseMinutes(raw: string): number[] | null {
+  const minutes = raw.split(',').map((p) => Number(p.trim()));
+  if (minutes.some((n) => !Number.isInteger(n) || n < 1 || n > 1440) || new Set(minutes).size !== minutes.length) return null;
+  return minutes.sort((a, b) => a - b);
 }
 
 /** `0.75,1` → ascending speeds; `null` when a value is not 0.25–2 or appears twice. */

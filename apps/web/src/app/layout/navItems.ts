@@ -12,11 +12,12 @@ export interface NavItem {
 
 /** Main navigation. Order is the same on desktop and mobile. */
 export const NAV_ITEMS: readonly NavItem[] = [
+  { to: '/', label: 'Trang chủ', shortLabel: 'Trang chủ', icon: '⌂' },
   { to: '/videos', libraryTo: '/library', label: 'Luyện tập', shortLabel: 'Luyện tập', icon: '▶' },
   { to: '/notebook', label: 'Sổ từ vựng', shortLabel: 'Sổ từ', icon: '✎' },
   { to: '/flashcards', label: 'Thẻ ghi nhớ', shortLabel: 'Thẻ', icon: '❏' },
   { to: '/stats', label: 'Thống kê', shortLabel: 'Thống kê', icon: '▤' },
-  { to: '/streak', label: 'Chuỗi ngày học', shortLabel: 'Chuỗi', icon: '✦' },
+  { to: '/streak', label: 'Ngày học', shortLabel: 'Ngày học', icon: '✦' },
   { to: '/reports', label: 'Báo cáo', shortLabel: 'Báo cáo', icon: '☰' },
   { to: '/settings', label: 'Cài đặt', shortLabel: 'Cài đặt', icon: '⚙' },
 ];

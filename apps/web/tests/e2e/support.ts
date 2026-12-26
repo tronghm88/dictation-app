@@ -66,6 +66,31 @@ export class FakeBackend {
   patches: Record<string, unknown>[] = [];
   finishes: Record<string, unknown>[] = [];
   segmentPatches: Record<string, unknown>[] = [];
+  /** Spec 010: `GET /home`, `GET /streak` and the events the home page sent. */
+  home: components['schemas']['HomeNext'] = {
+    main: null,
+    more: null,
+    waitingDictation: null,
+    cardsDue: 0,
+    newLearner: false,
+    preparing: false,
+  };
+  study: components['schemas']['Streak'] = {
+    today: '2026-12-15',
+    dayCount: 42,
+    fire: 77,
+    todayQualified: false,
+    missedDays: 0,
+    todayActiveMinutes: 6,
+    minActiveMinutes: 10,
+    minLessons: 1,
+    welcomeAfterMissedDays: 3,
+    goalMinutes: 30,
+    goalChoices: [15, 30, 45],
+    week: ['14', '15', '16', '17', '18', '19', '20'].map((d) => ({ date: `2026-12-${d}`, qualified: d === '14' })),
+    heatmap: [],
+  };
+  homeEvents: string[] = [];
   /** Set before `prepare` to give the lesson a listening quiz (spec 007); none by default. */
   quiz: FakeQuiz | null = null;
   /** `audio` makes the lesson an audio lesson played from `AUDIO_URL` (spec 002 US2). */
@@ -186,6 +211,16 @@ export class FakeBackend {
       // Shadowing keeps its recordings per account: it needs a token that names one (spec 008).
       const accessToken = this.shadowing ? `h.${btoa(JSON.stringify({ sub: 'learner-1' }))}.s` : 'test-token';
       return json(200, { accessToken, expiresIn: 900 });
+    }
+    if (method === 'GET' && path === '/home') return json(200, this.home);
+    if (method === 'GET' && path === '/streak') return json(200, this.study);
+    if (method === 'GET' && path === '/home/week') {
+      const week = { sentencesDone: 5, accuracy: 0.9, cardsReviewed: 2 };
+      return json(200, { thisWeek: week, lastWeek: { ...week, sentencesDone: 8 } });
+    }
+    if (method === 'POST' && path === '/home/events') {
+      this.homeEvents.push(String(body.event));
+      return route.fulfill({ status: 204 });
     }
     if (method === 'GET' && path === `/videos/${VIDEO_ID}/lesson`) return json(200, this.lesson());
     if (method === 'GET' && path === `/videos/${VIDEO_ID}/audio`) {

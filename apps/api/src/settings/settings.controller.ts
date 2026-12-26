@@ -9,10 +9,14 @@ const PATCH_SCHEMA = {
   type: 'object',
   additionalProperties: false,
   minProperties: 1,
-  properties: { locale: { type: 'string', enum: LOCALES }, name: NAME_SCHEMA },
+  // which numbers are choices is configuration: the service checks it
+  properties: { locale: { type: 'string', enum: LOCALES }, name: NAME_SCHEMA, dailyGoalMinutes: { type: 'integer' } },
 } as const;
 
-/** The learner's own settings (FR-066c, FR-071) and name (fast 20261219-113633). Invalid body → 400 problem. */
+/**
+ * The learner's own settings (FR-066c, FR-071), name (fast 20261219-113633) and daily goal
+ * (spec 010 FR-025). Invalid body → 400 problem.
+ */
 @Controller('me/settings')
 @UseGuards(JwtAuthGuard)
 export class SettingsController {
@@ -25,6 +29,9 @@ export class SettingsController {
 
   @Patch()
   update(@CurrentUserId() userId: string, @Body() body: unknown): Promise<MySettingsDto> {
-    return this.settings.update(userId, validateBody<{ locale?: Locale; name?: string }>(PATCH_SCHEMA, trimName(body)));
+    return this.settings.update(
+      userId,
+      validateBody<{ locale?: Locale; name?: string; dailyGoalMinutes?: number }>(PATCH_SCHEMA, trimName(body)),
+    );
   }
 }

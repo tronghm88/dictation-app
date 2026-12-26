@@ -59,14 +59,14 @@ describe('admin pages use the one sign-in page', () => {
     expect(screen.getByLabelText('Mật khẩu')).toBeInTheDocument();
   });
 
-  it('sends a signed-in learner who is not an admin to their lessons', async () => {
+  it('sends a signed-in learner who is not an admin to their home page', async () => {
     const { router } = renderAt('/admin/users', {
       'POST /auth/refresh': [TOKEN],
       'GET /me/role': [json(200, { isModerator: false, isAdmin: false })],
       'GET /admin/session': [NO_SESSION],
     });
-    expect(await screen.findByRole('heading', { name: 'Luyện tập' })).toBeInTheDocument();
-    expect(router.state.location.pathname).toBe('/videos');
+    expect(await screen.findByRole('heading', { name: 'Trang chủ' })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/');
   });
 
   it('opens the old admin sign-in address as the one sign-in page', async () => {
