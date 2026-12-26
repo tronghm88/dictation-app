@@ -95,7 +95,7 @@ window focus.
 - [x] T035 Run `npm run lint`, `npm run typecheck`, `npm test` for `apps/web`, `apps/api`, `packages/contracts`, and `npm run e2e` in `apps/web` (use an own port in a git worktree); report every failure with its output
 - [ ] T036 Run the manual checks of `specs/008-shadowing-practice/quickstart.md` (needs a person; checks 2 and 3 in Chrome, Safari and Firefox) and write the results into that file
 - [ ] T037 [P] Ask the owner to update the PRD scope list (shadowing practice is in, scoring is out) in `PRD – YouTube Dictation App.md`; human code review before merge
-- [ ] T038 [P] Write back to the owning specs, each with a dated note pointing to 008: `specs/007-listening-comprehension/spec.md` FR-031 and FR-032 (third tab; tabs also with the quiz off) and `specs/001-youtube-dictation-system/spec.md` FR-071 (recorded shadowing time is active time)
+- [x] T038 [P] Write back to the owning specs, each with a dated note pointing to 008: `specs/007-listening-comprehension/spec.md` FR-031 and FR-032 (third tab; tabs also with the quiz off) and `specs/001-youtube-dictation-system/spec.md` FR-071 (recorded shadowing time is active time)
 
 **Changed while implementing**: the session logic is in `S/session.ts` with `S/session.test.ts`;
 `useShadowingSession.ts` only binds it to React, so T021's cases are tested there. The "20 s recorded,
