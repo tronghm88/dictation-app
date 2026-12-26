@@ -285,10 +285,11 @@ TECHVIFY assumptions (defaults chosen where the requirement is silent; please co
 
 ## Dependencies
 
-- **Writing exercise** (spec 011), whose build has started. Its plan keeps tokens, cost and price settings in
-  its own place, and has its own admin totals. **The shared record (FR-012, FR-014) and the limit of all calls
-  (FR-004) should be agreed with that work before its review part is built**, or it has to be changed later.
-  Its other totals (rewrites, marked comments) stay in spec 011.
+- **Writing exercise** (spec 011). Since 2026-12-26 it follows this spec: it keeps no cost or price
+  settings of its own, and lists what it needs from here in
+  `specs/011-writing-exercise/contracts/ai-usage.md`. **The record of calls and the limit of all calls
+  must be built before its review part.** Its other totals (rewrites, marked comments) stay in spec
+  011.
 - **AI comments in reports** (spec 001 US6), which exist today and get a limit and a record.
 - **User management and lesson quota** (specs 003, 004), used as the example for limits of one person.
 - **Project rules** v10.1.0 (approved by the owner on 2026-12-26).
