@@ -20,6 +20,12 @@ provider directly. The interface is defined in
 - The limit of all calls uses the day of the configured time zone, not the learner's day. The two
   limits can end at different times.
 
+## Accounts and the app limit (spec 013, clarifications)
+
+- A new account has no AI until an administrator turns it on: `limitFor` answers 0, and writing shows
+  the message for a limit of 0. Test accounts that need a review must have `users.ai_enabled`.
+- `callsLeft` also counts the app's daily limit, so `call_limit` covers both.
+
 ## Behaviour in writing
 
 - `AiLimitError` on the second call of a review: the review is `failed` with `call_limit`, the review
