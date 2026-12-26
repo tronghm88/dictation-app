@@ -28,6 +28,7 @@ const GOOD = {
 
 class FakeProvider implements AiStructuredProvider {
   readonly name = 'anthropic' as const;
+  readonly model = 'model-configured';
   readonly requests: AiJsonRequest[] = [];
   answer: () => unknown = () => GOOD;
 
@@ -86,7 +87,15 @@ describe('AI step of the reports (US6)', () => {
     apps.push(app);
     return app;
   }
-  const AI_ON = { AI_REPORTS_ENABLED: 'true', AI_PROVIDER: 'anthropic', AI_MODEL: 'some-model', AI_API_KEY: KEY };
+  const AI_ON = {
+    AI_REPORTS_ENABLED: 'true',
+    AI_PROVIDER: 'anthropic',
+    AI_MODEL: 'some-model',
+    AI_API_KEY: KEY,
+    // spec 013: high default limits; the limit tests set the account's own
+    AI_REPORT_COMMENTS_PER_DAY: '50',
+    AI_CALLS_PER_DAY: '50',
+  };
 
   beforeAll(async () => {
     step = (await startApp(AI_ON, fake)).get(AiStepService);
@@ -141,7 +150,7 @@ describe('AI step of the reports (US6)', () => {
 
   it('stores the validated insights with provider, model and prompt version', async () => {
     const id = await addReport();
-    expect(await step.runDueReports()).toEqual({ ready: 1, failed: 0, unavailable: 0, disabled: 0 });
+    expect(await step.runDueReports()).toEqual({ ready: 1, failed: 0, unavailable: 0, disabled: 0, limited: 0 });
     expect(await read(id)).toMatchObject({
       status: 'ready',
       aiStatus: 'ready',
@@ -303,10 +312,77 @@ describe('AI step of the reports (US6)', () => {
   it('sends nothing of a disabled account; the report waits', async () => {
     const id = await addReport();
     await testPrisma().user.update({ where: { id: userId }, data: { status: 'disabled' } });
-    expect(await step.runDueReports()).toEqual({ ready: 0, failed: 0, unavailable: 0, disabled: 0 });
+    expect(await step.runDueReports()).toEqual({ ready: 0, failed: 0, unavailable: 0, disabled: 0, limited: 0 });
     expect(await testPrisma().report.findUniqueOrThrow({ where: { id } })).toMatchObject({ aiStatus: 'pending', aiAttempts: 0 });
     await testPrisma().user.update({ where: { id: userId }, data: { status: 'active' } });
     expect((await step.runDueReports()).ready).toBe(1);
+  });
+
+  describe('limits of spec 013', () => {
+    const ownLimit = (key: 'report_comments' | 'all_calls', value: number) =>
+      testPrisma().aiUserLimit.create({ data: { userId, key, value } });
+    const calls = () => testPrisma().aiCall.findMany({ orderBy: { createdAt: 'asc' } });
+
+    it('records every try as one AI call of the report, ok or failed', async () => {
+      const id = await addReport();
+      fake.answer = () => ({ text: 'hello' });
+      await step.runDueReports();
+      fake.answer = () => GOOD;
+      clock.advanceHours(2 * MIN);
+      await step.runDueReports();
+
+      expect(await calls()).toEqual([
+        expect.objectContaining({ userId, feature: 'report_comments', useId: id, result: 'failed', requestedModel: 'model-configured' }),
+        expect.objectContaining({ useId: id, result: 'ok', model: 'model-reported', tokensIn: 10, tokensOut: 5 }),
+      ]);
+    });
+
+    it('gives AI comments to 3 reports of a day; the 4th is complete without them and without an error', async () => {
+      await ownLimit('report_comments', 3);
+      const ids = [await addReport(), await addReport(), await addReport(), await addReport()];
+
+      expect(await step.runDueReports()).toMatchObject({ ready: 3, limited: 1, failed: 0 });
+
+      expect(fake.requests).toHaveLength(3);
+      const states = await Promise.all(ids.map(read));
+      expect(states.filter((r) => r.aiStatus === 'limit')).toEqual([
+        expect.objectContaining({
+          status: 'ready',
+          aiError: null,
+          aiNextAttemptAt: null,
+          ruleInsights: [{ code: 'PRACTICE_SENTENCES', params: {} }],
+        }),
+      ]);
+    });
+
+    it('does not try a refused report again on a later day', async () => {
+      await ownLimit('all_calls', 0);
+      const id = await addReport();
+      expect(await step.runDueReports()).toMatchObject({ limited: 1 });
+      clock.advanceHours(48);
+      expect(await step.runDueReports()).toMatchObject({ limited: 0, ready: 0 });
+      expect(await read(id)).toMatchObject({ aiStatus: 'limit' });
+      expect(fake.requests).toHaveLength(0);
+    });
+
+    it('sends nothing for an account without AI access', async () => {
+      await testPrisma().user.update({ where: { id: userId }, data: { aiEnabled: false } });
+      const id = await addReport();
+      expect(await step.runDueReports()).toMatchObject({ limited: 1 });
+      expect((await read(id)).aiStatus).toBe('limit');
+      expect(fake.requests).toHaveLength(0);
+    });
+
+    it.each([
+      ['AI_APP_CALLS_PER_DAY', '0', 'limit'],
+      ['AI_REPORT_COMMENTS_PER_DAY', '', 'disabled'],
+    ])('with %s="%s" a report ends as %s', async (name, value, aiStatus) => {
+      const other = (await startApp({ ...AI_ON, [name]: value }, fake)).get(AiStepService);
+      const id = await addReport();
+      await other.runDueReports();
+      expect(await read(id)).toMatchObject({ aiStatus, aiError: null, aiNextAttemptAt: null });
+      expect(fake.requests).toHaveLength(0);
+    });
   });
 
   it('with AI turned off, pending reports become disabled', async () => {
@@ -314,7 +390,7 @@ describe('AI step of the reports (US6)', () => {
     const id = await addReport();
     const later = await addReport(reportInput(), { aiNextAttemptAt: new Date(clock.now().getTime() + 600_000), aiAttempts: 1 });
     const done = await addReport(reportInput(), { aiStatus: 'ready' });
-    expect(await off.runDueReports()).toEqual({ ready: 0, failed: 0, unavailable: 0, disabled: 2 });
+    expect(await off.runDueReports()).toEqual({ ready: 0, failed: 0, unavailable: 0, disabled: 2, limited: 0 });
     for (const r of [id, later]) expect(await read(r)).toMatchObject({ status: 'ready', aiStatus: 'disabled', aiNextAttemptAt: null });
     expect((await read(done)).aiStatus).toBe('ready');
     expect(fake.requests).toHaveLength(0);

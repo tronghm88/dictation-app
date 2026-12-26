@@ -7,13 +7,25 @@ export interface AdapterOptions {
   fetch?: typeof fetch;
 }
 
+/** What the provider counted for an answer the adapter could not use (spec 013 research R5). */
+export interface AiUsage {
+  model: string;
+  inputTokens?: number;
+  outputTokens?: number;
+}
+
 /**
  * The only error an adapter throws. The message is built here from a status and a code word. The
  * SDK error is not kept as `cause`, and the provider's own text is dropped: both can hold the
  * key, request headers or the request body (FR-068).
  */
 export class AiProviderError extends Error {
-  constructor(provider: AiProvider, what: string) {
+  constructor(
+    provider: AiProvider,
+    what: string,
+    /** Set when the provider answered, so the call is not recorded as free. */
+    readonly usage?: AiUsage,
+  ) {
     super(`${provider}: ${what}`);
     this.name = 'AiProviderError';
   }
@@ -61,10 +73,10 @@ export async function callProvider<T>(
 export const sdkTimeoutMs = (timeoutMs: number): number => timeoutMs + 1000;
 
 /** Parses the answer. The text is never put in the error. */
-export function parseAnswer(provider: AiProvider, text: string): unknown {
+export function parseAnswer(provider: AiProvider, text: string, usage?: AiUsage): unknown {
   try {
     return JSON.parse(text) as unknown;
   } catch {
-    throw new AiProviderError(provider, 'the answer is not valid JSON');
+    throw new AiProviderError(provider, 'the answer is not valid JSON', usage);
   }
 }

@@ -1,6 +1,8 @@
 import { Inject, Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import { SchedulerRegistry } from '@nestjs/schedule';
 import { Prisma } from '@prisma/client';
+import { AiLimitError, AiOffError } from '../ai-usage/ai-usage.errors';
+import { AiUsageService } from '../ai-usage/ai-usage.service';
 import { AI_STRUCTURED_PROVIDER, type AiStructuredProvider } from '../ai/provider';
 import type { AppConfig } from '../common/config/config';
 import { APP_CONFIG } from '../common/config/config.module';
@@ -22,7 +24,12 @@ export interface AiStepResult {
   failed: number;
   unavailable: number;
   disabled: number;
+  /** No AI comments because of a limit of spec 013; not tried again. */
+  limited: number;
 }
+
+/** Outcome of one claimed report, or undefined when the lease was lost and nothing was stored. */
+type Outcome = 'ready' | 'failed' | 'unavailable' | 'disabled' | 'limited';
 
 interface ClaimedReport {
   id: string;
@@ -53,6 +60,7 @@ export class AiStepService implements OnModuleInit {
     @Inject(AI_STRUCTURED_PROVIDER) private readonly provider: AiStructuredProvider | null,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
     @Inject(CLOCK) private readonly clock: Clock,
+    private readonly usage: AiUsageService,
   ) {}
 
   onModuleInit(): void {
@@ -76,7 +84,7 @@ export class AiStepService implements OnModuleInit {
 
   /** Handles every due report, one after the other. */
   async runDueReports(): Promise<AiStepResult> {
-    const result: AiStepResult = { ready: 0, failed: 0, unavailable: 0, disabled: 0 };
+    const result: AiStepResult = { ready: 0, failed: 0, unavailable: 0, disabled: 0, limited: 0 };
     if (!this.provider) {
       result.disabled = await this.disablePending();
       return result;
@@ -128,14 +136,14 @@ export class AiStepService implements OnModuleInit {
   }
 
   /** One try. Returns undefined when the lease was lost meanwhile and nothing was stored. */
-  private async process(
-    provider: AiStructuredProvider,
-    report: ClaimedReport,
-  ): Promise<'ready' | 'failed' | 'unavailable' | undefined> {
+  private async process(provider: AiStructuredProvider, report: ClaimedReport): Promise<Outcome | undefined> {
     let data: Prisma.ReportUpdateManyMutationInput;
     try {
       data = await this.ask(provider, report);
     } catch (err) {
+      // spec 013: nothing was sent. The report keeps its rule insights and is not tried again.
+      if (err instanceof AiLimitError) return this.close(report, 'limit', 'limited');
+      if (err instanceof AiOffError) return this.close(report, 'disabled', 'disabled');
       return this.storeFailure(report, this.describe(err));
     }
     const stored = await this.store(report, {
@@ -148,15 +156,24 @@ export class AiStepService implements OnModuleInit {
     return stored ? 'ready' : undefined;
   }
 
+  /** Ends a report without AI comments and without an error. */
+  private async close(report: ClaimedReport, aiStatus: 'limit' | 'disabled', outcome: Outcome): Promise<Outcome | undefined> {
+    const stored = await this.store(report, { aiStatus, aiError: null, aiNextAttemptAt: null });
+    return stored ? outcome : undefined;
+  }
+
   private async ask(provider: AiStructuredProvider, report: ClaimedReport): Promise<Prisma.ReportUpdateManyMutationInput> {
     const asked = buildAiRequest(report.input, this.config.ai);
     if (!asked) return { aiInsights: [] }; // nothing to judge, so nothing is sent
-    const answer = await provider.generateJson(asked.request);
-    const insights: AiInsight[] = validateAiAnswer(answer.data, asked.refs);
-    this.logger.log(
-      `Report ${report.id}: ${insights.length} AI insight(s), ${answer.inputTokens ?? '?'} input and ${answer.outputTokens ?? '?'} output tokens`,
+    // the gate of spec 013 checks the limits and records the call; tokens are in that record
+    const { value: insights, model } = await this.usage.call(
+      { userId: report.userId, feature: 'report_comments', useId: report.id },
+      provider,
+      asked.request,
+      (data): AiInsight[] => validateAiAnswer(data, asked.refs),
     );
-    return { aiInsights: insights, provider: provider.name, model: answer.model };
+    this.logger.log(`Report ${report.id}: ${insights.length} AI insight(s)`);
+    return { aiInsights: insights, provider: provider.name, model };
   }
 
   private async storeFailure(report: ClaimedReport, error: string): Promise<'failed' | 'unavailable' | undefined> {

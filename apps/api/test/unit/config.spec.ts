@@ -440,7 +440,7 @@ describe('loadConfig', () => {
 
   it('has the sign-up, shared-worker and admin settings, with both switches off (spec 003 R1)', () => {
     const c = loadConfig(base);
-    expect(c.signup).toEqual({ enabled: false, rateLimit: { max: 5, windowS: 900 }, dataNoteVersion: '2026-12-2' });
+    expect(c.signup).toEqual({ enabled: false, rateLimit: { max: 5, windowS: 900 }, dataNoteVersion: '2026-12-3' });
     expect(c.sharedWorker).toEqual({ enabled: false });
     expect(c.admin).toEqual({ idleTimeoutMin: 30, maxSessionH: 8 });
     expect(c.defaults.videos).toEqual({ maxWaitingPerUser: 3 });
@@ -503,6 +503,60 @@ describe('loadConfig', () => {
 
   it('rejects invalid numbers and booleans by name', () => {
     expect(() => loadConfig({ ...base, PORT: 'abc', COOKIE_SECURE: 'maybe' })).toThrow(/PORT.*COOKIE_SECURE/);
+  });
+
+  describe('AI cost control (spec 013)', () => {
+    it('limits calls and uses per user and for the whole app, with no prices or budget by default', () => {
+      expect(loadConfig(base).aiUsage).toEqual({
+        limits: { all_calls: 20, writing_review: 4, report_comments: 3 },
+        appCallsPerDay: 300,
+        prices: {},
+        budgetUsd: null,
+        warnPercent: 80,
+        forecastFromDay: 7,
+        maxCostWindowDays: 30,
+      });
+    });
+
+    it('reads every value from the environment; 0 is a limit, an empty value is no limit', () => {
+      const env = {
+        AI_CALLS_PER_DAY: '0',
+        WRITING_REVIEWS_PER_DAY: '10',
+        AI_REPORT_COMMENTS_PER_DAY: '',
+        AI_APP_CALLS_PER_DAY: ' ',
+        AI_MONTHLY_BUDGET_USD: '20.5',
+        AI_BUDGET_WARN_PERCENT: '50',
+        AI_FORECAST_FROM_DAY: '3',
+        AI_MAX_COST_WINDOW_DAYS: '14',
+      };
+      expect(loadConfig({ ...base, ...env }).aiUsage).toMatchObject({
+        limits: { all_calls: 0, writing_review: 10, report_comments: null },
+        appCallsPerDay: null,
+        budgetUsd: 20.5,
+        warnPercent: 50,
+        forecastFromDay: 3,
+        maxCostWindowDays: 14,
+      });
+    });
+
+    it('reads the price of each model in US dollars per million tokens', () => {
+      const prices = loadConfig({ ...base, AI_MODEL_PRICES: 'model-a=1.25/10, ft:model-b=0.5/2' }).aiUsage.prices;
+      expect(prices).toEqual({ 'model-a': { in: 1.25, out: 10 }, 'ft:model-b': { in: 0.5, out: 2 } });
+    });
+
+    it('refuses bad limits, prices and budget, naming the variable', () => {
+      for (const [name, value] of [
+        ['AI_CALLS_PER_DAY', '-1'],
+        ['WRITING_REVIEWS_PER_DAY', '1.5'],
+        ['AI_APP_CALLS_PER_DAY', 'many'],
+        ['AI_MODEL_PRICES', 'model-a=1.25'],
+        ['AI_MODEL_PRICES', 'model-a=-1/2'],
+        ['AI_MONTHLY_BUDGET_USD', '0'],
+        ['AI_BUDGET_WARN_PERCENT', '101'],
+      ] as const) {
+        expect(() => loadConfig({ ...base, [name]: value })).toThrow(name);
+      }
+    });
   });
 
   describe('TRUST_PROXY (reverse proxy in front of the api)', () => {

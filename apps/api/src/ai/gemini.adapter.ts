@@ -17,8 +17,10 @@ function statusWord(err: object): unknown {
 export class GeminiAdapter implements AiStructuredProvider {
   readonly name = 'gemini' as const;
   private readonly client: GoogleGenAI;
+  readonly model: string;
 
   constructor(private readonly options: AdapterOptions) {
+    this.model = options.model;
     this.client = new GoogleGenAI({
       apiKey: options.apiKey,
       // fixed, so GOOGLE_GENAI_USE_VERTEXAI or GOOGLE_GEMINI_BASE_URL cannot redirect the key
@@ -50,39 +52,39 @@ export class GeminiAdapter implements AiStructuredProvider {
         }),
       statusWord,
     );
+    const counted = response.usageMetadata;
+    const usage = {
+      model: response.modelVersion ?? this.options.model,
+      inputTokens: counted?.promptTokenCount,
+      outputTokens:
+        counted?.candidatesTokenCount === undefined
+          ? undefined
+          : counted.candidatesTokenCount + (counted.thoughtsTokenCount ?? 0),
+    };
     const candidate = response.candidates?.[0];
     switch (candidate?.finishReason) {
       case FinishReason.STOP:
         break;
       case FinishReason.MAX_TOKENS:
-        throw new AiProviderError(this.name, 'the answer was cut off at the token limit');
+        throw new AiProviderError(this.name, 'the answer was cut off at the token limit', usage);
       case undefined:
         if (!response.promptFeedback?.blockReason) {
-          throw new AiProviderError(this.name, 'the model stopped before the end of the answer');
+          throw new AiProviderError(this.name, 'the model stopped before the end of the answer', usage);
         }
-        throw new AiProviderError(this.name, 'the model refused to answer');
+        throw new AiProviderError(this.name, 'the model refused to answer', usage);
       case FinishReason.SAFETY:
       case FinishReason.RECITATION:
       case FinishReason.BLOCKLIST:
       case FinishReason.PROHIBITED_CONTENT:
       case FinishReason.SPII:
       case FinishReason.MODEL_ARMOR:
-        throw new AiProviderError(this.name, 'the model refused to answer');
+        throw new AiProviderError(this.name, 'the model refused to answer', usage);
       default:
-        throw new AiProviderError(this.name, 'the model stopped before the end of the answer');
+        throw new AiProviderError(this.name, 'the model stopped before the end of the answer', usage);
     }
     // not `response.text`: that getter prints warnings when there are thinking parts
     const parts = candidate?.content?.parts ?? [];
     const text = parts.map((part) => (part.thought ? '' : (part.text ?? ''))).join('');
-    const usage = response.usageMetadata;
-    return {
-      data: parseAnswer(this.name, text),
-      model: response.modelVersion ?? this.options.model,
-      inputTokens: usage?.promptTokenCount,
-      outputTokens:
-        usage?.candidatesTokenCount === undefined
-          ? undefined
-          : usage.candidatesTokenCount + (usage.thoughtsTokenCount ?? 0),
-    };
+    return { data: parseAnswer(this.name, text, usage), ...usage };
   }
 }
