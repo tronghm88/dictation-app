@@ -20,7 +20,8 @@ Inside the existing api, worker, web app and database (no new deployable, no new
 4. **Staff**: question editing, question reports, comment reports and totals.
 
 **Depends on spec 013** (AI cost control) for the record of AI calls, the limit of all calls, own
-limits and prices. It has no plan yet, so the review part waits for it (research R16).
+limits and prices ([plan](../013-ai-cost-control/plan.md)). The review part waits for step 1 of that
+plan (research R16).
 
 Two switches, both off by default: `WRITING_ENABLED` and `WRITING_REVIEW_ENABLED`.
 Details: [research.md](./research.md).
@@ -158,7 +159,7 @@ Stories P1 (US1, US2) need steps 0–3.
 | Private information in texts | It is sent to the provider | Notice; withdraw; delete; terms check |
 | Spec 008/010 change before merge | Conflicts in home, lesson page | Merge first, again before release |
 | Cost grows with learners | Spend | Daily limit; limit of all calls; record, prices and budget warnings of spec 013 |
-| Spec 013 is not planned yet | The review cannot be built | Build the rest first; plan 013 next |
+| The gate of spec 013 is not built yet | The review cannot be built | Build the rest first; 013 step 1 next |
 
 ## Owner decisions (2026-12-26)
 
