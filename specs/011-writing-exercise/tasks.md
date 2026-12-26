@@ -33,7 +33,7 @@ comes before its code, and the new tests MUST fail first.
 
 The code this feature extends is only on `008-shadowing-practice` (research R1).
 
-- [ ] T001 Ask the owner to approve committing the uncommitted documents of this branch (`CLAUDE.md`, `specs/011-writing-exercise/`, `docs/requirements/writing-exercise/`), then run `git merge 008-shadowing-practice` and `git merge main` (spec 012, documents only) in the worktree. In `CLAUDE.md` keep the pointer to `specs/011-writing-exercise/plan.md`. In `specs/010-learner-home-page/` keep the newer text, and keep `.specify/feature.json` on `specs/011-writing-exercise`. Do not push.
+- [x] T001 Ask the owner to approve committing the uncommitted documents of this branch (`CLAUDE.md`, `specs/011-writing-exercise/`, `docs/requirements/writing-exercise/`), then run `git merge 008-shadowing-practice` and `git merge main` (spec 012, documents only) in the worktree. In `CLAUDE.md` keep the pointer to `specs/011-writing-exercise/plan.md`. In `specs/010-learner-home-page/` keep the newer text, and keep `.specify/feature.json` on `specs/011-writing-exercise`. Do not push.
 - [ ] T002 Run `npm install`, `npm run build -w @dictation/contracts -w @dictation/grading -w @dictation/timeline`, then the API unit, contract and integration tests, the web tests, the grading tests and the worker tests. Write the counts and any failure that exists before this feature to `specs/011-writing-exercise/baseline.md`.
 
 ---

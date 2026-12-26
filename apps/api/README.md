@@ -78,6 +78,32 @@ below where a minimum is `> 0`, a score outside `0`–`1`) stops the start-up wi
 | `EDITOR_MIN_WORD_S` | no | `0.05` | shortest time given to a word the editor adds (seconds); `> 0` |
 | `EDITOR_LOW_CONFIDENCE_SCORE` | no | `0.3` | a saved word with a lower ASR score is marked low-confidence; keep equal to the worker's `lowConfidenceScore`; `0`–`1` |
 
+### Shadowing (spec 008)
+
+Recordings stay in the learner's browser; the api stores no audio for them.
+
+| Variable | Required | Default | Meaning |
+|---|---|---|---|
+| `SHADOWING_MAX_MINUTES` | no | `30` | longest shadowing recording, without pauses; min `1`. Sent to the web in `GET /me/settings` |
+
+### Home page, study days and fire (spec 010)
+
+A study day is 10 active minutes or a finished lesson. The rule is applied when the data is read,
+so a lower value also counts earlier days; a day that once counted stays counted. These are design
+choices, not proven values.
+
+| Variable | Required | Default | Meaning |
+|---|---|---|---|
+| `STREAK_MIN_ACTIVE_MINUTES` | no | `10` | active minutes that make a study day; min `1` |
+| `FIRE_RISE_PERCENT` | no | `10` | part of the empty fire that one study day fills; `1`–`100` |
+| `FIRE_FADE_DAYS` | no | `7` | missed days in a row after which the fire is out; min `1` |
+| `FIRE_FADE_POWER` | no | `2` | missed days cost `(missed / FIRE_FADE_DAYS) ^ FIRE_FADE_POWER` of the fire; min `1` |
+| `DAILY_GOAL_MINUTES` | no | `15,30,45` | daily goals a learner may choose |
+| `DAILY_GOAL_DEFAULT_MINUTES` | no | `30` | goal of a learner who never chose; one of the choices |
+
+Home page visits are counted as daily totals in `home_daily_totals`, without accounts. The queries
+for the product measures are in `specs/010-learner-home-page/quickstart.md`.
+
 ### Listening quiz (spec 007, research R12)
 
 Off by default. Switch it on only after the quality review of the questions has passed

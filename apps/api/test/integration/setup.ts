@@ -85,6 +85,13 @@ export function setTestEnv(overrides: Record<string, string> = {}): void {
     'QUIZ_MAX_WORDS',
     'QUIZ_GUESS_RUNS',
     'QUIZ_SWEEP_INTERVAL_MIN',
+    // spec 010
+    'STREAK_MIN_ACTIVE_MINUTES',
+    'FIRE_RISE_PERCENT',
+    'FIRE_FADE_DAYS',
+    'FIRE_FADE_POWER',
+    'DAILY_GOAL_MINUTES',
+    'DAILY_GOAL_DEFAULT_MINUTES',
   ]) {
     delete process.env[name];
   }

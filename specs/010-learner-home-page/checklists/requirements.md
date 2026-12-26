@@ -33,6 +33,6 @@
 
 - Clarified on 2026-12-26 (5 questions): fire calculation, no new-lesson suggestion, phone blocks,
   measurement data, share correct. Re-validated after the answers; all items still pass.
-- The clarifications change rules R10, R17 and R20 of the approved requirement document, which has
-  not been updated.
+- The clarifications change rules R10, R17 and R20 of the approved requirement document, which was
+  updated on 2026-12-26.
 - SC-005 to SC-007 have no targets yet, by decision of the requirement (no baseline).

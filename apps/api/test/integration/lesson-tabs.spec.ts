@@ -108,6 +108,17 @@ describe('lesson tabs and tile status (spec 007 US3, api)', () => {
         ]);
       });
 
+      it('remembers the shadowing tab (spec 008 FR-015)', async () => {
+        const a = await learner('a@example.com');
+        const own = await lesson(a.userId, 'ownLesson01', { quiz: true });
+        const res = await setTab(a, own.videoId, { tab: 'shadowing' });
+        expect(res.status).toBe(204);
+        expectMatchesContract(res, 'PUT', '/videos/{videoId}/tab');
+        const after = await read(a, own.videoId);
+        expect(after.body.lastTab).toBe('shadowing');
+        expectMatchesContract(after, 'GET', '/videos/{videoId}/quiz');
+      });
+
       it('follows the access rules of the lesson', async () => {
         const a = await learner('a@example.com');
         const stranger = await learner('stranger@example.com');
@@ -213,6 +224,9 @@ describe('lesson tabs and tile status (spec 007 US3, api)', () => {
       expect((await practiceOf(a))[own.videoId]).toBeUndefined();
       expect((await setTab(a, own.videoId, { tab: 'dictation' })).status).toBe(204);
       expect((await read(a, own.videoId)).body).toMatchObject({ state: 'off', lastTab: 'dictation' });
+      // spec 008 FR-015: the shadowing tab exists with the quiz off
+      expect((await setTab(a, own.videoId, { tab: 'shadowing' })).status).toBe(204);
+      expect((await read(a, own.videoId)).body).toMatchObject({ state: 'off', lastTab: 'shadowing' });
     });
   });
 });

@@ -50,6 +50,14 @@ describe('POST /activity (FR-070, FR-071, FR-073)', () => {
     expect(await days()).toEqual([['2026-12-15', 105, false]]);
   });
 
+  it('counts shadowing seconds like the other kinds (spec 008 FR-013)', async () => {
+    const { post, days } = await client();
+    const res = await post({ activeSeconds: 90, kind: 'shadowing' });
+    expect(res.status).toBe(204);
+    expectMatchesContract(res, 'POST', '/activity');
+    expect(await days()).toEqual([['2026-12-15', 90, false]]);
+  });
+
   it('uses the local day of the learner at receipt', async () => {
     const { userId, study, days } = await client();
     now = new Date('2026-12-15T16:58:00Z'); // 23:58 in Asia/Ho_Chi_Minh
@@ -62,13 +70,13 @@ describe('POST /activity (FR-070, FR-071, FR-073)', () => {
     expect((await days())[0]).toEqual(['2026-12-15', 90, false]);
   });
 
-  it('29:59 is not a study day, 30:00 is', async () => {
+  it('9:59 is not a study day, 10:00 is (spec 010 FR-016)', async () => {
     const { study, days } = await client();
-    for (let i = 0; i < 14; i++) await study(120);
+    for (let i = 0; i < 4; i++) await study(120);
     await study(119);
-    expect(await days()).toEqual([['2026-12-15', 1799, false]]);
+    expect(await days()).toEqual([['2026-12-15', 599, false]]);
     await study(1);
-    expect(await days()).toEqual([['2026-12-15', 1800, true]]);
+    expect(await days()).toEqual([['2026-12-15', 600, true]]);
   });
 
   it('records no more than the time that really passed (two tabs, repeated calls)', async () => {

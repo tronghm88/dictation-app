@@ -18,7 +18,7 @@ Nov 16, 2026 · @Trong Hoang Minh · Trạng thái: Draft v0.1
 2. Học được mọi lúc, mọi nơi trên web và điện thoại.
 3. Biến mỗi video thành nguồn từ vựng và collocation để ôn lại bằng flashcard.
 4. Ghi nhận dữ liệu luyện tập để AI chỉ ra điểm yếu theo bài và theo kỳ.
-5. Duy trì thói quen học hằng ngày (streak).
+5. Duy trì thói quen học hằng ngày (số ngày đã học và fire).
 
 ### Ngoài phạm vi (giai đoạn hiện tại)
 
@@ -54,7 +54,7 @@ Người dùng chính: người đi làm tự học tiếng Anh, muốn luyện 
 | US-06 | Xem từ vựng và collocation của câu vừa làm, lưu vào sổ tay | Nhặt từ mới ngay trong ngữ cảnh |
 | US-07 | Ôn sổ tay bằng flashcard đơn giản | Nhớ lâu từ và collocation đã gặp trong bài |
 | US-08 | Nhận đánh giá của AI sau mỗi bài và theo tuần/tháng | Biết điểm yếu lặp lại và cách cải thiện |
-| US-09 | Thấy streak và lịch học dạng heatmap | Giữ động lực học hằng ngày |
+| US-09 | Thấy số ngày đã học, fire và lịch học dạng heatmap | Giữ động lực học hằng ngày |
 
 ## 4. Tính năng lõi: luyện dictation
 
@@ -207,12 +207,19 @@ Flashcard giữ ở mức đơn giản: một loại thẻ, chỉ văn bản, kh
 - F-36: Nội dung: điểm mạnh, lỗi lặp lại, so với kỳ trước, gợi ý loại video và danh sách câu nên luyện lại.
 - F-37: Hệ thống online tạo job `evaluation`; worker trên Mac mini lấy về xử lý bằng LLM local (hỏi job mỗi 5–10 phút).
 
-### 5.5 Streak
+### 5.5 Ngày học và fire
 
-- F-38: Một ngày được tính là có học khi học tích cực ≥ 30 phút hoặc hoàn thành ≥ 1 bài dictation. Thời gian học tích cực gồm cả dictation và ôn flashcard; khoảng không tương tác quá 2 phút không được tính (mặc định, chỉnh được). Một bài hoàn thành khi mọi câu của video ở trạng thái hoàn thành hoặc bỏ qua; tính cho ngày của câu cuối cùng.
-- F-39: Ngày tính theo múi giờ Asia/Ho\_Chi\_Minh, tính phía server.
-- F-40: Hiển thị streak hiện tại, streak dài nhất, heatmap theo ngày.
-- F-41 (tùy chọn): Streak freeze, 1 ngày mỗi tuần.
+Sửa ngày 2026-12-26 theo `specs/010-learner-home-page/spec.md` (thay quy tắc streak cũ).
+
+
+- F-38: Một ngày được tính là có học khi học tích cực ≥ 10 phút hoặc hoàn thành ≥ 1 bài dictation. Thời gian học tích cực gồm mọi dạng bài và ôn flashcard; khoảng không tương tác quá 2 phút không được tính (mặc định, chỉnh được). Một bài hoàn thành khi mọi câu của video ở trạng thái hoàn thành hoặc bỏ qua; tính cho ngày của câu cuối cùng. Các ngày cũ được tính lại theo quy tắc này.
+- F-39: Ngày tính theo múi giờ của người học (mặc định Asia/Ho\_Chi\_Minh), tính phía server. Hiện app chưa có chỗ để người học đổi múi giờ.
+- F-40: Hiển thị tổng số ngày đã học (không bao giờ giảm), fire 0–100 và heatmap theo ngày. Không còn streak hiện tại và streak dài nhất. Fire: mỗi ngày học lấp 10% phần còn trống; nghỉ n ngày thì mất (n ÷ 7)² độ mạnh của ngày học cuối (tính từ số nguyên đang hiển thị); nghỉ đủ 7 ngày thì tắt. Hôm nay chưa hết thì chưa tính là ngày nghỉ. Người học chọn mục tiêu 15, 30 hoặc 45 phút mỗi ngày (mặc định 30); mục tiêu chỉ là thanh tiến độ.
+- F-41: Bỏ streak freeze; fire giảm dần thay cho việc mất streak.
+
+### 5.6 Trang chủ người học (chờ owner review)
+
+Sau khi đăng nhập, app mở trang chủ: tiếp tục bài đang dở, thẻ đến hạn, thêm một bài (chỉ trên máy tính), số ngày học và fire, mục tiêu ngày, số liệu tuần này (chỉ trên máy tính). Khi không còn bài dở, một nút mở trang "Luyện tập"; trang chủ không gợi ý bài mới. Lượt vào trang chỉ được lưu dạng tổng theo ngày, không gắn tài khoản. Chi tiết: `specs/010-learner-home-page/spec.md` và `docs/requirements/learner-home-page.md`.
 
 ## 6. Kiến trúc hệ thống
 
@@ -275,7 +282,7 @@ Postgres là nơi lưu duy nhất; mọi bảng nghiệp vụ có `user_id`. M�
 | `practice_sessions` | id, user\_id, video\_id, started\_at, ended\_at |  |
 | `segment_attempts` | id, session\_id, segment\_id, replays\_full, replays\_partial, partial\_ranges JSONB, submits, hints\_used, time\_spent\_ms, first\_submit\_accuracy, completed, skipped |  |
 | `word_errors` | id, attempt\_id, word\_index, expected, typed, error\_type | Phân loại bằng code |
-| `daily_activity` | user\_id, date, active\_minutes, lessons\_completed, sentences\_done, cards\_reviewed, qualified | Ngày theo múi giờ của user; qualified khi active\_minutes ≥ 30 hoặc lessons\_completed ≥ 1 |
+| `daily_activity` | user\_id, date, active\_minutes, lessons\_completed, sentences\_done, cards\_reviewed, qualified | Ngày theo múi giờ của user; ngày được tính khi active\_minutes ≥ 10 hoặc lessons\_completed ≥ 1, áp dụng cả cho ngày cũ |
 | `reports` | id, user\_id, scope (lesson, week, month), ref\_id, input JSONB, content, created\_at | Lưu cả đầu vào để đối chứng |
 
 ### 8.2 API
@@ -348,7 +355,7 @@ Mỗi giai đoạn chỉ bắt đầu khi giai đoạn trước đạt tiêu ch�
 | --- | --- |
 | LLM | Chỉ chạy local trên Mac mini (trích từ vựng và đánh giá); không dùng API AI cloud |
 | Sổ tay, flashcard | Xây trong app này |
-| Streak | Học tích cực ≥ 30 phút hoặc hoàn thành ≥ 1 bài dictation mỗi ngày |
+| Ngày học | Học tích cực ≥ 10 phút hoặc hoàn thành ≥ 1 bài dictation mỗi ngày (sửa 2026-12-26) |
 | Ngưỡng qua câu | 100% sau chuẩn hóa |
 | Hosting | Một VPS chạy backend, frontend và Postgres |
 | Giai đoạn C | Quyết định sau giai đoạn B |

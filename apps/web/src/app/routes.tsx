@@ -12,6 +12,7 @@ import { LibraryCategoryPage } from '../features/library/LibraryCategoryPage';
 import { LibraryPage } from '../features/library/LibraryPage';
 import { ListeningLayout } from '../features/listening/ListeningLayout';
 import { NotebookPage } from '../features/notebook/NotebookPage';
+import { HomePage } from '../features/home/HomePage';
 import { FlashcardsPage } from '../features/flashcards/FlashcardsPage';
 import { RequireAuth } from './auth/RequireAuth';
 import { AppLayout } from './layout/AppLayout';
@@ -81,7 +82,7 @@ export const routes: RouteObject[] = [
         path: '/',
         element: <AppLayout />,
         children: [
-          { index: true, element: <Navigate to="/videos" replace /> },
+          { index: true, element: <HomePage /> },
           {
             element: <ListeningLayout />,
             children: [

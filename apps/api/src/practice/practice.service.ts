@@ -5,7 +5,7 @@ import { uuidv7 } from 'uuidv7';
 import type { AppConfig } from '../common/config/config';
 import { APP_CONFIG } from '../common/config/config.module';
 import { effectiveLearnerConfig } from '../common/config/learner-config';
-import { activeSegmentSql, activeSegmentWhere } from '../common/db/active-segments';
+import { activeSegmentWhere } from '../common/db/active-segments';
 import { loadViewer, readableVideoWhere } from '../common/db/lesson-access';
 import { PrismaService } from '../common/db/prisma.service';
 import { requireUserId, userScoped } from '../common/db/user-scoped';
@@ -21,6 +21,7 @@ import {
   type StoredProgress,
   type TimeRange,
 } from './attempt-progress';
+import { dictationPassState } from './dictation-pass';
 import { firstCheckErrors } from './first-check-errors';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -234,7 +235,10 @@ export class PracticeService {
       const count = wordCount(segment);
       assertRevealedInRange(update, count);
       const merged = mergeProgress(PracticeService.stored(attempt), update, count);
-      await tx.segmentAttempt.update({ where: { id: attempt.id }, data: PracticeService.progressData(merged) });
+      await tx.segmentAttempt.update({
+        where: { id: attempt.id },
+        data: { ...PracticeService.progressData(merged), progressAt: this.clock.now() },
+      });
     });
   }
 
@@ -337,24 +341,12 @@ export class PracticeService {
   }
 
   /**
-   * True when, in the current pass (attempts started at or after `pass_started_at`; all when it
-   * is null), the latest attempt of every active sentence of the lesson is finished (completed,
-   * skipped or revealed) — FR-072. Retired sentences do not count (spec 005 R3).
+   * True when every active sentence of the lesson is finished (completed, skipped or revealed)
+   * in the current pass — FR-072. A lesson without active sentences is never complete.
    */
   private async lessonCompleted(tx: Prisma.TransactionClient, userId: string, videoId: string): Promise<boolean> {
-    const uid = requireUserId(userId);
-    const rows = await tx.$queryRaw<Array<{ done: boolean | null }>>`
-      SELECT bool_and(latest.status IS NOT NULL AND latest.status <> 'in_progress') AS done
-      FROM segments g
-      LEFT JOIN lesson_progress p ON p.user_id = ${uid}::uuid AND p.video_id = g.video_id
-      LEFT JOIN LATERAL (
-        SELECT a.status FROM segment_attempts a JOIN practice_sessions s ON s.id = a.session_id
-        WHERE a.segment_id = g.id AND s.user_id = ${uid}::uuid
-          AND (p.pass_started_at IS NULL OR a.started_at >= p.pass_started_at)
-        ORDER BY a.started_at DESC, a.id DESC LIMIT 1
-      ) latest ON true
-      WHERE g.video_id = ${videoId}::uuid AND ${activeSegmentSql('g')}`;
-    return rows[0]?.done === true;
+    const pass = (await dictationPassState(tx, userId, [videoId])).get(videoId);
+    return pass !== undefined && pass.total > 0 && pass.done === pass.total;
   }
 
   /**

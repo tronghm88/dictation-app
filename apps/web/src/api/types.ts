@@ -84,6 +84,10 @@ export type LevelEstimateSummary = components['schemas']['LevelEstimateSummary']
 export type MySettings = components['schemas']['MySettings'];
 export type Stats = components['schemas']['Stats'];
 export type Streak = components['schemas']['Streak'];
+export type HomeNext = components['schemas']['HomeNext'];
+export type HomeSuggestion = components['schemas']['HomeSuggestion'];
+export type HomeLesson = components['schemas']['HomeLesson'];
+export type HomeWeek = components['schemas']['HomeWeek'];
 export type Report = components['schemas']['Report'];
 // Listening quiz (spec 007, contracts/learner-api.md).
 export type Quiz = components['schemas']['Quiz'];

@@ -96,7 +96,7 @@ export function SignupPage() {
       </p>
     );
   }
-  if (status === 'authenticated') return <Navigate to="/videos" replace />;
+  if (status === 'authenticated') return <Navigate to="/" replace />;
 
   const backLink = (
     <Link to="/login" className={styles.switchLink}>

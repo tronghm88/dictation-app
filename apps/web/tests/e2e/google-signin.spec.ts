@@ -83,18 +83,18 @@ test('@fast-20261225-074000 a new Google user accepts the data note and is in at
   await page.getByRole('checkbox', { name: 'Tôi đã hiểu và đồng ý.' }).check();
   await next.click();
 
-  await expect(page).toHaveURL(/\/videos$/);
+  await expect(page).toHaveURL('/');
   await expect(page.getByRole('banner')).toBeVisible();
   await expect(page.getByRole('link', { name: 'Quản trị' })).toHaveCount(0);
   await page.goto('/admin');
-  await expect(page).toHaveURL(/\/videos$/);
+  await expect(page).toHaveURL('/');
 });
 
 test('@fast-20261225-074000 the admin signs in once, opens the dashboard and signs out', async ({ context, page }) => {
   const state = await prepare(context, 'admin');
   await page.goto('/login');
   await page.getByRole('button', { name: 'Đăng nhập bằng Google' }).click();
-  await expect(page).toHaveURL(/\/videos$/);
+  await expect(page).toHaveURL('/');
 
   await page.getByRole('banner').getByRole('link', { name: 'Quản trị' }).click();
   await expect(page).toHaveURL(/\/admin\/dashboard$/);

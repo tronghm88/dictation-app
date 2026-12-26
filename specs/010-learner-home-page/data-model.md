@@ -1,6 +1,10 @@
 # Data model: Learner home page
 
-Delta on the existing model. **One new table; no other schema change; no data backfill.**
+Delta on the existing model. **One new table and one new column; no data backfill.**
+
+`segment_attempts.progress_at` (timestamptz, null): set when progress is saved on an open attempt.
+Without it, replaying or checking a sentence that is not finished would not count as work on the
+lesson. Older rows stay null and use `started_at`/`ended_at`.
 
 ## New table `home_daily_totals`
 
@@ -44,7 +48,8 @@ Per lesson that is readable and `ready`: `lastDictationAt`, `lastQuizAt`, dictat
    none, quiz then dictation.
 5. **Main** = first candidate with an unfinished exercise. **More** = the next one (not on a
    phone).
-6. **Waiting on the computer** (phone only) = first candidate whose dictation is not `done`.
+6. **Waiting on the computer** (phone only) = first candidate whose dictation is `started`, else
+   first whose dictation is not `done`.
 7. **Preparing** = no main task, and the learner's own lessons that are not failed exist and all are
    `queued` or `processing`.
 

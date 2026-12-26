@@ -3,10 +3,12 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { QueryClient } from '@tanstack/react-query';
 import type { ApiClient } from '../../api';
 import { mySettingsQueryKey } from '../../features/settings/settingsQuery';
-import { streakQueryKey } from '../../features/streak/streakQuery';
+import { invalidateStudyData } from '../../features/home/homeQuery';
 import { useApi } from '../auth/AuthContext';
 import { ActivityCounter } from './activity-counter';
+import { recordingElsewhere } from './recordingHeartbeat';
 
+/** `shadowing` time is counted by the recorder itself (spec 008), not by this hook. */
 export type ActivityKind = 'dictation' | 'flashcards' | 'quiz';
 
 export interface ActiveTimeOptions {
@@ -31,14 +33,17 @@ const INTERACTIONS = ['pointerdown', 'pointermove', 'keydown', 'touchstart', 'to
 /** Only the window the learner works in counts, so two open tabs never count the same time. */
 const inUse = () => document.visibilityState !== 'hidden' && document.hasFocus();
 
+/** An interaction of this page; its time is not counted while another tab records (spec 008). */
+const note = (counter: ActivityCounter) => (recordingElsewhere() ? counter.drop() : counter.interact());
+
 const createCounter = (api: ApiClient, client: QueryClient, kind: ActivityKind) =>
   new ActivityCounter({
     now: () => performance.now(),
     // keepalive: the call must survive leaving the page
     send: async (activeSeconds) => {
       await api.post('/activity', { body: { activeSeconds, kind }, keepalive: true });
-      // the streak page may be open already and have read today's minutes before this call
-      void client.invalidateQueries({ queryKey: streakQueryKey });
+      // the home and study-day pages may have read today's minutes before this call
+      invalidateStudyData(client);
     },
   });
 
@@ -63,10 +68,11 @@ export function useActiveTime(
   useEffect(() => {
     if (!enabled) return;
     const onInteraction = () => {
-      if (inUse()) counter.interact();
+      if (inUse()) note(counter);
     };
     const leave = () => {
-      counter.pause();
+      if (recordingElsewhere()) counter.drop();
+      else counter.pause();
       void counter.flushNow();
     };
     const onVisibility = () => {
@@ -77,7 +83,9 @@ export function useActiveTime(
     const onBlur = () => {
       clearTimeout(blurTimer);
       blurTimer = setTimeout(() => {
-        if (!document.hasFocus()) counter.pause();
+        if (document.hasFocus()) return;
+        if (recordingElsewhere()) counter.drop();
+        else counter.pause();
       }, 0);
     };
     // capture: `scroll` does not bubble, and a handler of the page may stop the others
@@ -107,13 +115,13 @@ export function useActiveTime(
   }, [counter, enabled, flushS]);
 
   useEffect(() => {
-    if (enabled && playing && inUse()) counter.interact();
+    if (enabled && playing && inUse()) note(counter);
   }, [counter, enabled, playing]);
 
   useEffect(() => {
     if (!enabled || !playing || !tickWhilePlaying) return;
     const count = () => {
-      if (inUse()) counter.interact();
+      if (inUse()) note(counter);
     };
     const timer = setInterval(count, PLAYING_TICK_MS);
     return () => {

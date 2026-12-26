@@ -22,7 +22,7 @@ describe('learner header', () => {
   it('shows no admin button to a learner', async () => {
     const fetch = backend(false);
     renderApp('/videos', fetch);
-    await screen.findByRole('heading', { name: 'Luyện nghe' });
+    await screen.findByRole('heading', { name: 'Luyện tập' });
     await screen.findByRole('banner');
     expect(screen.queryByRole('link', { name: 'Quản trị' })).not.toBeInTheDocument();
   });

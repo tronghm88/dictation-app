@@ -1192,7 +1192,7 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** Change the learner's language (reports are shown in it at once, without a new AI call, FR-066c) and/or name (fast 20261219-113633). At least one member. */
+        /** Change the learner's language (reports are shown in it at once, without a new AI call, FR-066c), name (fast 20261219-113633) and/or daily goal (spec 010 FR-025). At least one member. */
         patch: {
             parameters: {
                 query?: never;
@@ -1206,6 +1206,8 @@ export interface paths {
                         /** @enum {string} */
                         locale?: "vi" | "en";
                         name?: components["schemas"]["LearnerName"];
+                        /** @description One of the goal choices of GET /streak */
+                        dailyGoalMinutes?: number;
                     };
                 };
             };
@@ -1768,7 +1770,7 @@ export interface paths {
                     "application/json": {
                         activeSeconds: number;
                         /** @enum {string} */
-                        kind: "dictation" | "flashcards" | "quiz";
+                        kind: "dictation" | "flashcards" | "quiz" | "shadowing";
                     };
                 };
             };
@@ -2014,7 +2016,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Current streak, longest streak, heatmap (F-40) */
+        /** Study days, fire and heatmap (spec 010; F-40) */
         get: {
             parameters: {
                 query?: never;
@@ -2037,6 +2039,152 @@ export interface paths {
         };
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/home": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What to do next (spec 010 FR-007 to FR-015) */
+        get: {
+            parameters: {
+                query: {
+                    /** @description false on a phone: only the quiz is suggested */
+                    dictation: boolean;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["HomeNext"];
+                    };
+                };
+                /** @description Missing or invalid query */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/home/week": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** This week against the same days of last week (spec 010 FR-027) */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["HomeWeek"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/home/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Count a home page visit, or that one led to an exercise (spec 010 FR-031)
+         * @description Adds 1 to the daily total of all learners together. No account is stored.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        event: "visit" | "exercise";
+                    };
+                };
+            };
+            responses: {
+                /** @description Counted */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Invalid body */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many events of this account */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;
@@ -6492,6 +6640,8 @@ export interface components {
              * @enum {string}
              */
             locale: "vi" | "en";
+            /** @description The daily goal (spec 010 FR-025) */
+            dailyGoalMinutes: number;
             /** @description The learner's name (fast 20261219-113633); null when none is set */
             name: string | null;
             activity: {
@@ -6499,6 +6649,10 @@ export interface components {
                 idleGapS: number;
                 /** @description How often the client sends POST /activity */
                 flushS: number;
+            };
+            shadowing: {
+                /** @description Longest shadowing recording, without pauses (spec 008, SHADOWING_MAX_MINUTES) */
+                maxMinutes: number;
             };
         };
         Lesson: {
@@ -6712,18 +6866,34 @@ export interface components {
                 avgFirstSubmitAccuracy: number | null;
             }[];
         };
+        /** @description Study days, the fire and the calendar (spec 010; the path keeps its old name) */
         Streak: {
             /**
              * Format: date
              * @description The learner's local day
              */
             today: string;
-            /** @description Study days in a row up to today, or up to yesterday while today does not count yet */
-            current: number;
-            longest: number;
+            /** @description Total study days; never goes down */
+            dayCount: number;
+            /** @description The learner's current rhythm (FR-018) */
+            fire: number;
             todayQualified: boolean;
+            /** @description Full days without study since the last study day */
+            missedDays: number;
+            /** @description From this many missed days the home page welcomes the learner back */
+            welcomeAfterMissedDays: number;
+            /** @description The learner's daily goal; only a progress bar (FR-026) */
+            goalMinutes: number;
+            goalChoices: number[];
+            todayActiveMinutes: number;
             minActiveMinutes: number;
             minLessons: number;
+            /** @description Monday to Sunday of the current week */
+            week: {
+                /** Format: date */
+                date: string;
+                qualified: boolean;
+            }[];
             /** @description Days with activity of the last year, oldest first; a day that is not listed had none */
             heatmap: {
                 /** Format: date */
@@ -6734,6 +6904,51 @@ export interface components {
                 cardsReviewed: number;
                 qualified: boolean;
             }[];
+        };
+        HomeLesson: {
+            /** Format: uuid */
+            videoId: string;
+            title: string | null;
+            /** @description null if and only if source is audio */
+            youtubeId: string | null;
+            source: components["schemas"]["LessonSource"];
+        };
+        HomeSuggestion: {
+            /** Format: uuid */
+            videoId: string;
+            title: string | null;
+            youtubeId: string | null;
+            source: components["schemas"]["LessonSource"];
+            /** @enum {string} */
+            exercise: "quiz" | "dictation";
+            /** @description Sentences finished in this pass, or questions answered in the open try */
+            done: number;
+            /** @description 0 for a quiz without an open try */
+            total: number;
+        };
+        HomeNext: {
+            main: components["schemas"]["HomeSuggestion"] | null;
+            /** @description One more exercise of another recent lesson; always null on a phone */
+            more: components["schemas"]["HomeSuggestion"] | null;
+            /** @description Cards due now */
+            cardsDue: number;
+            /** @description No study activity yet */
+            newLearner: boolean;
+            /** @description No main task and every own lesson that is not failed is still being prepared */
+            preparing: boolean;
+            /** @description Phone only: a dictation that waits on the computer */
+            waitingDictation: components["schemas"]["HomeLesson"] | null;
+        };
+        WeekNumbers: {
+            sentencesDone: number;
+            /** @description Average accuracy at the first check, as on the Statistics page; null without a checked sentence */
+            accuracy: number | null;
+            cardsReviewed: number;
+        };
+        /** @description Both cover Monday up to the same weekday as today */
+        HomeWeek: {
+            thisWeek: components["schemas"]["WeekNumbers"];
+            lastWeek: components["schemas"]["WeekNumbers"];
         };
         /** @description Text is rendered by the api from insight codes in the learner's locale (FR-066c). */
         Report: {
@@ -7052,7 +7267,7 @@ export interface components {
         /** @enum {string} */
         QuizQuestionType: "main" | "detail" | "inference";
         /** @enum {string} */
-        LessonTab: "quiz" | "dictation";
+        LessonTab: "quiz" | "dictation" | "shadowing";
         QuizOptions: string[];
         /** @description Index of the chosen option */
         QuizAnswer: number;

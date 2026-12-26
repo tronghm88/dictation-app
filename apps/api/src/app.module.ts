@@ -18,6 +18,7 @@ import { MetaModule } from './meta/meta.module';
 import { NotebookModule } from './notebook/notebook.module';
 import { PlaylistImportsModule } from './playlist-imports/playlist-imports.module';
 import { PracticeModule } from './practice/practice.module';
+import { HomeModule } from './home/home.module';
 import { QuizModule } from './quiz/quiz.module';
 import { AiStepModule } from './reports/ai-step.module';
 import { ReportsModule } from './reports/reports.module';
@@ -55,6 +56,8 @@ import { VideosModule } from './videos/videos.module';
     PlaylistImportsModule,
     // spec 007: listening quiz (backfill sweeper)
     QuizModule,
+    // spec 010: learner home page
+    HomeModule,
   ],
   controllers: [HealthController],
 })

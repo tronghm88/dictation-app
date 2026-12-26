@@ -298,10 +298,11 @@ enum QuizReportStatus {
   @@map("quiz_report_status")
 }
 
-/// The two exercises of a lesson page (spec 007).
+/// The exercises of a lesson page (spec 007; `shadowing`: spec 008).
 enum LessonTab {
   quiz
   dictation
+  shadowing
 
   @@map("lesson_tab")
 }
@@ -734,6 +735,8 @@ model SegmentAttempt {
   score               Int?          @db.SmallInt
   startedAt           DateTime      @default(now()) @map("started_at") @db.Timestamptz(6)
   endedAt             DateTime?     @map("ended_at") @db.Timestamptz(6)
+  /// spec 010: the last saved progress; null when none was saved (also every older row)
+  progressAt          DateTime?     @map("progress_at") @db.Timestamptz(6)
 
   session    PracticeSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
   segment    Segment         @relation(fields: [segmentId], references: [id], onDelete: Cascade)
@@ -1270,4 +1273,14 @@ model LessonTabUse {
   @@id([userId, videoId])
   @@index([videoId])
   @@map("lesson_tab_uses")
+}
+
+/// spec 010 FR-031: daily totals of home page visits for all learners together. A counter table:
+/// no `user_id` (constitution III). `date` is in QUOTA_TIME_ZONE; CHECK >= 0 in the migration.
+model HomeDailyTotal {
+  date          DateTime @id @db.Date
+  visits        Int      @default(0)
+  ledToExercise Int      @default(0) @map("led_to_exercise")
+
+  @@map("home_daily_totals")
 }

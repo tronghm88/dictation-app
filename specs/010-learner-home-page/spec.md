@@ -355,7 +355,7 @@ TECHVIFY assumptions (defaults chosen where the requirement is silent; please co
 - Shadowing (spec 008, in progress) records its time as active time.
 - The listening quiz (spec 007), flashcards, statistics, reports and library access stay as they
   are.
-- PRD F-38, F-40 and F-41 need an update. [requirement section 11]
+- PRD F-38, F-40 and F-41 were updated on 2026-12-26. [requirement section 11]
 
 ## Risks
 
