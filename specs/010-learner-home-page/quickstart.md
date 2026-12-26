@@ -2,7 +2,7 @@
 
 ## Before you start
 
-1. Spec 008 is merged into `main`, and `main` into `010-learner-home-page`.
+1. The finished shadowing branch is merged into `010-learner-home-page`.
 2. Apply migrations with `npx prisma migrate deploy` in `apps/api`. **Never accept a database
    reset** from `prisma migrate dev`: it deletes your lessons.
 3. In a worktree, run e2e tests on their own port:

@@ -3,17 +3,17 @@
 Phase 0 of [plan.md](plan.md). Code facts were read on 2026-12-26 from `main` (fd69075) and from
 `008-shadowing-practice` (0ca6c17).
 
-## R1. Base branch: build after spec 008 is in `main`
+## R1. Base branch: on top of spec 008
 
-- **Decision**: implement this feature only after spec 008 is merged into `main` and `main` is
-  merged into `010-learner-home-page`.
-- **Rationale**: the spec needs things that exist only on the 008 branch: the menu name "Luyện
-  tập" (`main` still says "Luyện nghe"), shadowing time as active time, and the third exercise.
-  The local database already has the 008 migration; adding a migration on a branch without it can
-  make `prisma migrate dev` offer a database reset.
-- **Alternatives**: branch from `008-shadowing-practice` (ties the two releases together); build on
-  `main` now (wrong menu name, later conflicts in `navItems.ts`, `useActiveTime.ts`,
-  `settings.service.ts`, `openapi.yaml`).
+- **Decision** (changed 2026-12-26, owner asked to finish shadowing and then build): merge the
+  finished shadowing branch `008-shadowing-finish` into `010-learner-home-page` and build there.
+  `main` gets spec 008 only after its human review.
+- **Rationale**: the spec needs things that exist only with 008: the menu name "Luyện tập",
+  shadowing time as active time, and the third exercise. The local database already has the 008
+  migration.
+- **Consequence**: this feature cannot be released before spec 008.
+- **Alternatives**: merge 008 into `main` first (skips the review that 008 T037 asks for); build on
+  `main` (wrong menu name, later conflicts).
 
 ## R2. Study day: one rule, applied when reading
 

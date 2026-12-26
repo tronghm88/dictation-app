@@ -14,7 +14,7 @@ active minutes or a finished lesson (applied when reading, so past days count wi
 the fire is a pure function of the study dates, and suggestions follow fixed rules over the
 learner's lesson state. One new counter table records daily home page totals.
 
-**Prerequisite**: spec 008 merged into `main` ([research.md](research.md) R1).
+**Base**: built on top of spec 008; released after it ([research.md](research.md) R1).
 
 ## Technical Context
 
@@ -113,7 +113,7 @@ packages/contracts/openapi.yaml
 
 | Risk | Handling |
 |---|---|
-| Spec 008 is late | This feature waits; tasks can be written but not implemented |
+| Spec 008 changes after its review | Merge it again into this branch before release |
 | The lesson list says "done" for a restarted dictation while home says unfinished | Intended by the spec; one test documents it |
 | Suggestion queries slow for a learner with many lessons | Fixed number of queries; integration test with 200 worked lessons |
 | Requirement document still shows old rules R10, R17, R20 | Owner decides on the update |
